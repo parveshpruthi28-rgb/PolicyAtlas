@@ -1,0 +1,71 @@
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+TextValue = Annotated[str, StringConstraints(strict=True, max_length=10000)]
+PolicyNumber = Annotated[
+    str, StringConstraints(strict=True, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+]
+
+
+class PolicyValues(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    policy_number: PolicyNumber
+    f_code: TextValue = ""
+    policy_holder: TextValue = ""
+    date_of_birth: TextValue = ""
+    commencement_date: TextValue = ""
+    fup_date: TextValue = ""
+    plan: TextValue = ""
+    term: TextValue = ""
+    ppt: TextValue = ""
+    sum_assured: TextValue = ""
+    base_premium: TextValue = ""
+    total_premium: TextValue = ""
+    mode: TextValue = ""
+    nominee: TextValue = ""
+    neft: TextValue = ""
+    maturity_date: TextValue = ""
+    agent_code: TextValue = ""
+    address: TextValue = ""
+    email: TextValue = ""
+    mobile: TextValue = ""
+    source_page: TextValue = ""
+
+
+POLICY_FIELDS = tuple(PolicyValues.model_fields)
+
+
+class PolicyPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_version: int = Field(ge=1)
+    values: dict[str, TextValue] = Field(min_length=1)
+
+
+class VersionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_version: int = Field(ge=1)
+
+
+class RowDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    row_id: str
+    action: Literal["apply", "skip"] = "apply"
+    expected_version: int | None = Field(default=None, ge=1)
+    # Only fields explicitly present here can clear an existing value.
+    overrides: dict[str, TextValue] = Field(default_factory=dict)
+
+
+class CommitRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", json_schema_extra={"examples": [{"decisions": []}]})
+    decisions: list[RowDecision] = Field(default_factory=list, max_length=5000)
+
+
+class CommitResult(BaseModel):
+    id: str
+    status: Literal["committed"]
+    inserted: int = Field(ge=0)
+    updated: int = Field(ge=0)
+    unchanged: int = Field(ge=0)
+    skipped: int = Field(ge=0)

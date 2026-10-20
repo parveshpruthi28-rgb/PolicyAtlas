@@ -1,0 +1,458 @@
+from contextlib import asynccontextmanager
+from typing import Annotated, Literal
+
+from fastapi import (
+    Body,
+    Depends,
+    FastAPI,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import WithJsonSchema
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.formparsers import MultiPartException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from app.auth import current_user
+from app.config import Settings, get_settings
+from app.db import get_session, make_engine, make_session_factory
+from app.models import Import, Policy, PolicyChange, PolicyMetadata, UploadedFile, now
+from app.schemas import CommitRequest, CommitResult, PolicyPatch, PolicyValues, VersionRequest
+from app.services import (
+    audit,
+    commit_import,
+    ensure_mutable_fields,
+    get_policy,
+    import_preview,
+    lock_policy,
+    policy_response,
+    policy_values,
+    receive_file,
+    upload_response,
+)
+from app.storage import FileStorage, StorageError
+
+SessionDep = Annotated[Session, Depends(get_session)]
+UserDep = Annotated[str, Depends(current_user)]
+PDFUpload = Annotated[
+    UploadFile,
+    # Swagger UI 5 needs format=binary to render a file picker. Recent FastAPI
+    # versions emit only contentMediaType for UploadFile, which renders as text.
+    WithJsonSchema({"type": "string", "format": "binary", "contentMediaType": "application/pdf"}),
+]
+
+
+class BodyLimitMiddleware:
+    """Enforce a total request bound before multipart files are fully spooled."""
+
+    def __init__(self, app: ASGIApp, max_bytes: int):
+        self.app, self.max_bytes = app, max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        headers = dict(scope.get("headers", []))
+        try:
+            length = int(headers.get(b"content-length", b"0"))
+        except ValueError:
+            return await JSONResponse({"detail": "Invalid Content-Length"}, status_code=400)(
+                scope, receive, send
+            )
+        if length > self.max_bytes:
+            return await JSONResponse(
+                {"detail": "Request exceeds the batch upload limit"}, status_code=413
+            )(scope, receive, send)
+        total = 0
+
+        async def limited_receive() -> Message:
+            nonlocal total
+            message = await receive()
+            if message["type"] == "http.request":
+                total += len(message.get("body", b""))
+                if total > self.max_bytes:
+                    # MultiPartException causes Starlette to close temporary upload files.
+                    raise MultiPartException("Request exceeds the batch upload limit")
+            return message
+
+        await self.app(scope, limited_receive, send)
+
+
+def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
+    settings = settings or get_settings()
+    engine = engine or make_engine(settings)
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI):
+        yield
+        engine.dispose()
+
+    application = FastAPI(
+        title="PolicyAtlas API",
+        version="0.1.0",
+        lifespan=lifespan,
+        description="Text-preserving policy CRUD and reviewed PDF imports.",
+    )
+    application.state.settings = settings
+    application.state.engine = engine
+    application.state.session_factory = make_session_factory(engine)
+    application.state.storage = FileStorage(settings)
+    # Allow multipart boundary/header overhead while bounding actual PDF bytes separately.
+    application.add_middleware(
+        BodyLimitMiddleware, max_bytes=settings.max_batch_bytes + 1024 * 1024
+    )
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
+        allow_credentials=False,
+    )
+
+    @application.exception_handler(SQLAlchemyError)
+    async def database_error(request: Request, exc: SQLAlchemyError):
+        if isinstance(exc, IntegrityError):
+            return JSONResponse({"detail": "Database conflict; refresh and retry"}, status_code=409)
+        return JSONResponse(
+            {"detail": "Database is unavailable or its schema is not ready"}, status_code=503
+        )
+
+    @application.exception_handler(StorageError)
+    async def storage_error(request: Request, exc: StorageError):
+        return JSONResponse({"detail": str(exc)}, status_code=503)
+
+    @application.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, exc: StarletteHTTPException):
+        if exc.status_code == 400 and exc.detail == "Request exceeds the batch upload limit":
+            return JSONResponse({"detail": exc.detail}, status_code=413)
+        return await http_exception_handler(request, exc)
+
+    @application.get("/health", tags=["health"])
+    def health():
+        return {"status": "ok"}
+
+    @application.get("/ready", tags=["health"])
+    def ready(session: SessionDep):
+        session.execute(text("SELECT 1 FROM alembic_version"))
+        return {"status": "ready"}
+
+    @application.post("/api/v1/imports", tags=["imports"])
+    def upload_pdfs(
+        request: Request,
+        files: Annotated[
+            list[PDFUpload], File(description="Select one or more PDF policy reports.")
+        ],
+        actor: UserDep,
+    ):
+        if not files or len(files) > settings.max_files:
+            raise HTTPException(422, f"Upload between 1 and {settings.max_files} files")
+        if sum(file.size or 0 for file in files) > settings.max_batch_bytes:
+            raise HTTPException(413, "PDF files exceed the batch upload limit")
+        results = []
+        try:
+            for file in files:
+                data = file.file.read(settings.max_file_bytes + 1)
+                rejection = None
+                if len(data) > settings.max_file_bytes:
+                    rejection = f"PDF exceeds the per-file limit of {settings.max_file_bytes} bytes"
+                with request.app.state.session_factory() as session:
+                    results.append(
+                        receive_file(
+                            session,
+                            settings,
+                            request.app.state.storage,
+                            filename=file.filename or "unnamed.pdf",
+                            data=data,
+                            actor=actor,
+                            rejection=rejection,
+                            actual_size=file.size,
+                        )
+                    )
+        finally:
+            for file in files:
+                file.file.close()
+        return {"files": results}
+
+    @application.get("/api/v1/imports", tags=["imports"])
+    def list_imports(
+        session: SessionDep,
+        actor: UserDep,
+        offset: int = Query(0, ge=0),
+        limit: int = Query(50, ge=1, le=200),
+    ):
+        rows = session.scalars(
+            select(Import).order_by(Import.created_at.desc(), Import.id).offset(offset).limit(limit)
+        ).all()
+        return {
+            "total": session.scalar(select(func.count()).select_from(Import)),
+            "items": [
+                {
+                    "id": row.id,
+                    "uploaded_file_id": row.uploaded_file_id,
+                    "status": row.status,
+                    "row_count": row.row_count,
+                    "created_at": row.created_at,
+                    "committed_at": row.committed_at,
+                }
+                for row in rows
+            ],
+        }
+
+    @application.get("/api/v1/imports/{import_id}", tags=["imports"])
+    def preview(
+        import_id: str,
+        session: SessionDep,
+        actor: UserDep,
+        offset: int = Query(0, ge=0),
+        limit: int = Query(100, ge=1, le=500),
+    ):
+        return import_preview(session, import_id, offset=offset, limit=limit)
+
+    @application.post(
+        "/api/v1/imports/{import_id}/commit",
+        tags=["imports"],
+        response_model=CommitResult,
+        summary="Confirm a reviewed policy import",
+    )
+    def commit(
+        import_id: str,
+        body: Annotated[
+            CommitRequest,
+            Body(
+                openapi_examples={
+                    "save_new_policies": {
+                        "summary": "Save new policies",
+                        "description": "Save new rows and leave identical policies unchanged. Updates require actual row IDs from this import's preview.",
+                        "value": {"decisions": []},
+                    }
+                }
+            ),
+        ],
+        session: SessionDep,
+        actor: UserDep,
+    ):
+        return commit_import(session, import_id, body, actor)
+
+    @application.get("/api/v1/uploaded-files", tags=["files"])
+    def uploaded_files(
+        session: SessionDep,
+        actor: UserDep,
+        offset: int = Query(0, ge=0),
+        limit: int = Query(50, ge=1, le=200),
+    ):
+        uploads = session.scalars(
+            select(UploadedFile)
+            .order_by(UploadedFile.uploaded_at.desc(), UploadedFile.id)
+            .offset(offset)
+            .limit(limit)
+        ).all()
+        items = []
+        for upload in uploads:
+            original_id = upload.duplicate_of_id or upload.id
+            import_id = session.scalar(
+                select(Import.id).where(Import.uploaded_file_id == original_id)
+            )
+            items.append(upload_response(upload, import_id))
+        return {
+            "total": session.scalar(select(func.count()).select_from(UploadedFile)),
+            "items": items,
+        }
+
+    @application.get("/api/v1/uploaded-files/{file_id}/download", tags=["files"])
+    def download(file_id: str, request: Request, session: SessionDep, actor: UserDep):
+        upload = session.get(UploadedFile, file_id)
+        if not upload or not upload.storage_path:
+            raise HTTPException(404, "Stored PDF not found")
+        data = request.app.state.storage.read(upload.storage_path)
+        return Response(
+            data,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'attachment; filename="{upload.id}.pdf"',
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    @application.get("/api/v1/policies", tags=["policies"])
+    def list_policies(
+        session: SessionDep,
+        actor: UserDep,
+        offset: int = Query(0, ge=0),
+        limit: int = Query(50, ge=1, le=200),
+        search: str = Query("", max_length=200),
+        mode: str | None = None,
+        fup_date: str | None = None,
+        include_archived: bool = False,
+        sort_by: Literal["policy_number", "policy_holder"] = "policy_number",
+        descending: bool = False,
+    ):
+        query = select(Policy, PolicyMetadata).join(PolicyMetadata)
+        if not include_archived:
+            query = query.where(PolicyMetadata.deleted_at.is_(None))
+        if search:
+            query = query.where(
+                Policy.policy_number.icontains(search, autoescape=True)
+                | Policy.policy_holder.icontains(search, autoescape=True)
+                | Policy.mobile.contains(search, autoescape=True)
+            )
+        if mode is not None:
+            query = query.where(Policy.mode == mode)
+        if fup_date is not None:
+            query = query.where(Policy.fup_date == fup_date)
+        total = session.scalar(select(func.count()).select_from(query.subquery()))
+        column = getattr(Policy, sort_by)
+        rows = session.execute(
+            query.order_by(column.desc() if descending else column.asc(), Policy.policy_number)
+            .offset(offset)
+            .limit(limit)
+        ).all()
+        return {
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "items": [policy_response(policy, metadata) for policy, metadata in rows],
+        }
+
+    @application.post("/api/v1/policies", status_code=201, tags=["policies"])
+    def create_policy(body: PolicyValues, session: SessionDep, actor: UserDep):
+        lock_policy(session, body.policy_number)
+        if session.get(Policy, body.policy_number):
+            raise HTTPException(409, "Policy number already exists, possibly archived")
+        policy = Policy(**body.model_dump())
+        metadata = PolicyMetadata(policy_number=body.policy_number)
+        session.add(policy)
+        session.flush()
+        session.add(metadata)
+        session.flush()
+        audit(session, body.policy_number, "create", actor, None, policy_values(policy))
+        session.commit()
+        return policy_response(policy, metadata)
+
+    @application.get("/api/v1/policies/{policy_number}", tags=["policies"])
+    def read_policy(
+        policy_number: str, session: SessionDep, actor: UserDep, include_archived: bool = False
+    ):
+        return policy_response(
+            *get_policy(session, policy_number, include_archived=include_archived)
+        )
+
+    @application.patch("/api/v1/policies/{policy_number}", tags=["policies"])
+    def patch_policy(policy_number: str, body: PolicyPatch, session: SessionDep, actor: UserDep):
+        ensure_mutable_fields(body.values)
+        lock_policy(session, policy_number)
+        policy, metadata = get_policy(session, policy_number)
+        if metadata.version != body.expected_version:
+            raise HTTPException(
+                409,
+                {
+                    "message": "Policy has changed; refresh before saving",
+                    "current_version": metadata.version,
+                },
+            )
+        before = policy_values(policy)
+        for key, value in body.values.items():
+            setattr(policy, key, value)
+        if policy_values(policy) != before:
+            metadata.version += 1
+            metadata.updated_at = now()
+            audit(session, policy_number, "update", actor, before, policy_values(policy))
+        session.commit()
+        return policy_response(policy, metadata)
+
+    @application.delete("/api/v1/policies/{policy_number}", tags=["policies"])
+    def archive_policy(
+        policy_number: str,
+        session: SessionDep,
+        actor: UserDep,
+        expected_version: int = Query(..., ge=1),
+    ):
+        lock_policy(session, policy_number)
+        policy, metadata = get_policy(session, policy_number, include_archived=True)
+        if metadata.version != expected_version:
+            raise HTTPException(409, "Policy has changed; refresh before archiving")
+        if metadata.deleted_at is None:
+            metadata.deleted_at = metadata.updated_at = now()
+            metadata.version += 1
+            audit(
+                session,
+                policy_number,
+                "archive",
+                actor,
+                policy_values(policy),
+                policy_values(policy),
+            )
+        session.commit()
+        return policy_response(policy, metadata)
+
+    @application.post("/api/v1/policies/{policy_number}/restore", tags=["policies"])
+    def restore_policy(
+        policy_number: str, body: VersionRequest, session: SessionDep, actor: UserDep
+    ):
+        lock_policy(session, policy_number)
+        policy, metadata = get_policy(session, policy_number, include_archived=True)
+        if metadata.version != body.expected_version:
+            raise HTTPException(409, "Policy has changed; refresh before restoring")
+        if metadata.deleted_at is not None:
+            metadata.deleted_at = None
+            metadata.updated_at = now()
+            metadata.version += 1
+            audit(
+                session,
+                policy_number,
+                "restore",
+                actor,
+                policy_values(policy),
+                policy_values(policy),
+            )
+        session.commit()
+        return policy_response(policy, metadata)
+
+    @application.get("/api/v1/policies/{policy_number}/history", tags=["policies"])
+    def history(
+        policy_number: str,
+        session: SessionDep,
+        actor: UserDep,
+        offset: int = Query(0, ge=0),
+        limit: int = Query(50, ge=1, le=200),
+    ):
+        get_policy(session, policy_number, include_archived=True)
+        changes = session.scalars(
+            select(PolicyChange)
+            .where(PolicyChange.policy_number == policy_number)
+            .order_by(PolicyChange.changed_at.desc(), PolicyChange.id)
+            .offset(offset)
+            .limit(limit)
+        ).all()
+        return {
+            "items": [
+                {
+                    "id": change.id,
+                    "action": change.action,
+                    "changed_at": change.changed_at,
+                    "changed_by": change.changed_by,
+                    "import_id": change.import_id,
+                    "before": change.before,
+                    "after": change.after,
+                }
+                for change in changes
+            ]
+        }
+
+    @application.middleware("http")
+    async def private_response_headers(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    return application

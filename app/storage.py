@@ -1,0 +1,118 @@
+from pathlib import Path
+from urllib.parse import quote
+
+import httpx
+
+from app.config import Settings
+
+
+class StorageError(RuntimeError):
+    pass
+
+
+class FileStorage:
+    def __init__(self, settings: Settings):
+        self.settings = settings
+
+    def _remote_headers(self) -> dict[str, str]:
+        key = self.settings.supabase_server_key
+        headers = {"apikey": key}
+        # New sb_secret_ keys are not JWTs and must not be sent as bearer tokens.
+        if not key.startswith("sb_secret_"):
+            headers["Authorization"] = f"Bearer {key}"
+        return headers
+
+    def ensure_private_bucket(self, *, create: bool = False) -> dict:
+        """Check storage configuration; provisioning is opt-in via the setup CLI."""
+        base = self.settings.supabase_url.rstrip("/")
+        bucket = self.settings.supabase_storage_bucket
+        url = f"{base}/storage/v1/bucket/{quote(bucket, safe='')}"
+        try:
+            response = httpx.request("GET", url, headers=self._remote_headers(), timeout=30)
+            payload = response.json()
+            missing = response.status_code == 404 or (
+                isinstance(payload, dict) and str(payload.get("statusCode")) == "404"
+            )
+            if missing and create:
+                response = httpx.request(
+                    "POST",
+                    f"{base}/storage/v1/bucket",
+                    headers=self._remote_headers(),
+                    json={
+                        "id": bucket,
+                        "name": bucket,
+                        "public": False,
+                        "file_size_limit": self.settings.max_file_bytes,
+                        "allowed_mime_types": ["application/pdf"],
+                    },
+                    timeout=30,
+                )
+                response.raise_for_status()
+                # Inspect actual server state, including a bucket created concurrently.
+                return self.ensure_private_bucket()
+            response.raise_for_status()
+            if missing:
+                raise StorageError("PDF bucket is missing; run the setup command first")
+            if not isinstance(payload, dict) or payload.get("public") is not False:
+                raise StorageError("PDF bucket must be private; public PDF storage is refused")
+            limit = payload.get("file_size_limit")
+            if limit is not None and int(limit) < self.settings.max_file_bytes:
+                raise StorageError("PDF bucket size limit is smaller than MAX_FILE_BYTES")
+            mime_types = payload.get("allowed_mime_types")
+            if (
+                mime_types
+                and "application/pdf" not in mime_types
+                and "application/*" not in mime_types
+            ):
+                raise StorageError("PDF bucket does not allow application/pdf uploads")
+            return {"bucket": bucket, "private": True}
+        except StorageError:
+            raise
+        except (httpx.HTTPError, ValueError, TypeError) as exc:
+            raise StorageError(
+                "Cannot verify PDF bucket; check the project URL and server secret key"
+            ) from exc
+
+    def _local_path(self, key: str) -> Path:
+        root = self.settings.local_storage_dir.resolve()
+        path = (root / key).resolve()
+        if not path.is_relative_to(root):
+            raise StorageError("Invalid storage key")
+        return path
+
+    def _remote(self, method: str, key: str, data: bytes | None = None) -> bytes:
+        base = self.settings.supabase_url.rstrip("/")
+        bucket = quote(self.settings.supabase_storage_bucket, safe="")
+        route = "object/authenticated" if method == "GET" else "object"
+        url = f"{base}/storage/v1/{route}/{bucket}/{quote(key, safe='/')}"
+        headers = self._remote_headers()
+        if data is not None:
+            headers["Content-Type"] = "application/pdf"
+            headers["x-upsert"] = "false"
+        try:
+            response = httpx.request(method, url, headers=headers, content=data, timeout=30)
+            response.raise_for_status()
+            return response.content
+        except httpx.HTTPError as exc:
+            # Never expose response bodies, credentials, or request URLs in API errors.
+            raise StorageError("Private PDF storage is unavailable") from exc
+
+    def put(self, key: str, data: bytes) -> None:
+        if self.settings.file_storage == "supabase":
+            self._remote("POST", key, data)
+        else:
+            try:
+                path = self._local_path(key)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open("xb") as stream:
+                    stream.write(data)
+            except OSError as exc:
+                raise StorageError("Local PDF storage is unavailable") from exc
+
+    def read(self, key: str) -> bytes:
+        if self.settings.file_storage == "supabase":
+            return self._remote("GET", key)
+        try:
+            return self._local_path(key).read_bytes()
+        except OSError as exc:
+            raise StorageError("Original PDF is unavailable") from exc

@@ -1,0 +1,31 @@
+# Native Python hosting. Supabase supplies PostgreSQL, Auth, and PDF storage.
+services:
+  - type: web
+    name: policyatlas-api
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: pip install -c constraints.txt .
+    startCommand: python -m app.deployment serve
+    healthCheckPath: /ready
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: FILE_STORAGE
+        value: supabase
+      - key: AUTH_MODE
+        value: supabase
+      - key: DATABASE_POOL_SIZE
+        value: "3"
+      - key: SUPABASE_STORAGE_BUCKET
+        value: policy-pdfs
+      - key: CORS_ORIGINS
+        value: "[]"
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: ALLOWED_USER_IDS
+        sync: false

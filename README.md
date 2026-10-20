@@ -1,0 +1,296 @@
+# PolicyAtlas backend
+
+FastAPI backend for two users to upload policy reports, review extracted records,
+and manage policies in PostgreSQL. The `policies` table contains exactly the 21
+CSV fields, all stored as PostgreSQL `TEXT`. Policy numbers are text primary keys.
+
+## Run locally
+
+Requires Python 3.12+ and PostgreSQL 16+. On macOS, install PostgreSQL 17
+using Homebrew and start its local service:
+
+```sh
+brew install postgresql@17
+brew services start postgresql@17
+export PATH="$(brew --prefix postgresql@17)/bin:$PATH"
+pg_isready -h localhost -p 5432
+```
+
+Wait until `pg_isready` reports `accepting connections` before continuing.
+The PATH command applies to the current terminal. Run it again in a new terminal
+when you need `psql`, `createdb`, or `pg_isready`.
+
+Create the application role and database once, using your macOS account's
+Homebrew PostgreSQL administrator connection:
+
+```sh
+psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE policyatlas WITH LOGIN PASSWORD 'policyatlas';"
+createdb --owner=policyatlas policyatlas
+psql -h localhost -U policyatlas -d policyatlas -W -c "SELECT current_database(), current_user;"
+```
+
+Enter `policyatlas` when prompted for the local database password. If the role
+and database already exist, skip their creation commands. These credentials
+match `.env.example` and are intended for local development.
+
+Official installation reference: <https://formulae.brew.sh/formula/postgresql@17>.
+
+Run the following commands from the project root. If `.venv` is already prepared,
+skip its creation and dependency installation. Create `.env` only if it does not
+already exist; keep any existing configuration.
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -c constraints.txt -e '.[dev]'
+cp .env.example .env
+.venv/bin/alembic upgrade head
+.venv/bin/uvicorn app.main:create_app --factory --reload --host 127.0.0.1 --port 8000
+```
+
+The local database connection is:
+
+```dotenv
+DATABASE_URL=postgresql+psycopg://policyatlas:policyatlas@localhost:5432/policyatlas
+```
+
+If using another PostgreSQL installation, set its connection in `.env`.
+The database is selected explicitly by configuration, not by detecting the
+machine's hostname. Check <http://127.0.0.1:8000/ready> after starting the API;
+it should return `{"status":"ready"}`.
+
+Open <http://127.0.0.1:8000/docs>. Click **Authorize** and enter the local token
+`local-development-token` (or your configured `DEV_AUTH_TOKEN`). Protected requests
+use `Authorization: Bearer TOKEN`. `/health` and `/ready` do not require login.
+The local token is for development on your computer; production requires Supabase
+authentication and an allowlist of at most two accounts.
+
+PostgreSQL stores its data in the local service's data directory, independently
+of `.venv`. No tables are created at API startup: run Alembic migrations first.
+Stop the API with Ctrl+C, and stop PostgreSQL with
+`brew services stop postgresql@17`. Stopping the service preserves its data.
+
+## Import PDFs
+
+1. Call `POST /api/v1/imports` with one or more multipart fields named `files`.
+2. Each response entry has an upload ID, filename, status, and (if extracted) an
+   import ID. Statuses are `processed`, `duplicate`, or `failed`. Files in a batch
+   are processed independently; inspect each entry even when HTTP status is 200.
+3. Fetch `GET /api/v1/imports/IMPORT_ID` for a preview. Use `offset` and `limit`
+   for all rows; the default is the first 100. Counts cover the entire file.
+4. Call `POST /api/v1/imports/IMPORT_ID/commit` with `{}` to insert new records
+   and leave identical existing records unchanged. An existing policy's changed
+   fields require an explicit decision and its current edit version.
+
+In Swagger, the **Save new policies** request example is `{"decisions": []}`,
+which has the same effect as `{}`. Use the `import_id` from the upload response
+as the path parameter. Do not submit placeholder row IDs such as `"string"`;
+row decisions must use real `rows[].row_id` values from that same import's preview.
+
+```sh
+curl -H 'Authorization: Bearer local-development-token' \
+  -F 'files=@/path/to/first.pdf' \
+  -F 'files=@/path/to/second.pdf' \
+  http://127.0.0.1:8000/api/v1/imports
+
+curl -H 'Authorization: Bearer local-development-token' \
+  http://127.0.0.1:8000/api/v1/imports/IMPORT_ID
+
+curl -X POST -H 'Authorization: Bearer local-development-token' \
+  -H 'Content-Type: application/json' -d '{}' \
+  http://127.0.0.1:8000/api/v1/imports/IMPORT_ID/commit
+```
+
+An update/skip decision body looks like:
+
+```json
+{
+  "decisions": [
+    {"row_id": "ROW_TO_UPDATE", "action": "apply", "expected_version": 2},
+    {"row_id": "ROW_TO_SKIP", "action": "skip"}
+  ]
+}
+```
+
+Optional `overrides` on an apply decision make explicit corrections, e.g.
+`"overrides": {"email": ""}` clears an existing email. A blank incoming source
+field otherwise preserves the current saved value. A missing policy number can
+be supplied through an override while in staging; a nonempty source policy number
+and every saved policy number remain immutable. Original extracted rows and the
+original PDF remain available for comparison; corrections are recorded in the
+commit decisions and policy change history.
+
+Conflicting rows across pending files require an explicit apply/skip choice.
+Repeated policy numbers within one PDF require skipping all but one row. A
+policy created or edited after preview is checked again at commit. Conflicts
+return HTTP 409; refresh the preview and submit the current version. Archives
+must be restored explicitly before an import can update them.
+
+Each file's policy changes commit atomically. Retrying a successful commit
+returns its saved result without applying changes again. Previously skipped rows
+are not applied by retrying a committed import.
+
+### Supported PDF format
+
+The initial parser supports digital, landscape **N. B. Statement** reports matching
+the supplied sample. It uses `pdfplumber` word positions, joins contact lines across
+page boundaries, checks the header layout, and reconciles policy count and amount
+totals against the report footer. It does not guess a parser for other layouts.
+Unknown layouts, scans without a text layer, corrupt PDFs, and password-protected
+PDFs produce file-specific errors. Additional report types can get separate parsers
+and map their records into new tables keyed by `policy_number`.
+
+Dates, amounts, phone numbers, and codes are stored as extracted strings. There
+is no date conversion, monetary rounding, or leading-zero removal. Layout whitespace
+and line wrapping are normalized during extraction, and the contact labels
+`email-` and `Mobile-` are separated into their own columns. The original PDF is
+retained as the authoritative source. Missing optional fields stay empty strings;
+warnings do not invent replacement values. Invalid keys must be corrected or skipped.
+
+Totals validation uses temporary decimal arithmetic without changing stored values.
+SQL text sorting is lexicographic; any future date/amount reports must explicitly
+parse values without rewriting the source fields.
+
+Defaults: 10 files per request, 10 MiB per file, 30 MiB total PDF content,
+100 pages and 5,000 rows per PDF. Multipart overhead has a separate 1 MiB allowance.
+`MAX_*` environment variables configure these limits. A rejected oversized request
+has no per-file history because the request was not accepted. Oversized individual
+files in an otherwise accepted batch get a failed history entry and no misleading
+partial-content hash. Parsing is synchronous and bounded; this version has no job
+queue or live progress updates. A process interruption may leave a `pending` history
+entry; upload the file again to retry.
+
+## Policy API
+
+All policy fields in request bodies must be JSON strings, including amounts.
+Numbers, booleans and null are rejected instead of coerced.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/api/v1/policies` | Search, exact mode/FUP-date filtering, pagination, text sorting |
+| POST | `/api/v1/policies` | Create a policy; `policy_number` is required |
+| GET | `/api/v1/policies/{policy_number}` | Read values and metadata |
+| PATCH | `/api/v1/policies/{policy_number}` | Edit supplied fields with `expected_version` |
+| DELETE | `/api/v1/policies/{policy_number}?expected_version=VERSION` | Archive a policy |
+| POST | `/api/v1/policies/{policy_number}/restore` | Restore an archive with `expected_version` |
+| GET | `/api/v1/policies/{policy_number}/history` | Paginated change history |
+| GET | `/api/v1/imports` | Paginated extraction/import history |
+| GET | `/api/v1/uploaded-files` | Upload history, including duplicates and failures |
+| GET | `/api/v1/uploaded-files/{id}/download` | Authenticated download of a stored original |
+
+Example edit:
+
+```json
+{
+  "expected_version": 1,
+  "values": {"mobile": "+910000000000", "base_premium": "00100.00"}
+}
+```
+
+`GET /policies` accepts `search`, `mode`, `fup_date`, `offset`, `limit`,
+`sort_by=policy_number|policy_holder`, `descending`, and `include_archived`.
+Single-policy reads also accept `include_archived=true`. Policy responses nest
+the original fields under `values` and typed system information under `metadata`.
+Policy edit/archive versions and import confirmation decisions are checked inside
+PostgreSQL transactions. Advisory locks serialize overlapping edits and inserts.
+
+## Database tables
+
+| Table | Purpose |
+| --- | --- |
+| `policies` | All 21 source fields as `TEXT`; `policy_number` primary key |
+| `policy_metadata` | Typed timestamps, version, archive status, latest applied import |
+| `uploaded_files` | Every accepted upload attempt, original filename, hash, storage key, actor, status |
+| `imports` | Parser version, source control totals, commit summary and decisions |
+| `import_rows` | Original draft values, source page, validation warnings/errors |
+| `policy_changes` | Before/after values for manual changes and imports |
+
+All supplied filenames remain in `uploaded_files`. Storage keys are generated IDs,
+not user filenames. Identical file content links to its original import while retaining
+a separate history entry. Different content with the same filename is a new import.
+Failed valid PDFs retain their original if storage succeeded. Raw non-PDF bytes are
+not retained. Draft rows have no policy foreign key because a policy may not exist yet.
+
+Future business tables can reference the existing text key:
+
+```sql
+CREATE TABLE premium_payments (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    policy_number text NOT NULL REFERENCES policies(policy_number),
+    payment_reference text NOT NULL
+);
+CREATE INDEX ON premium_payments(policy_number);
+```
+
+Add schema changes as Alembic migrations. Never rename a saved policy number to
+merge records; that would change the identifier linking related business tables.
+
+## Use Supabase in production
+
+For a new Supabase project, private GitHub repository, and Render Free deployment,
+follow [the complete deployment guide](docs/deployment.md). It includes setup and
+read-only verification commands and a password-prompt login helper for API testing.
+
+1. Create a Supabase project and two Supabase Auth users. Obtain their user UUIDs.
+2. Create a **private** Storage bucket named `policy-pdfs` (or configure another
+   bucket name). The deployment guide's `setup` command can create it privately.
+3. Configure deployment environment variables using `.env.production.example`.
+   Use the Supabase **session pooler on port 5432** or an accessible direct
+   connection. This setup targets a long-running FastAPI process, not the transaction
+   pooler on port 6543. Set `APP_ENV=production` explicitly.
+4. Keep the database password and `SUPABASE_SECRET_KEY` on the backend. The legacy
+   `SUPABASE_SERVICE_ROLE_KEY` is accepted for older configurations. Configure
+   the two UUIDs in `ALLOWED_USER_IDS` and the actual frontend origin in `CORS_ORIGINS`.
+5. Run `.venv/bin/alembic upgrade head` using the production connection. An optional
+   `MIGRATION_DATABASE_URL` can supply a distinct migration-owner connection.
+6. Use `python -m app.deployment serve` on the hosting service. This runs setup
+   checks and migrations before starting Uvicorn on the host's `PORT`.
+7. Send the Supabase user's **access token** as the bearer token. ES256/RS256 signatures
+   are verified using the project's JWKS. Legacy HS256 projects can configure
+   `SUPABASE_JWT_SECRET`. Expiry, issuer, audience and the account allowlist are checked.
+
+Production refuses the development auth mode, local file storage, a localhost
+database, missing Supabase settings, and database URLs without SSL. It never
+silently falls back to local PostgreSQL. Use certificate verification modes
+`verify-ca`/`verify-full` when your deployment provides the required root certificates.
+
+The migration enables RLS on all six application tables and creates no browser-facing
+policies. Database operations go through the authenticated FastAPI service, using an
+owner/BYPASSRLS database connection. A normal non-owner role without RLS policies cannot
+use these tables. Supabase Auth and Storage are separate from this database connection.
+Do not put a service-role key or the database connection string in frontend code.
+
+Local data is not automatically copied to Supabase. Migrate the production schema,
+then import PDFs through the API. Schedule database exports and separate original-PDF
+backups for production; the free plan does not provide the same backup/availability
+guarantees as paid hosting.
+
+Connection reference: <https://supabase.com/docs/guides/database/connecting-to-postgres>.
+Auth reference: <https://supabase.com/docs/guides/auth/jwts>.
+
+## Tests
+
+With the local PostgreSQL service running:
+
+```sh
+TEST_DATABASE_URL=postgresql+psycopg://policyatlas:policyatlas@localhost:5432/policyatlas \
+  .venv/bin/pytest -q
+.venv/bin/ruff check app migrations scripts tests
+.venv/bin/ruff format --check app migrations scripts tests
+```
+
+The integration fixture creates and drops a uniquely named test schema. It does
+not truncate application tables. Use a local test database with schema-creation
+permission; do not point this at production.
+
+An optional test-only package can also run real PostgreSQL temporarily:
+
+```sh
+.venv/bin/python -m pip install -c constraints.txt pgserver
+.venv/bin/python scripts/run_tests.py -q
+.venv/bin/python scripts/run_tests.py --sample-pdf /path/to/nb.pdf -q
+```
+
+`pgserver` is optional and only available on its supported platforms. It is not
+required by the production backend. The real sample acceptance check is opt-in;
+the test suite otherwise uses synthetic PDFs containing no private policy data.
+Running plain `pytest` without `TEST_DATABASE_URL` skips database integration tests.
