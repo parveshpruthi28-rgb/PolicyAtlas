@@ -233,8 +233,14 @@ block deletion rather than being silently erased by a cascading delete.
 Uploaded PDFs, upload history, imports, and their extracted source rows are
 retained. This clears the policy register, not all copies of policy information
 in source files or import history. Previously committed imports remain committed;
-their commit endpoint does not replay them, and re-uploading identical PDF bytes
-still follows duplicate detection. Pending imports can later populate the register.
+their commit endpoint does not replay them. To restore deleted policies, upload
+the same PDF again: if any source policy numbers are missing, a fresh preview is
+created (`status: processed`, with `duplicate_of_id` linking the earlier upload).
+Review and confirm the new import to save it. Stored PDFs and previous receipts
+are preserved. Retries reuse a pending preview; when all source policies still
+exist, the upload links to its existing import as a duplicate. Archived policies
+count as existing and are not automatically restored. Pending imports can also
+populate the register after review.
 No database migration is required for this endpoint.
 
 ## Database tables

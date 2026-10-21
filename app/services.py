@@ -200,19 +200,41 @@ def receive_file(
                 UploadedFile.id != upload.id,
                 Import.status.in_(["preview", "committed"]),
             )
-            .order_by(UploadedFile.uploaded_at)
+            # Reuse a pending review before looking at completed imports. A
+            # retry must not jump back to an older, already committed receipt.
+            .order_by(
+                (Import.status == "preview").desc(),
+                UploadedFile.uploaded_at.desc(),
+                UploadedFile.id,
+            )
             .limit(1)
         ).first()
         if previous:
             original, original_import = previous
             upload.duplicate_of_id = original.id
             upload.storage_path = original.storage_path
-            upload.status = "duplicate"
-            import_id = original_import.id
-        else:
-            key = f"{upload.id}/original.pdf"
-            storage.put(key, data)
-            upload.storage_path = key
+            missing_policy = original_import.status == "committed" and session.scalar(
+                select(ImportRow.id)
+                .where(
+                    ImportRow.import_id == original_import.id,
+                    ImportRow.policy_number != "",
+                    ~select(Policy.policy_number)
+                    .where(Policy.policy_number == ImportRow.policy_number)
+                    .exists(),
+                )
+                .limit(1)
+            ) is not None
+            if not missing_policy:
+                upload.status = "duplicate"
+                import_id = original_import.id
+        if import_id is None:
+            # Completed imports are immutable receipts. If source policies have
+            # since been removed, extract a fresh preview against the current
+            # register, retaining history and reusing the original PDF storage.
+            if not upload.storage_path:
+                key = f"{upload.id}/original.pdf"
+                storage.put(key, data)
+                upload.storage_path = key
             # Persist location before parsing so a failed extraction retains its original.
             session.flush()
             parser = extract_commission if document_type == "commission_bill" else extract_nb

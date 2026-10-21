@@ -294,9 +294,12 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         ).all()
         items = []
         for upload in uploads:
-            original_id = upload.duplicate_of_id or upload.id
             import_id = session.scalar(
-                select(Import.id).where(Import.uploaded_file_id == original_id)
+                select(Import.id)
+                .where(Import.uploaded_file_id.in_([upload.id, upload.duplicate_of_id or upload.id]))
+                # A re-import can reuse a PDF while owning a fresh review.
+                .order_by((Import.uploaded_file_id == upload.id).desc())
+                .limit(1)
             )
             items.append(upload_response(upload, import_id))
         return {

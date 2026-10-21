@@ -135,6 +135,28 @@ describe('Policy workspace', () => {
     expect(await screen.findByLabelText('Local development token')).toBeVisible()
     expect(screen.queryByText('Asha Sample')).not.toBeInTheDocument()
   })
+  it('opens a fresh review for an already uploaded PDF when policies are missing', async () => {
+    let saved: unknown
+    custom = (url, init) => {
+      if (url.pathname.endsWith('/imports') && init.method === 'POST') return jsonResponse({ files: [{ ...uploaded, id: 'reupload', duplicate_of_id: 'original-file', import_id: 'reimport' }] })
+      if (url.pathname.endsWith('/imports/reimport')) return jsonResponse({ id: 'reimport', uploaded_file: uploaded, status: 'preview', total_rows: 1, counts: { new: 1 }, rows: [{ ...row, proposed_action: 'new', current_version: null, changes: {}, requires_decision: false }], commit_result: null })
+      if (url.pathname.endsWith('/imports/reimport/commit')) { saved = JSON.parse(init.body as string); return jsonResponse({ inserted: 1, updated: 0, unchanged: 0, skipped: 0 }) }
+    }
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: 'Upload NB Statement' }))
+    await user.upload(screen.getByLabelText('Choose PDF files'), new File(['%PDF'], 'statement.pdf', { type: 'application/pdf' }))
+    await user.click(screen.getByRole('button', { name: 'Upload 1 PDF' }))
+    expect(await screen.findByText(/some policies are missing from the register/)).toBeVisible()
+    expect(saved).toBeUndefined()
+    await user.click(screen.getByRole('button', { name: 'Review extracted policies' }))
+    const confirm = await screen.findByRole('button', { name: 'Confirm import' })
+    expect(confirm).toBeEnabled()
+    await user.click(confirm)
+    expect(saved).toBeUndefined()
+    await user.click(screen.getByRole('button', { name: 'Save to policy register' }))
+    await waitFor(() => expect(saved).toEqual({ decisions: [] }))
+    expect(await screen.findByText('Everything is accounted for.')).toBeVisible()
+  })
   it('loads review rows beyond the first API page before allowing an import to save', async () => {
     let committed: unknown
     custom = (url, init) => {
