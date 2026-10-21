@@ -3,6 +3,8 @@
 The React + TypeScript UI is in [`frontend/`](frontend/). It includes policy search,
 filters, editing, archive/restore, PDF import review, and uploaded-file history.
 See [frontend setup and Render deployment](docs/frontend.md) to run the UI or host it.
+Monthly commission bills have a separate upload flow; see
+[commission mapping, review rules, and migration](docs/commission-imports.md).
 
 ## Backend
 
@@ -173,6 +175,7 @@ Numbers, booleans and null are rejected instead of coerced.
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | GET | `/api/v1/policies` | Search, exact mode/FUP-date filtering, pagination, text sorting |
+| DELETE | `/api/v1/maintenance/policies` | Permanently clear all policy rows and dependent metadata/history; backend only |
 | POST | `/api/v1/policies` | Create a policy; `policy_number` is required |
 | GET | `/api/v1/policies/{policy_number}` | Read values and metadata |
 | PATCH | `/api/v1/policies/{policy_number}` | Edit supplied fields with `expected_version` |
@@ -180,6 +183,7 @@ Numbers, booleans and null are rejected instead of coerced.
 | POST | `/api/v1/policies/{policy_number}/restore` | Restore an archive with `expected_version` |
 | GET | `/api/v1/policies/{policy_number}/history` | Paginated change history |
 | GET | `/api/v1/imports` | Paginated extraction/import history |
+| POST | `/api/v1/commission-imports` | Upload commission bills; review/commit through shared import endpoints |
 | GET | `/api/v1/uploaded-files` | Upload history, including duplicates and failures |
 | GET | `/api/v1/uploaded-files/{id}/download` | Authenticated download of a stored original |
 
@@ -194,10 +198,44 @@ Example edit:
 
 `GET /policies` accepts `search`, `mode`, `fup_date`, `offset`, `limit`,
 `sort_by=policy_number|policy_holder`, `descending`, and `include_archived`.
+`commission_source=created|updated|any` filters by persistent commission source
+flags in metadata. Upload history also accepts `document_type=nb_statement|commission_bill`.
 Single-policy reads also accept `include_archived=true`. Policy responses nest
 the original fields under `values` and typed system information under `metadata`.
 Policy edit/archive versions and import confirmation decisions are checked inside
 PostgreSQL transactions. Advisory locks serialize overlapping edits and inserts.
+
+## Clear all policies (backend maintenance)
+
+`DELETE /api/v1/maintenance/policies` permanently deletes **all** policy records,
+including archived records, and their `policy_metadata` and `policy_changes` rows.
+It requires the same approved-user bearer authentication as other private APIs.
+There is no frontend control or frontend call for this operation; it remains
+available in the backend API documentation. It does not introduce a separate
+administrator role.
+
+First inspect `GET /api/v1/policies?include_archived=true&limit=1` and use its
+`total` as `expected_policy_count`. The DELETE request body is:
+
+```json
+{
+  "confirmation": "DELETE_ALL_POLICIES",
+  "expected_policy_count": 156
+}
+```
+
+Replace `156` with the actual count, including archived rows. A count mismatch
+returns 409 without deleting anything. The response reports `deleted_policies`,
+`deleted_metadata`, and `deleted_changes`. Deletion is transactional and waits
+for in-flight backend policy writes. Future tables with policy foreign keys will
+block deletion rather than being silently erased by a cascading delete.
+
+Uploaded PDFs, upload history, imports, and their extracted source rows are
+retained. This clears the policy register, not all copies of policy information
+in source files or import history. Previously committed imports remain committed;
+their commit endpoint does not replay them, and re-uploading identical PDF bytes
+still follows duplicate detection. Pending imports can later populate the register.
+No database migration is required for this endpoint.
 
 ## Database tables
 

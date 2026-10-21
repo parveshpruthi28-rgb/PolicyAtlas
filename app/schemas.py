@@ -48,6 +48,19 @@ class VersionRequest(BaseModel):
     expected_version: int = Field(ge=1)
 
 
+class DeleteAllPoliciesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirmation: Literal["DELETE_ALL_POLICIES"]
+    expected_policy_count: int = Field(ge=0, strict=True)
+
+
+class DeleteAllPoliciesResult(BaseModel):
+    deleted_policies: int
+    deleted_metadata: int
+    deleted_changes: int
+
+
 class RowDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
     row_id: str

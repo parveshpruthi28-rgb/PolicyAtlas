@@ -7,6 +7,7 @@ import { request } from '../lib'
 import { fields, type Field, type Page, type Policy } from '../types'
 import { Badge, Empty, ErrorNotice, Loading, Pagination } from './ui'
 import PolicyModal from './PolicyModal'
+import CommissionFlags from './CommissionFlags'
 
 const initialColumns = new Set(['policy_number', 'policy_holder', 'plan', 'fup_date', 'total_premium', 'mode', 'mobile'])
 export default function Policies({ creating, onCreatingChange, onUpload, notify }: {
@@ -17,6 +18,7 @@ export default function Policies({ creating, onCreatingChange, onUpload, notify 
   const [query, setQuery] = useState('')
   const [mode, setMode] = useState('')
   const [date, setDate] = useState('')
+  const [commissionSource, setCommissionSource] = useState('')
   const [archived, setArchived] = useState(false)
   const [offset, setOffset] = useState(0)
   const [limit, setLimit] = useState(25)
@@ -30,6 +32,7 @@ export default function Policies({ creating, onCreatingChange, onUpload, notify 
   const params = new URLSearchParams({ search: query, offset: String(offset), limit: String(limit), sort_by: sort, descending: String(descending), include_archived: String(archived) })
   if (mode) params.set('mode', mode)
   if (date) params.set('fup_date', date)
+  if (commissionSource) params.set('commission_source', commissionSource)
   const policies = useQuery({ queryKey: ['policies', params.toString()], queryFn: ({ signal }) => request<Page<Policy>>(`/api/v1/policies?${params}`, token, { signal }), placeholderData: keepPreviousData })
   // Reset an out-of-range page when the last record on it is archived.
   useEffect(() => { if (policies.data && !policies.isPlaceholderData && offset > 0 && offset >= policies.data.total) setOffset(Math.max(0, Math.ceil(policies.data.total / limit - 1) * limit)) }, [policies.data, policies.isPlaceholderData, offset, limit])
@@ -38,7 +41,7 @@ export default function Policies({ creating, onCreatingChange, onUpload, notify 
     ...fields.map(([key, label]): ColumnDef<Policy> => ({
       id: key, accessorFn: row => row.values[key],
       header: () => key === 'policy_number' || key === 'policy_holder' ? <button className="sort-button" onClick={() => changeSort(key)}>{label}{sort === key ? descending ? <ArrowDown size={13} /> : <ArrowUp size={13} /> : <ArrowUpDown size={13} />}</button> : label,
-      cell: ({ row, getValue }) => key === 'policy_holder' ? <button className="holder-cell" onClick={() => setSelected(row.original)}><span className="holder-avatar">{(row.original.values.policy_holder || '?').split(/\s+/).map(s => s[0]).slice(0, 2).join('')}</span><span><strong>{String(getValue() || 'Unnamed policyholder')}</strong><small>{row.original.values.email || `Policy ${row.original.values.policy_number}`}</small></span></button>
+      cell: ({ row, getValue }) => key === 'policy_holder' ? <button className="holder-cell" onClick={() => setSelected(row.original)}><span className="holder-avatar">{(row.original.values.policy_holder || '?').split(/\s+/).map(s => s[0]).slice(0, 2).join('')}</span><span><strong>{String(getValue() || 'Unnamed policyholder')}</strong><small>{row.original.values.email || `Policy ${row.original.values.policy_number}`}</small><CommissionFlags metadata={row.original.metadata} /></span></button>
         : key === 'policy_number' ? <button className="policy-number" onClick={() => setSelected(row.original)}>{String(getValue())}</button>
         : <span className={key.includes('premium') || key === 'sum_assured' ? 'numeric-text' : ''}>{String(getValue() || '—')}</span>,
     })),
@@ -46,15 +49,15 @@ export default function Policies({ creating, onCreatingChange, onUpload, notify 
     { id: 'actions', header: '', cell: ({ row }) => <button className="icon-button" aria-label={`View policy ${row.original.values.policy_number}`} onClick={() => setSelected(row.original)}><ChevronRight size={18} /></button> },
   ], [sort, descending])
   const table = useReactTable({ data: policies.data?.items ?? [], columns, getCoreRowModel: getCoreRowModel(), state: { columnVisibility: visibility }, onColumnVisibilityChange: setVisibility, manualPagination: true })
-  const filtered = !!(query || mode || date)
-  function clearFilters() { setSearch(''); setQuery(''); setMode(''); setDate(''); setOffset(0) }
+  const filtered = !!(query || mode || date || commissionSource)
+  function clearFilters() { setSearch(''); setQuery(''); setMode(''); setDate(''); setCommissionSource(''); setOffset(0) }
   return <section className="panel policy-panel">
     <div className="panel-heading"><div><h2>Policy register <span className="count-pill">{policies.data?.total ?? '—'}</span></h2><p>Your policy details, without the paperwork.</p></div><label className="archive-toggle"><input type="checkbox" checked={archived} onChange={e => { setArchived(e.target.checked); setOffset(0) }} />Include archived</label></div>
     <div className="table-toolbar"><div className="search-input"><Search size={18} /><input aria-label="Search policies" maxLength={200} placeholder="Search name, policy number, or mobile…" value={search} onChange={e => setSearch(e.target.value)} />{search && <button className="icon-button" aria-label="Clear search" onClick={() => setSearch('')}><X size={15} /></button>}</div>
-      <div className="toolbar-actions"><button className={`button button-small ${filtersOpen || mode || date ? 'is-active' : ''}`} aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal size={15} />Filters{(mode || date) && <span className="filter-dot" />}</button>
+      <div className="toolbar-actions"><button className={`button button-small ${filtersOpen || mode || date || commissionSource ? 'is-active' : ''}`} aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal size={15} />Filters{(mode || date || commissionSource) && <span className="filter-dot" />}</button>
         <div className="columns-container"><button className="button button-small" aria-expanded={columnsOpen} onClick={() => setColumnsOpen(!columnsOpen)}><Columns3 size={15} />Columns</button>{columnsOpen && <div className="columns-menu"><div><strong>Visible columns</strong><button className="icon-button" aria-label="Close column options" onClick={() => setColumnsOpen(false)}><X size={15} /></button></div>{fields.map(([key, label]) => <label key={key}><input type="checkbox" checked={visibility[key] !== false} disabled={key === 'policy_number'} onChange={e => table.getColumn(key)?.toggleVisibility(e.target.checked)} />{label}</label>)}</div>}</div></div>
     </div>
-    {filtersOpen && <div className="filter-bar"><label className="field">Payment mode · exact text<input aria-label="Payment mode filter" list="payment-modes" placeholder="All payment modes" value={mode} onChange={e => { setMode(e.target.value); setOffset(0) }} /><datalist id="payment-modes">{['Y', 'H', 'Q', 'M', 'YLY', 'HLY', 'QLY', 'MLY', 'SINGLE'].map(value => <option key={value} value={value} />)}</datalist></label><label className="field">FUP date · exact text<input aria-label="FUP date filter" placeholder="e.g. 28/10/2026" value={date} onChange={e => { setDate(e.target.value); setOffset(0) }} /></label><button className="text-button" onClick={clearFilters}>Clear filters</button><span className="filter-hint">Use the original text from your PDF.</span></div>}
+    {filtersOpen && <div className="filter-bar"><label className="field">Payment mode · exact text<input aria-label="Payment mode filter" list="payment-modes" placeholder="All payment modes" value={mode} onChange={e => { setMode(e.target.value); setOffset(0) }} /><datalist id="payment-modes">{['Y', 'H', 'Q', 'M', 'YLY', 'HLY', 'QLY', 'MLY', 'SINGLE'].map(value => <option key={value} value={value} />)}</datalist></label><label className="field">FUP date · exact text<input aria-label="FUP date filter" placeholder="e.g. 28/10/2026" value={date} onChange={e => { setDate(e.target.value); setOffset(0) }} /></label><label className="field">Commission source<select aria-label="Commission source filter" value={commissionSource} onChange={e => { setCommissionSource(e.target.value); setOffset(0) }}><option value="">All policies</option><option value="any">Created or updated by commission</option><option value="created">Created by commission</option><option value="updated">Updated by commission</option></select></label><button className="text-button" onClick={clearFilters}>Clear filters</button><span className="filter-hint">Use the original text from your PDF.</span></div>}
     {policies.error && <ErrorNotice error={policies.error} retry={() => void policies.refetch()} />}
     {policies.isPending ? <Loading label="Loading policies…" /> : !policies.error && !policies.data?.items.length ? <Empty icon={<FileSearch size={27} />} title={filtered ? 'No matching policies' : 'A fresh start for your policies'} description={filtered ? 'Try a different name, number, or filter.' : 'Upload a PDF statement or add your first policy to get started.'} action={filtered ? <button className="button" onClick={clearFilters}>Clear search & filters</button> : <button className="button button-primary" onClick={onUpload}><FolderUp size={17} />Upload your first PDF</button>} /> : <div className={`table-scroll ${policies.isPlaceholderData ? 'is-refreshing' : ''}`} aria-busy={policies.isFetching}>
       <table className="data-table"><thead>{table.getHeaderGroups().map(group => <tr key={group.id}>{group.headers.map(header => <th key={header.id} aria-sort={header.id === sort ? descending ? 'descending' : 'ascending' : undefined}>{flexRender(header.column.columnDef.header, header.getContext())}</th>)}</tr>)}</thead><tbody>{table.getRowModel().rows.map(row => <tr key={row.original.values.policy_number}>{row.getVisibleCells().map(cell => <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}</tr>)}</tbody></table>

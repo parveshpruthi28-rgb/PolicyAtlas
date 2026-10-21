@@ -49,6 +49,7 @@ class UploadedFile(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     original_filename: Mapped[str] = mapped_column(Text)
+    document_type: Mapped[str] = mapped_column(Text, default="nb_statement", server_default="nb_statement")
     storage_path: Mapped[str | None] = mapped_column(Text)
     file_hash: Mapped[str | None] = mapped_column(String(64), index=True)
     byte_size: Mapped[int] = mapped_column(Integer)
@@ -65,6 +66,7 @@ class Import(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     uploaded_file_id: Mapped[str] = mapped_column(ForeignKey("uploaded_files.id"), unique=True)
     parser_version: Mapped[str] = mapped_column(Text)
+    document_type: Mapped[str] = mapped_column(Text, default="nb_statement", server_default="nb_statement")
     status: Mapped[str] = mapped_column(Text, default="preview")
     row_count: Mapped[int] = mapped_column(Integer, default=0)
     summary: Mapped[dict] = mapped_column(JSON().with_variant(JSONB, "postgresql"), default=dict)
@@ -85,6 +87,9 @@ class ImportRow(Base):
     values: Mapped[dict] = mapped_column(JSON().with_variant(JSONB, "postgresql"))
     warnings: Mapped[list] = mapped_column(JSON().with_variant(JSONB, "postgresql"), default=list)
     errors: Mapped[list] = mapped_column(JSON().with_variant(JSONB, "postgresql"), default=list)
+    source_details: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"), default=dict, server_default="{}"
+    )
 
 
 class PolicyMetadata(Base):
@@ -98,6 +103,8 @@ class PolicyMetadata(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     version: Mapped[int] = mapped_column(Integer, default=1)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_from_commission_bill: Mapped[str] = mapped_column(Text, default="no", server_default="no")
+    updated_from_commission_bill: Mapped[str] = mapped_column(Text, default="no", server_default="no")
 
 
 class PolicyChange(Base):

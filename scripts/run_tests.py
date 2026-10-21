@@ -11,9 +11,12 @@ import pytest
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sample-pdf", type=Path)
+    parser.add_argument("--commission-pdf", type=Path)
     args, pytest_args = parser.parse_known_args()
     if args.sample_pdf:
         os.environ["SAMPLE_PDF"] = str(args.sample_pdf.resolve())
+    if args.commission_pdf:
+        os.environ["COMMISSION_SAMPLE_PDF"] = str(args.commission_pdf.resolve())
     if os.environ.get("TEST_DATABASE_URL"):
         return pytest.main(pytest_args or ["-q"])
     try:

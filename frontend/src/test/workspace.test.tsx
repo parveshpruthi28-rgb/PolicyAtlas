@@ -102,8 +102,9 @@ describe('Policy workspace', () => {
     expect(await screen.findByText('statement.pdf')).toBeVisible()
     await user.type(screen.getByLabelText('Search uploaded files'), 'statement')
     await user.selectOptions(screen.getByLabelText('File status filter'), 'failed')
+    await user.selectOptions(screen.getByLabelText('Document type filter'), 'commission_bill')
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => {
-      const u = new URL(url, 'http://localhost'); return u.pathname.endsWith('/uploaded-files') && u.searchParams.get('search') === 'statement' && u.searchParams.get('status') === 'failed'
+      const u = new URL(url, 'http://localhost'); return u.pathname.endsWith('/uploaded-files') && u.searchParams.get('search') === 'statement' && u.searchParams.get('status') === 'failed' && u.searchParams.get('document_type') === 'commission_bill'
     })).toBe(true))
   })
   it('uploads multiple PDFs and commits updates only after explicit review using actual row IDs', async () => {
@@ -113,7 +114,7 @@ describe('Policy workspace', () => {
       if (url.pathname.endsWith('/commit')) { body = JSON.parse(init.body as string); return jsonResponse({ inserted: 0, updated: 1, unchanged: 0, skipped: 0 }) }
     }
     const user = await openWorkspace()
-    await user.click(screen.getByRole('button', { name: 'Upload PDFs' }))
+    await user.click(screen.getByRole('button', { name: 'Upload NB Statement' }))
     await user.upload(screen.getByLabelText('Choose PDF files'), [new File(['%PDF-1'], 'one.pdf', { type: 'application/pdf' }), new File(['%PDF-2'], 'two.pdf', { type: 'application/pdf' })])
     await user.click(screen.getByRole('button', { name: 'Upload 2 PDFs' }))
     expect(await screen.findByText('Unsupported PDF table format')).toBeVisible()
@@ -168,6 +169,50 @@ describe('Policy workspace', () => {
     expect(restored).toBeUndefined()
     await user.click(within(screen.getByRole('dialog', { name: 'Restore this policy?' })).getByRole('button', { name: 'Restore policy' }))
     await waitFor(() => expect(restored).toEqual({ expected_version: 7 }))
+  })
+  it('uses the commission endpoint, shows grouped installments and older-date warnings, and requires review', async () => {
+    let submitted: unknown
+    const commission: ImportRow = { ...row, proposed_action: 'conflict', warnings: ['Incoming FUP date is older than the saved date.'], source_details: { selected_serial: 2, selected_page: 1, conflicting_fields: ['policy_holder'], source_rows: [
+      { serial: 1, page: 1, values: { ...record.values, fup_date: '01/01/2026' } },
+      { serial: 2, page: 1, values: { ...row.values, fup_date: '01/02/2026' } },
+    ] } }
+    custom = (url, init) => {
+      if (url.pathname.endsWith('/commission-imports') && init.method === 'POST') return jsonResponse({ files: [{ ...uploaded, document_type: 'commission_bill' }] })
+      if (url.pathname.endsWith('/imports/import-1')) return jsonResponse({ id: 'import-1', uploaded_file: uploaded, document_type: 'commission_bill', status: 'preview', total_rows: 1, source_totals: { source_rows: 2 }, counts: { conflict: 1 }, rows: [commission], commit_result: null })
+      if (url.pathname.endsWith('/commit')) { submitted = JSON.parse(init.body as string); return jsonResponse({ inserted: 0, updated: 1, unchanged: 0, skipped: 0 }) }
+    }
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: 'Upload Commission Bill' }))
+    expect(screen.getByRole('dialog')).toHaveTextContent('Only Agency Commission - Details is used')
+    await user.upload(screen.getByLabelText('Choose PDF files'), new File(['%PDF'], 'bill.pdf', { type: 'application/pdf' }))
+    await user.click(screen.getByRole('button', { name: 'Upload 1 PDF' }))
+    await user.click(await screen.findByRole('button', { name: 'Review extracted policies' }))
+    expect(await screen.findByText('Commission bill · 2 detail rows → 1 policies')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Confirm import' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: '1 changes' }))
+    expect(await screen.findByText('Incoming FUP date is older than the saved date.')).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Source installments · selected row 2, page 1' })).toBeVisible()
+    expect(screen.getByText('Latest due date · selected')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Back to review' }))
+    await user.selectOptions(screen.getByLabelText('Decision for row 1'), 'apply')
+    await user.click(screen.getByRole('button', { name: 'Confirm import' }))
+    expect(submitted).toBeUndefined()
+    await user.click(screen.getByRole('button', { name: 'Save to policy register' }))
+    await waitFor(() => expect(submitted).toEqual({ decisions: [{ row_id: 'actual-row-id', action: 'apply', expected_version: 7 }] }))
+    expect(fetchMock.mock.calls.some(([url]) => new URL(url, 'http://localhost').pathname.endsWith('/commission-imports'))).toBe(true)
+    expect(fetchMock.mock.calls.some(([url, init]) => new URL(url, 'http://localhost').pathname.endsWith('/imports') && init.method === 'POST')).toBe(false)
+  })
+  it('shows both persistent commission flags and filters policies by commission source', async () => {
+    custom = (url, init) => url.pathname.endsWith('/policies') && !init.method ? jsonResponse({ total: 1, items: [{ ...record, metadata: { ...record.metadata, created_from_commission_bill: 'yes', updated_from_commission_bill: 'yes' } }] }) : undefined
+    const user = await openWorkspace()
+    expect(screen.getByText('Commission: created')).toBeVisible()
+    expect(screen.getByText('Commission: updated')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Filters' }))
+    await user.selectOptions(screen.getByLabelText('Commission source filter'), 'any')
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => new URL(url, 'http://localhost').searchParams.get('commission_source') === 'any')).toBe(true))
+    await user.click(screen.getByRole('button', { name: 'View policy 000123' }))
+    expect(within(screen.getByRole('dialog')).getByText('Commission: created')).toBeVisible()
+    expect(within(screen.getByRole('dialog')).getByText('Commission: updated')).toBeVisible()
   })
 })
 describe('Upload boundaries', () => {

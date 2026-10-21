@@ -41,6 +41,12 @@ Accounts must be confirmed and their UUIDs must be in the backend allowlist.
 
 ## Included workflows
 
+Commission bills now have a separate upload button and document-type history
+filter. Policies display persistent commission creation/update flags and a source
+filter. Review shows grouped installments, the selected latest DueDt, and older
+FUP warnings. Apply migration `0002` locally before using the new frontend; see
+[commission imports](commission-imports.md) for mapping and deployment details.
+
 - Policy search by name, number, or mobile; exact payment-mode and FUP filters;
   sorting by holder or number; server pagination and optional archived records.
 - All 21 fields, selectable table columns, create/edit forms, version conflict

@@ -3,9 +3,15 @@ from collections import Counter
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
+from app.commission_parser import (
+    COMMISSION_FIELDS,
+    PARSER_VERSION as COMMISSION_PARSER_VERSION,
+    extract_commission,
+    parse_date,
+)
 from app.config import Settings
 from app.models import (
     Import,
@@ -18,10 +24,11 @@ from app.models import (
     now,
 )
 from app.parser import PARSER_VERSION, ExtractionError, extract_nb
-from app.schemas import POLICY_FIELDS, CommitRequest, PolicyValues
+from app.schemas import POLICY_FIELDS, CommitRequest, DeleteAllPoliciesRequest, PolicyValues
 from app.storage import FileStorage, StorageError
 
 BUSINESS_FIELDS = tuple(field for field in POLICY_FIELDS if field != "source_page")
+POLICY_WRITE_LOCK = "policyatlas:policy-writes"
 
 
 def policy_values(policy: Policy) -> dict:
@@ -37,6 +44,8 @@ def policy_response(policy: Policy, metadata: PolicyMetadata) -> dict:
             "updated_at": metadata.updated_at,
             "deleted_at": metadata.deleted_at,
             "last_import_id": metadata.last_import_id,
+            "created_from_commission_bill": metadata.created_from_commission_bill,
+            "updated_from_commission_bill": metadata.updated_from_commission_bill,
         },
     }
 
@@ -45,6 +54,7 @@ def upload_response(upload: UploadedFile, import_id: str | None = None) -> dict:
     return {
         "id": upload.id,
         "original_filename": upload.original_filename,
+        "document_type": upload.document_type,
         "uploaded_at": upload.uploaded_at,
         "uploaded_by": upload.uploaded_by,
         "byte_size": upload.byte_size,
@@ -58,6 +68,7 @@ def upload_response(upload: UploadedFile, import_id: str | None = None) -> dict:
 
 
 def lock_policy(session: Session, number: str):
+    lock_policy_writes(session)
     # Also serializes creation when no row exists yet. Locks release with the transaction.
     session.execute(
         text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": "policy:" + number}
@@ -65,6 +76,7 @@ def lock_policy(session: Session, number: str):
 
 
 def lock_policies(session: Session, numbers: list[str]):
+    lock_policy_writes(session)
     if numbers:
         session.execute(
             text(
@@ -73,6 +85,46 @@ def lock_policies(session: Session, numbers: list[str]):
             ),
             {"numbers": sorted(set(numbers))},
         )
+
+
+def lock_policy_writes(session: Session):
+    # Shared for ordinary writes, exclusive for table-wide deletion. Acquire
+    # before per-policy locks so all backend writers use the same lock order.
+    session.execute(
+        text("SELECT pg_advisory_xact_lock_shared(hashtext(:key))"),
+        {"key": POLICY_WRITE_LOCK},
+    )
+
+
+def delete_all_policies(session: Session, request: DeleteAllPoliciesRequest) -> dict:
+    session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+        {"key": POLICY_WRITE_LOCK},
+    )
+    # Block direct database writers too, while still allowing ordinary reads.
+    session.execute(
+        text("LOCK TABLE policies, policy_metadata, policy_changes IN SHARE ROW EXCLUSIVE MODE")
+    )
+    count = session.scalar(select(func.count()).select_from(Policy))
+    if count != request.expected_policy_count:
+        raise HTTPException(
+            409,
+            {
+                "message": "Policy count has changed; review all policies before deleting",
+                "current_policy_count": count,
+            },
+        )
+    # Explicit deletion respects foreign keys without cascading into future
+    # tables that may be linked by policy number.
+    changes = session.execute(delete(PolicyChange)).rowcount
+    metadata = session.execute(delete(PolicyMetadata)).rowcount
+    policies = session.execute(delete(Policy)).rowcount
+    session.commit()
+    return {
+        "deleted_policies": policies,
+        "deleted_metadata": metadata,
+        "deleted_changes": changes,
+    }
 
 
 def existing_policies(session: Session, numbers: list[str]) -> dict:
@@ -116,10 +168,12 @@ def receive_file(
     actor: str,
     rejection: str | None = None,
     actual_size: int | None = None,
+    document_type: str = "nb_statement",
 ) -> dict:
     upload = UploadedFile(
         id=new_id(),
         original_filename=filename,
+        document_type=document_type,
         file_hash=None if rejection else hashlib.sha256(data).hexdigest(),
         byte_size=actual_size if actual_size is not None else len(data),
         uploaded_by=actor,
@@ -142,6 +196,7 @@ def receive_file(
             .join(Import, Import.uploaded_file_id == UploadedFile.id)
             .where(
                 UploadedFile.file_hash == upload.file_hash,
+                UploadedFile.document_type == document_type,
                 UploadedFile.id != upload.id,
                 Import.status.in_(["preview", "committed"]),
             )
@@ -160,13 +215,15 @@ def receive_file(
             upload.storage_path = key
             # Persist location before parsing so a failed extraction retains its original.
             session.flush()
-            extracted = extract_nb(
+            parser = extract_commission if document_type == "commission_bill" else extract_nb
+            extracted = parser(
                 data, max_pages=settings.max_pdf_pages, max_rows=settings.max_policy_rows
             )
             draft = Import(
                 id=new_id(),
                 uploaded_file_id=upload.id,
-                parser_version=PARSER_VERSION,
+                parser_version=COMMISSION_PARSER_VERSION if document_type == "commission_bill" else PARSER_VERSION,
+                document_type=document_type,
                 status="preview",
                 row_count=len(extracted.rows),
                 summary={"source_totals": extracted.controls},
@@ -192,6 +249,7 @@ def receive_file(
                         values=values,
                         warnings=warnings,
                         errors=errors,
+                        source_details=extracted.details[index - 1] if extracted.details else {},
                     )
                 )
             upload.status = "processed"
@@ -257,7 +315,12 @@ def other_drafts(row: ImportRow, pending: dict, values: dict | None = None) -> l
         {
             other.import_id
             for other in others
-            if any(other.values.get(key, "") != values.get(key, "") for key in BUSINESS_FIELDS)
+            # Partial reports do not conflict just because one omits a field.
+            if any(
+                other.values.get(key, "") != values.get(key, "")
+                and other.values.get(key, "") != "" and values.get(key, "") != ""
+                for key in BUSINESS_FIELDS
+            )
         }
     )
 
@@ -280,6 +343,18 @@ def import_preview(session: Session, import_id: str, *, offset: int = 0, limit: 
         policy, metadata = existing.get(row.policy_number, (None, None))
         changes = differences(policy_values(policy), row.values) if policy else {}
         conflicts = other_drafts(row, pending)
+        messages = list(row.warnings)
+        source_conflict = bool((row.source_details or {}).get("conflicting_fields"))
+        if draft.document_type == "commission_bill" and policy and row.values["fup_date"]:
+            try:
+                if parse_date(row.values["fup_date"]) < parse_date(policy.fup_date):
+                    messages.append(
+                        f"Incoming FUP date {row.values['fup_date']} is older than the saved "
+                        f"date {policy.fup_date}. Applying this row will replace the saved date."
+                    )
+            except ValueError:
+                if policy.fup_date:
+                    messages.append("Saved FUP date format is unrecognized; compare it before applying.")
         action = (
             "invalid"
             if row.errors
@@ -289,17 +364,18 @@ def import_preview(session: Session, import_id: str, *, offset: int = 0, limit: 
             if changes
             else "unchanged"
         )
-        if metadata and metadata.deleted_at:
-            action = "archived"
-        if occurrences[row.policy_number] > 1 or conflicts:
+        if occurrences[row.policy_number] > 1 or conflicts or source_conflict:
             action = "conflict" if not row.errors else "invalid"
+        if metadata and metadata.deleted_at and not row.errors:
+            action = "archived"
         counts[action] += 1
         result.append(
             {
                 "row_id": row.id,
                 "row_number": row.row_number,
                 "values": row.values,
-                "warnings": row.warnings,
+                "warnings": messages,
+                "source_details": row.source_details,
                 "errors": row.errors,
                 "proposed_action": action,
                 "current_version": metadata.version if metadata else None,
@@ -312,6 +388,7 @@ def import_preview(session: Session, import_id: str, *, offset: int = 0, limit: 
         "id": draft.id,
         "status": draft.status,
         "parser_version": draft.parser_version,
+        "document_type": draft.document_type,
         "uploaded_file": upload_response(upload, draft.id),
         "total_rows": draft.row_count,
         "source_totals": draft.summary.get("source_totals"),
@@ -355,6 +432,8 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
             # A missing key can be supplied in staging; saved policy keys remain immutable.
             mutable.pop("policy_number", None)
         ensure_mutable_fields(mutable)
+        if draft.document_type == "commission_bill" and set(mutable) - COMMISSION_FIELDS:
+            raise HTTPException(422, "Commission bill overrides may only change mapped commission fields")
         incoming = {**row.values, **overrides}
         try:
             PolicyValues.model_validate(incoming)
@@ -380,6 +459,10 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
     plans = []
     result = {"inserted": 0, "updated": 0, "unchanged": 0, "skipped": len(rows) - len(selected)}
     for row, decision, overrides, incoming in prepared:
+        if (row.source_details or {}).get("conflicting_fields") and decision is None:
+            raise HTTPException(
+                409, {"row_id": row.id, "message": "Conflicting commission source rows require explicit apply or skip"}
+            )
         if other_drafts(row, pending, incoming) and decision is None:
             raise HTTPException(
                 409,
@@ -395,13 +478,16 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
                 {"row_id": row.id, "message": "Policy is archived; restore it or skip this row"},
             )
         before = policy_values(policy) if policy else None
+        # Commission bills can only write the explicitly mapped fields, even if
+        # a future parser accidentally includes other nonempty values.
+        allowed = COMMISSION_FIELDS if draft.document_type == "commission_bill" else set(POLICY_FIELDS)
         after = (
             {
-                key: incoming[key] if incoming[key] != "" or key in overrides else before[key]
+                key: incoming[key] if key in allowed and (incoming[key] != "" or key in overrides) else before[key]
                 for key in POLICY_FIELDS
             }
             if before
-            else incoming
+            else {key: incoming[key] if key in allowed else "" for key in POLICY_FIELDS}
         )
         changed = before is not None and any(before[key] != after[key] for key in BUSINESS_FIELDS)
         if changed:
@@ -422,8 +508,11 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
     for _row, policy, metadata, before, after, changed in plans:
         number = after["policy_number"]
         if policy is None:
-            session.add(PolicyMetadata(policy_number=number, last_import_id=draft.id))
-            audit(session, number, "import_create", actor, None, after, draft.id)
+            session.add(PolicyMetadata(
+                policy_number=number, last_import_id=draft.id,
+                created_from_commission_bill="yes" if draft.document_type == "commission_bill" else "no",
+            ))
+            audit(session, number, "commission_create" if draft.document_type == "commission_bill" else "import_create", actor, None, after, draft.id)
             result["inserted"] += 1
         elif changed:
             for key, value in after.items():
@@ -431,7 +520,9 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
             metadata.version += 1
             metadata.updated_at = now()
             metadata.last_import_id = draft.id
-            audit(session, number, "import_update", actor, before, after, draft.id)
+            if draft.document_type == "commission_bill":
+                metadata.updated_from_commission_bill = "yes"
+            audit(session, number, "commission_update" if draft.document_type == "commission_bill" else "import_update", actor, before, after, draft.id)
             result["updated"] += 1
         else:
             result["unchanged"] += 1

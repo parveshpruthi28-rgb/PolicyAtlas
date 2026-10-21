@@ -27,10 +27,19 @@ from app.auth import current_user
 from app.config import Settings, get_settings
 from app.db import get_session, make_engine, make_session_factory
 from app.models import Import, Policy, PolicyChange, PolicyMetadata, UploadedFile, now
-from app.schemas import CommitRequest, CommitResult, PolicyPatch, PolicyValues, VersionRequest
+from app.schemas import (
+    CommitRequest,
+    CommitResult,
+    DeleteAllPoliciesRequest,
+    DeleteAllPoliciesResult,
+    PolicyPatch,
+    PolicyValues,
+    VersionRequest,
+)
 from app.services import (
     audit,
     commit_import,
+    delete_all_policies,
     ensure_mutable_fields,
     get_policy,
     import_preview,
@@ -145,13 +154,11 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         session.execute(text("SELECT 1 FROM alembic_version"))
         return {"status": "ready"}
 
-    @application.post("/api/v1/imports", tags=["imports"])
-    def upload_pdfs(
+    def receive_pdf_batch(
         request: Request,
-        files: Annotated[
-            list[PDFUpload], File(description="Select one or more PDF policy reports.")
-        ],
-        actor: UserDep,
+        files: list[UploadFile],
+        actor: str,
+        document_type: str,
     ):
         if not files or len(files) > settings.max_files:
             raise HTTPException(422, f"Upload between 1 and {settings.max_files} files")
@@ -175,12 +182,32 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
                             actor=actor,
                             rejection=rejection,
                             actual_size=file.size,
+                            document_type=document_type,
                         )
                     )
         finally:
             for file in files:
                 file.file.close()
         return {"files": results}
+
+    @application.post("/api/v1/imports", tags=["imports"], summary="Upload NB statements")
+    def upload_pdfs(
+        request: Request,
+        files: Annotated[list[PDFUpload], File(description="Select one or more NB statement PDFs.")],
+        actor: UserDep,
+    ):
+        return receive_pdf_batch(request, files, actor, "nb_statement")
+
+    @application.post(
+        "/api/v1/commission-imports", tags=["imports"], summary="Upload monthly commission bills",
+        description="Extracts Agency Commission - Details only. Review and confirm through the shared import preview/commit endpoints.",
+    )
+    def upload_commission_pdfs(
+        request: Request,
+        files: Annotated[list[PDFUpload], File(description="Select one or more monthly commission bill PDFs.")],
+        actor: UserDep,
+    ):
+        return receive_pdf_batch(request, files, actor, "commission_bill")
 
     @application.get("/api/v1/imports", tags=["imports"])
     def list_imports(
@@ -200,6 +227,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
                     "uploaded_file_id": row.uploaded_file_id,
                     "status": row.status,
                     "row_count": row.row_count,
+                    "document_type": row.document_type,
                     "created_at": row.created_at,
                     "committed_at": row.committed_at,
                 }
@@ -250,12 +278,15 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         limit: int = Query(50, ge=1, le=200),
         search: str = Query("", max_length=200),
         status: Literal["pending", "processed", "committed", "duplicate", "failed"] | None = None,
+        document_type: Literal["nb_statement", "commission_bill"] | None = None,
     ):
         query = select(UploadedFile)
         if search:
             query = query.where(UploadedFile.original_filename.icontains(search, autoescape=True))
         if status is not None:
             query = query.where(UploadedFile.status == status)
+        if document_type is not None:
+            query = query.where(UploadedFile.document_type == document_type)
         uploads = session.scalars(
             query.order_by(UploadedFile.uploaded_at.desc(), UploadedFile.id)
             .offset(offset)
@@ -289,6 +320,22 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
             },
         )
 
+    @application.delete(
+        "/api/v1/maintenance/policies",
+        tags=["maintenance"],
+        response_model=DeleteAllPoliciesResult,
+        summary="Permanently delete every policy, including archived records",
+        description=(
+            "Backend maintenance operation; no UI action is provided. Permanently removes "
+            "policies and their dependent metadata and change history in one transaction. "
+            "Uploaded PDFs, upload history, imports, and extracted import rows are retained. "
+            "Requires normal bearer authentication, the literal confirmation DELETE_ALL_POLICIES, "
+            "and the total from GET /api/v1/policies?include_archived=true&limit=1."
+        ),
+    )
+    def clear_policies(body: DeleteAllPoliciesRequest, session: SessionDep, actor: UserDep):
+        return delete_all_policies(session, body)
+
     @application.get("/api/v1/policies", tags=["policies"])
     def list_policies(
         session: SessionDep,
@@ -299,12 +346,22 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         mode: str | None = None,
         fup_date: str | None = None,
         include_archived: bool = False,
+        commission_source: Literal["created", "updated", "any"] | None = None,
         sort_by: Literal["policy_number", "policy_holder"] = "policy_number",
         descending: bool = False,
     ):
         query = select(Policy, PolicyMetadata).join(PolicyMetadata)
         if not include_archived:
             query = query.where(PolicyMetadata.deleted_at.is_(None))
+        if commission_source == "created":
+            query = query.where(PolicyMetadata.created_from_commission_bill == "yes")
+        elif commission_source == "updated":
+            query = query.where(PolicyMetadata.updated_from_commission_bill == "yes")
+        elif commission_source == "any":
+            query = query.where(
+                (PolicyMetadata.created_from_commission_bill == "yes")
+                | (PolicyMetadata.updated_from_commission_bill == "yes")
+            )
         if search:
             query = query.where(
                 Policy.policy_number.icontains(search, autoescape=True)
@@ -432,8 +489,10 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         limit: int = Query(50, ge=1, le=200),
     ):
         get_policy(session, policy_number, include_archived=True)
-        changes = session.scalars(
-            select(PolicyChange)
+        changes = session.execute(
+            select(PolicyChange, Import.document_type, UploadedFile.original_filename)
+            .outerjoin(Import, PolicyChange.import_id == Import.id)
+            .outerjoin(UploadedFile, Import.uploaded_file_id == UploadedFile.id)
             .where(PolicyChange.policy_number == policy_number)
             .order_by(PolicyChange.changed_at.desc(), PolicyChange.id)
             .offset(offset)
@@ -447,10 +506,12 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
                     "changed_at": change.changed_at,
                     "changed_by": change.changed_by,
                     "import_id": change.import_id,
+                    "source_document_type": document_type,
+                    "source_filename": filename,
                     "before": change.before,
                     "after": change.after,
                 }
-                for change in changes
+                for change, document_type, filename in changes
             ]
         }
 

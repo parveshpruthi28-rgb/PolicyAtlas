@@ -41,6 +41,7 @@ class Extraction:
     rows: list[dict[str, str]]
     warnings: list[list[str]]
     controls: dict
+    details: list[dict] | None = None
 
 
 def line_text(words: list[dict]) -> str:

@@ -1,0 +1,111 @@
+# Monthly commission bill imports
+
+Use **Upload Commission Bill** for the LIC portrait report containing
+**Agency Commission - Details (annexure-A)**. Use **Upload NB Statement** for the
+existing landscape report. Selecting the wrong document type produces a failed
+history entry without saving policy records. Summary/payment/recovery sections
+are not policy rows. Scanned PDFs and unrecognized layouts require a separate parser/OCR.
+
+## Mapping
+
+| Detail column | Policy column |
+| --- | --- |
+| PolicyNo | policy_number, retained as text and matched exactly |
+| PH Name | policy_holder |
+| Pln in Pln/Tm | plan, preserving leading zeros |
+| Tm in Pln/Tm | term, preserving leading zeros |
+| DueDt | fup_date |
+| Risk Date | commencement_date |
+| Premium | base_premium and total_premium |
+
+Other business columns are not written to policies. Existing unmapped fields,
+including source_page, remain intact; they are empty for newly created policies.
+Source serial/page are tracked in import provenance instead. Values retain the
+source text; dates and premiums are parsed only for ordering and reconciliation.
+DueDt is copied exactly, without advancing to a later installment date.
+
+## Repeated policy numbers
+
+All raw detail rows are validated against the page premium totals, grand premium
+total, and consecutive S.No sequence before grouping. No summary commission total
+is used as a premium total. Source rows count toward MAX_POLICY_ROWS even when
+many installments belong to one policy.
+
+Repeated policy numbers become one staged policy row. The latest chronological
+DueDt wins; its premium is used, not the sum of installments. Source serial is a
+stable tie-breaker when dates are identical. Names, plans, terms, commencement
+dates, or premiums that differ inside a group trigger a conflict requiring an
+explicit apply/skip decision. The review dialog shows every mapped source row,
+page/serial, and the selected row, so the choice can be inspected. An apply
+decision accepts the displayed selected candidate; skip leaves the policy alone.
+
+An existing policy's older incoming FUP date is highlighted for review. Applying
+the row explicitly accepts that date. Archived policies must be restored
+separately or skipped. Current record versions are checked during commit, so an
+edit made after preview requires refreshing and reviewing again.
+
+## API
+
+1. `POST /api/v1/commission-imports`, multipart `files` (multiple PDFs allowed).
+2. `GET /api/v1/imports/{id}` for preview, using its real row IDs and versions.
+3. `POST /api/v1/imports/{id}/commit`, using the same decision format as NB imports.
+
+Authentication and upload limits are shared with NB imports. Upload attempts and
+imports include `document_type` (`nb_statement` or `commission_bill`). Identical
+file detection is scoped by document type, so uploading through the wrong button
+does not stop a later correct upload. The original PDF is stored privately.
+Import `total_rows` is the number of grouped policies; `source_totals.source_rows`
+is the number of original detail rows. Preview `source_details` contains the
+selected source serial/page, conflicting field names, and mapped source values.
+
+Commission imports can only override mapped fields. Existing policies merge only
+the mapped nonempty values; the backend rejects overrides of other fields.
+Actual create/update changes are audited as `commission_create` and
+`commission_update`, with the source import ID, filename and document type exposed
+through policy history.
+
+## Source flags
+
+The original policies table still has 21 TEXT fields. These persistent TEXT flags
+live in policy metadata and are read-only through the policy API:
+
+- `created_from_commission_bill`: `yes` when a commission import first creates
+  the policy; otherwise `no`.
+- `updated_from_commission_bill`: `yes` after a commission import changes existing
+  policy values; otherwise `no`. Identical values do not mark an update.
+
+Both flags can be `yes`. Later manual edits and NB imports do not clear them.
+The register and policy detail dialog show these flags. Policy list filtering:
+`commission_source=created|updated|any`. Uploaded-file filtering:
+`document_type=nb_statement|commission_bill` (combinable with filename/status).
+
+## Migration and deployment
+
+Migration `0002` adds document types, grouped-row provenance and source flags.
+Existing uploads/imports are marked NB statements and existing policy flags are
+backfilled to `no`. Existing policy values and PDFs are preserved.
+
+For a local backend, from the repository root, apply the migration before using
+the updated app:
+
+```sh
+.venv/bin/alembic upgrade head
+```
+
+Render's existing `python -m app.deployment serve` start command applies migrations
+under its database migration lock. Deploy the backend before using the new UI;
+an older backend does not have the commission endpoint or source metadata.
+No new secrets or Python/Node packages are needed. Do not commit the sample PDFs.
+
+To run checks with both supplied samples in an isolated temporary database:
+
+```sh
+.venv/bin/python scripts/run_tests.py \
+  --sample-pdf /Users/pukkipukku/Downloads/nb.pdf \
+  --commission-pdf /Users/pukkipukku/Downloads/CM-13R-20260802-0084213R.pdf -q
+```
+
+The supplied commission sample validates as 93 detail rows, 87 grouped policies,
+three repeated-policy groups, and a raw premium total of 484920.00. Tests also
+exercise importing the NB sample first and then applying the commission bill,
+checking exact matching and preservation of unmapped policy fields.

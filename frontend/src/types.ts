@@ -11,17 +11,20 @@ export const fields = [
 ] as const
 export type Field = typeof fields[number][0]
 export type Values = Record<Field, string>
+export type DocumentType = 'nb_statement' | 'commission_bill'
+export const documentLabel = (value?: DocumentType) => value === 'commission_bill' ? 'Commission bill' : 'NB statement'
 export const emptyValues = (): Values => Object.fromEntries(fields.map(([key]) => [key, ''])) as Values
 export const fieldLabel = (key: string) => fields.find(([field]) => field === key)?.[1] ?? key
 export interface Policy {
   values: Values
-  metadata: { version: number; created_at: string; updated_at: string; deleted_at: string | null; last_import_id: string | null }
+  metadata: { version: number; created_at: string; updated_at: string; deleted_at: string | null; last_import_id: string | null; created_from_commission_bill?: 'yes' | 'no'; updated_from_commission_bill?: 'yes' | 'no' }
 }
 export interface Page<T> { total: number; items: T[]; offset?: number; limit?: number }
 export interface UploadedFile {
   id: string; original_filename: string; uploaded_at: string; byte_size: number
   status: string; error_message: string | null; duplicate_of_id: string | null
   import_id: string | null; has_original: boolean; uploaded_by: string
+  document_type?: DocumentType
 }
 export interface ImportRow {
   row_id: string; row_number: number; values: Values; warnings: string[]
@@ -29,11 +32,13 @@ export interface ImportRow {
   proposed_action: 'new' | 'update' | 'unchanged' | 'archived' | 'conflict' | 'invalid'
   current_version: number | null; changes: Record<string, { current: string; incoming: string }>
   requires_decision: boolean; conflicting_import_ids: string[]
+  source_details?: { selected_serial: number; selected_page: number; conflicting_fields: string[]; source_rows: { serial: number; page: number; values: Partial<Values> }[] }
 }
 export interface ImportPreview {
   id: string; status: string; uploaded_file: UploadedFile; total_rows: number
   counts: Record<string, number>; rows: ImportRow[]; commit_result: CommitResult | null
+  document_type?: DocumentType; source_totals?: { source_rows?: number }
 }
 export interface Decision { row_id: string; action: 'apply' | 'skip'; expected_version?: number }
 export interface CommitResult { inserted: number; updated: number; unchanged: number; skipped: number }
-export interface Change { id: string; action: string; changed_at: string; changed_by: string; before: Values | null; after: Values | null }
+export interface Change { id: string; action: string; changed_at: string; changed_by: string; before: Values | null; after: Values | null; source_filename?: string | null; source_document_type?: DocumentType | null }
