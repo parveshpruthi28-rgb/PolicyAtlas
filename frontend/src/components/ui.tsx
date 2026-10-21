@@ -1,0 +1,34 @@
+import * as Dialog from '@radix-ui/react-dialog'
+import { AlertCircle, ChevronLeft, ChevronRight, LoaderCircle, X } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+
+export function Modal({ title, description, open = true, onClose, children, wide = false }: {
+  title: string; description: string; open?: boolean; onClose: () => void; children: ReactNode; wide?: boolean
+}) {
+  return <Dialog.Root open={open} onOpenChange={value => { if (!value) onClose() }}>
+    <Dialog.Portal><Dialog.Overlay className="modal-overlay" /><Dialog.Content className={`modal ${wide ? 'modal-wide' : ''}`} onInteractOutside={e => e.preventDefault()}>
+      <div className="modal-heading"><div><Dialog.Title>{title}</Dialog.Title><Dialog.Description>{description}</Dialog.Description></div>
+        <Dialog.Close className="icon-button" aria-label="Close dialog"><X size={20} /></Dialog.Close></div>
+      {children}
+    </Dialog.Content></Dialog.Portal>
+  </Dialog.Root>
+}
+export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => void }) {
+  return <div className="error-notice" role="alert"><AlertCircle size={18} /><span>{error instanceof Error ? error.message : 'Something went wrong. Please try again.'}</span>{retry && <button className="text-button" onClick={retry}>Try again</button>}</div>
+}
+export function Loading({ label = 'Loading your workspace…' }: { label?: string }) {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => { const timer = setTimeout(() => setSlow(true), 6000); return () => clearTimeout(timer) }, [])
+  return <div className="loading-state" role="status"><LoaderCircle className="spin" size={24} /><p>{slow ? 'Starting the server—please wait…' : label}</p>{slow && <span>The free server can take about a minute to wake up.</span>}</div>
+}
+export function Empty({ icon, title, description, action }: { icon: ReactNode; title: string; description: string; action?: ReactNode }) {
+  return <div className="empty-state"><div className="empty-icon">{icon}</div><h3>{title}</h3><p>{description}</p>{action}</div>
+}
+export function Badge({ value }: { value: string }) {
+  return <span className={`badge badge-${value}`}><span />{({ processed: 'Ready to review', committed: 'Saved', duplicate: 'Duplicate', failed: 'Failed', new: 'New', update: 'Changes', unchanged: 'Unchanged', active: 'Active', archived: 'Archived', conflict: 'Conflict', invalid: 'Invalid', pending: 'Pending' } as Record<string, string>)[value] ?? value}</span>
+}
+export function Pagination({ offset, limit, total, onChange }: { offset: number; limit: number; total: number; onChange: (offset: number) => void }) {
+  return <div className="pagination"><span>{total ? `${offset + 1}–${Math.min(offset + limit, total)} of ${total.toLocaleString('en-IN')}` : '0 results'}</span>
+    <div><button className="button button-small" aria-label="Previous page" disabled={offset === 0} onClick={() => onChange(Math.max(0, offset - limit))}><ChevronLeft size={16} />Previous</button>
+      <button className="button button-small" aria-label="Next page" disabled={offset + limit >= total} onClick={() => onChange(offset + limit)}>Next<ChevronRight size={16} /></button></div></div>
+}

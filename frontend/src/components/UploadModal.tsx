@@ -1,0 +1,46 @@
+import { useRef, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { ArrowRight, FileText, FolderUp, LoaderCircle, Plus, X } from 'lucide-react'
+import { useAuth } from '../auth'
+import { fileSize, request } from '../lib'
+import type { UploadedFile } from '../types'
+import { Badge, ErrorNotice, Modal } from './ui'
+
+const MB = 1024 * 1024
+export function validateFiles(files: File[]): string | null {
+  if (files.length > 10) return 'Choose at most 10 PDFs per upload.'
+  if (files.some(file => !file.name.toLowerCase().endsWith('.pdf'))) return 'Please choose PDF files only.'
+  if (files.some(file => file.size > 10 * MB)) return 'Each PDF must be 10 MB or smaller.'
+  if (files.reduce((sum, file) => sum + file.size, 0) > 30 * MB) return 'The combined upload must be 30 MB or smaller.'
+  return null
+}
+export default function UploadModal({ onClose, onReview, notify }: { onClose: () => void; onReview: (id: string) => void; notify: (value: string) => void }) {
+  const { token } = useAuth()
+  const cache = useQueryClient()
+  const input = useRef<HTMLInputElement>(null)
+  const [files, setFiles] = useState<File[]>([])
+  const [dragging, setDragging] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const upload = useMutation({ mutationFn: async () => {
+    const data = new FormData(); files.forEach(file => data.append('files', file))
+    return request<{ files: UploadedFile[] }>('/api/v1/imports', token, { method: 'POST', body: data })
+  }, onSuccess: result => { void cache.invalidateQueries(); const failed = result.files.filter(file => file.status === 'failed').length; notify(failed ? `${failed} file(s) could not be processed. Check the results.` : 'PDFs processed. Review the extracted policies before saving.') } })
+  function addFiles(incoming: File[]) {
+    const next = [...files, ...incoming]; const message = validateFiles(next)
+    if (message) { setError(new Error(message)); return }
+    setError(null); setFiles(next)
+  }
+  return <Modal title="Bring your policies together" description="Upload PDF statements, review the extracted details, then save." onClose={() => { if (!upload.isPending) onClose() }}>
+    <div className="modal-body">
+      {!upload.data && <><input ref={input} className="sr-only" aria-label="Choose PDF files" type="file" multiple accept="application/pdf,.pdf" disabled={upload.isPending} onChange={e => { addFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
+        <button type="button" className={`dropzone ${dragging ? 'dragging' : ''}`} disabled={upload.isPending} onClick={() => input.current?.click()} onDragOver={e => { e.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={e => { e.preventDefault(); setDragging(false); if (!upload.isPending) addFiles(Array.from(e.dataTransfer.files)) }}><span className="drop-icon"><FolderUp size={30} strokeWidth={1.6} /></span><strong>Drop your PDF statements here</strong><span>or <b>browse files</b> on your device</span><small>Up to 10 PDFs · 10 MB per file · 30 MB combined</small></button>
+        {files.length > 0 && <div className="selected-files"><div className="selection-heading"><strong>{files.length} {files.length === 1 ? 'file' : 'files'} selected</strong><span>{fileSize(files.reduce((sum, file) => sum + file.size, 0))} total</span></div>{files.map((file, index) => <div className="selected-file" key={`${file.name}-${index}`}><FileText size={21} /><span><strong>{file.name}</strong><small>{fileSize(file.size)}</small></span><button className="icon-button" disabled={upload.isPending} aria-label={`Remove ${file.name}`} onClick={() => setFiles(files.filter((_, i) => i !== index))}><X size={16} /></button></div>)}<button className="text-button" disabled={upload.isPending} onClick={() => input.current?.click()}><Plus size={15} />Add more files</button></div>}
+      </>}
+      {upload.isPending && <div className="upload-progress" role="status"><LoaderCircle className="spin" size={21} /><div><strong>Uploading and reading your PDFs…</strong><p>This may take a little while. Please keep this window open.</p></div></div>}
+      {upload.data && <div className="upload-results">{upload.data.files.map(file => <article key={file.id}><div className="result-heading"><FileText size={22} /><strong>{file.original_filename}</strong><Badge value={file.status} /></div>{file.error_message && <p className="result-error">{file.error_message}</p>}{file.duplicate_of_id && <p>This PDF was uploaded before. Its existing import is linked below; policies will not be added twice.</p>}{file.import_id && <button className="button button-primary" onClick={() => onReview(file.import_id!)}>Review extracted policies<ArrowRight size={16} /></button>}</article>)}</div>}
+      {(error || upload.error) && <ErrorNotice error={error || upload.error} />}
+      {!upload.data && <p className="subtle upload-note">Your original PDFs are retained. Policy records are saved only after you review and confirm the import. Currently supports the N. B. Statement format.</p>}
+      {upload.error && <p className="subtle">If the request was interrupted, check Uploaded files before trying again. A file may already have been received.</p>}
+    </div><div className="modal-footer"><button className="button" disabled={upload.isPending} onClick={onClose}>{upload.data ? 'Done' : 'Cancel'}</button>{!upload.data && <button className="button button-primary" disabled={!files.length || upload.isPending} onClick={() => { setError(null); upload.mutate() }}><FolderUp size={17} />{upload.isPending ? 'Processing…' : `Upload ${files.length || ''} ${files.length === 1 ? 'PDF' : 'PDFs'}`}</button>}</div>
+  </Modal>
+}

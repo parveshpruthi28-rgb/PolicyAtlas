@@ -14,3 +14,9 @@ output/
 tmp/
 .DS_Store
 *.egg-info/
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+frontend/coverage/
+frontend/test-results/
+frontend/playwright-report/

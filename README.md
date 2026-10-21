@@ -1,4 +1,10 @@
-# PolicyAtlas backend
+# PolicyAtlas
+
+The React + TypeScript UI is in [`frontend/`](frontend/). It includes policy search,
+filters, editing, archive/restore, PDF import review, and uploaded-file history.
+See [frontend setup and Render deployment](docs/frontend.md) to run the UI or host it.
+
+## Backend
 
 FastAPI backend for two users to upload policy reports, review extracted records,
 and manage policies in PostgreSQL. The `policies` table contains exactly the 21

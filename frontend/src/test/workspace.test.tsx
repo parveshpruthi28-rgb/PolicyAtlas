@@ -1,0 +1,182 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import App from '../App'
+import { emptyValues, type ImportRow, type Policy, type UploadedFile } from '../types'
+import { validateFiles } from '../components/UploadModal'
+
+const record: Policy = {
+  values: { ...emptyValues(), policy_number: '000123', policy_holder: 'Asha Sample', mode: 'YLY', total_premium: '00123.00', mobile: '0012345678', fup_date: '01/02/2027' },
+  metadata: { version: 7, created_at: '2026-10-01T10:00:00Z', updated_at: '2026-10-01T10:00:00Z', deleted_at: null, last_import_id: null },
+}
+const uploaded: UploadedFile = { id: 'file-1', original_filename: 'statement.pdf', uploaded_at: '2026-10-01T10:00:00Z', byte_size: 1000, status: 'processed', error_message: null, duplicate_of_id: null, import_id: 'import-1', has_original: true, uploaded_by: 'test' }
+const row: ImportRow = { row_id: 'actual-row-id', row_number: 1, values: { ...record.values, policy_holder: 'Asha Updated' }, warnings: [], errors: [], proposed_action: 'update', current_version: 7, changes: { policy_holder: { current: 'Asha Sample', incoming: 'Asha Updated' } }, requires_decision: true, conflicting_import_ids: [] }
+const jsonResponse = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
+type Handler = (url: URL, init: RequestInit) => Response | undefined
+let custom: Handler
+let fetchMock: ReturnType<typeof vi.fn>
+beforeEach(() => {
+  custom = () => undefined
+  fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
+    const url = new URL(input, 'http://localhost')
+    const response = custom(url, init); if (response) return response
+    if (url.pathname.endsWith('/policies') && !init.method) return jsonResponse({ total: 1, items: [record] })
+    if (url.pathname.endsWith('/policies/000123')) return jsonResponse(record)
+    if (url.pathname.endsWith('/uploaded-files')) return jsonResponse({ total: 1, items: [uploaded] })
+    if (url.pathname.endsWith('/history')) return jsonResponse({ items: [] })
+    if (url.pathname.endsWith('/imports/import-1')) return jsonResponse({ id: 'import-1', uploaded_file: uploaded, status: 'preview', total_rows: 1, counts: { update: 1 }, rows: [row], commit_result: null })
+    throw new Error(`Unexpected API call: ${url.pathname}`)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+})
+async function openWorkspace() {
+  const user = userEvent.setup()
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } } })
+  render(<QueryClientProvider client={client}><App /></QueryClientProvider>)
+  await user.type(screen.getByLabelText('Local development token'), 'test-token')
+  await user.click(screen.getByRole('button', { name: 'Sign in to workspace' }))
+  await screen.findByRole('button', { name: '000123' })
+  return user
+}
+describe('Policy workspace', () => {
+  it('sends server-side search, filters, and pagination while preserving displayed text', async () => {
+    const user = await openWorkspace()
+    expect(screen.getByText('00123.00')).toBeVisible()
+    await user.type(screen.getByLabelText('Search policies'), 'Asha')
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => new URL(url, 'http://localhost').searchParams.get('search') === 'Asha')).toBe(true))
+    await user.click(screen.getByRole('button', { name: 'Filters' }))
+    await user.type(screen.getByLabelText('Payment mode filter'), 'YLY')
+    await user.type(screen.getByLabelText('FUP date filter'), '01/02/2027')
+    await user.selectOptions(screen.getByLabelText('Rows per page'), '50')
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => {
+      const p = new URL(url, 'http://localhost').searchParams
+      return p.get('mode') === 'YLY' && p.get('fup_date') === '01/02/2027' && p.get('limit') === '50' && p.get('offset') === '0'
+    })).toBe(true))
+  })
+  it('creates policies with string values including leading zeros', async () => {
+    let created: unknown
+    custom = (url, init) => { if (url.pathname.endsWith('/policies') && init.method === 'POST') { created = JSON.parse(init.body as string); return jsonResponse(record, 201) } }
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: 'Add policy' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText(/Policy number/), '000999')
+    await user.type(within(dialog).getByLabelText('Total premium'), '00025.00')
+    await user.type(within(dialog).getByLabelText('Mobile'), '0012345')
+    await user.click(within(dialog).getByRole('button', { name: 'Create policy' }))
+    await waitFor(() => expect(created).toMatchObject({ policy_number: '000999', total_premium: '00025.00', mobile: '0012345' }))
+    expect(typeof (created as Record<string, unknown>).total_premium).toBe('string')
+  })
+  it('uses the saved version for edits and provides recovery after a concurrent edit', async () => {
+    let patched: unknown
+    custom = (url, init) => {
+      if (url.pathname.endsWith('/policies/000123') && init.method === 'PATCH') { patched = JSON.parse(init.body as string); return jsonResponse({ detail: { message: 'Policy has changed; refresh before saving', current_version: 8 } }, 409) }
+    }
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: 'View policy 000123' }))
+    await user.click(screen.getByRole('button', { name: 'Edit policy' }))
+    const premium = screen.getByLabelText('Total premium')
+    await user.clear(premium); await user.type(premium, '00050.00')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Policy has changed')
+    expect(patched).toEqual({ expected_version: 7, values: { total_premium: '00050.00' } })
+    custom = (url, init) => url.pathname.endsWith('/policies/000123') && !init.method ? jsonResponse({ ...record, values: { ...record.values, total_premium: '00999' }, metadata: { ...record.metadata, version: 8 } }) : undefined
+    await user.click(screen.getByRole('button', { name: 'Refresh latest record' }))
+    await waitFor(() => expect(screen.getByLabelText('Total premium')).toHaveValue('00999'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+  it('requires confirmation to archive and sends the current version', async () => {
+    let archiveUrl = ''
+    custom = (url, init) => { if (init.method === 'DELETE') { archiveUrl = url.toString(); return jsonResponse(record) } }
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: 'View policy 000123' }))
+    await user.click(screen.getByRole('button', { name: 'Archive policy' }))
+    expect(archiveUrl).toBe('')
+    await user.click(within(screen.getByRole('dialog', { name: 'Archive this policy?' })).getByRole('button', { name: 'Archive policy' }))
+    await waitFor(() => expect(archiveUrl).toContain('expected_version=7'))
+    expect(await screen.findByRole('status')).toHaveTextContent('Policy archived')
+  })
+  it('searches uploaded filenames and status on the server', async () => {
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: /Uploaded files/ }))
+    expect(await screen.findByText('statement.pdf')).toBeVisible()
+    await user.type(screen.getByLabelText('Search uploaded files'), 'statement')
+    await user.selectOptions(screen.getByLabelText('File status filter'), 'failed')
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => {
+      const u = new URL(url, 'http://localhost'); return u.pathname.endsWith('/uploaded-files') && u.searchParams.get('search') === 'statement' && u.searchParams.get('status') === 'failed'
+    })).toBe(true))
+  })
+  it('uploads multiple PDFs and commits updates only after explicit review using actual row IDs', async () => {
+    let form: FormData | undefined; let body: unknown
+    custom = (url, init) => {
+      if (url.pathname.endsWith('/imports') && init.method === 'POST') { form = init.body as FormData; return jsonResponse({ files: [uploaded, { ...uploaded, id: 'file-2', original_filename: 'invalid.pdf', status: 'failed', import_id: null, error_message: 'Unsupported PDF table format' }] }) }
+      if (url.pathname.endsWith('/commit')) { body = JSON.parse(init.body as string); return jsonResponse({ inserted: 0, updated: 1, unchanged: 0, skipped: 0 }) }
+    }
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: 'Upload PDFs' }))
+    await user.upload(screen.getByLabelText('Choose PDF files'), [new File(['%PDF-1'], 'one.pdf', { type: 'application/pdf' }), new File(['%PDF-2'], 'two.pdf', { type: 'application/pdf' })])
+    await user.click(screen.getByRole('button', { name: 'Upload 2 PDFs' }))
+    expect(await screen.findByText('Unsupported PDF table format')).toBeVisible()
+    expect(form?.getAll('files')).toHaveLength(2)
+    await user.click(screen.getByRole('button', { name: 'Review extracted policies' }))
+    const confirm = await screen.findByRole('button', { name: 'Confirm import' })
+    expect(confirm).toBeDisabled()
+    await user.selectOptions(screen.getByLabelText('Decision for row 1'), 'apply')
+    await user.click(confirm)
+    expect(body).toBeUndefined()
+    await user.click(screen.getByRole('button', { name: 'Save to policy register' }))
+    await waitFor(() => expect(body).toEqual({ decisions: [{ row_id: 'actual-row-id', action: 'apply', expected_version: 7 }] }))
+    expect(await screen.findByText('Everything is accounted for.')).toBeVisible()
+  })
+  it('clears private policy data from the UI on sign out', async () => {
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByLabelText('Local development token')).toBeVisible()
+    expect(screen.queryByText('Asha Sample')).not.toBeInTheDocument()
+  })
+  it('loads review rows beyond the first API page before allowing an import to save', async () => {
+    let committed: unknown
+    custom = (url, init) => {
+      if (url.pathname.endsWith('/imports/import-1')) {
+        const later = { ...row, row_id: 'row-on-second-page', row_number: 501 }
+        const first = Array.from({ length: 500 }, (_, index) => ({ ...row, row_id: `new-${index}`, row_number: index + 1, values: { ...row.values, policy_number: `NEW-${index}` }, proposed_action: 'new', current_version: null, changes: {}, requires_decision: false }))
+        return jsonResponse({ id: 'import-1', uploaded_file: uploaded, status: 'preview', total_rows: 501, counts: { new: 500, update: 1 }, rows: url.searchParams.get('offset') === '500' ? [later] : first, commit_result: null })
+      }
+      if (url.pathname.endsWith('/commit')) { committed = JSON.parse(init.body as string); return jsonResponse({ inserted: 500, updated: 0, unchanged: 0, skipped: 1 }) }
+    }
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: /Uploaded files/ }))
+    await user.click(await screen.findByRole('button', { name: 'Review import' }))
+    expect(await screen.findByText('1 rows need your decision')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Confirm import' })).toBeDisabled()
+    expect(fetchMock.mock.calls.some(([url]) => new URL(url, 'http://localhost').searchParams.get('offset') === '500')).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Skip unresolved' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm import' }))
+    await user.click(screen.getByRole('button', { name: 'Save to policy register' }))
+    await waitFor(() => expect(committed).toEqual({ decisions: [{ row_id: 'row-on-second-page', action: 'skip' }] }))
+  })
+  it('restores an archived policy with confirmation and its current version', async () => {
+    let restored: unknown
+    custom = (url, init) => {
+      if (url.pathname.endsWith('/policies') && !init.method) return jsonResponse({ total: 1, items: [{ ...record, metadata: { ...record.metadata, deleted_at: '2026-10-02T10:00:00Z' } }] })
+      if (url.pathname.endsWith('/restore')) { restored = JSON.parse(init.body as string); return jsonResponse(record) }
+    }
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: 'View policy 000123' }))
+    expect(screen.queryByRole('button', { name: 'Edit policy' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Restore policy' }))
+    expect(restored).toBeUndefined()
+    await user.click(within(screen.getByRole('dialog', { name: 'Restore this policy?' })).getByRole('button', { name: 'Restore policy' }))
+    await waitFor(() => expect(restored).toEqual({ expected_version: 7 }))
+  })
+})
+describe('Upload boundaries', () => {
+  it('rejects non-PDFs, oversized files, and combined limits before upload', () => {
+    expect(validateFiles([new File(['x'], 'notes.txt')])).toMatch(/PDF files only/)
+    const big = new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'big.pdf')
+    expect(validateFiles([big])).toMatch(/10 MB/)
+    const ten = new File([new Uint8Array(10 * 1024 * 1024)], 'ten.pdf')
+    expect(validateFiles([ten, ten, ten, ten])).toMatch(/30 MB/)
+    expect(validateFiles(Array.from({ length: 11 }, () => ten))).toMatch(/at most 10/)
+  })
+})

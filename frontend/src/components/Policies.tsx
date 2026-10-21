@@ -1,0 +1,65 @@
+import { useEffect, useMemo, useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { flexRender, getCoreRowModel, useReactTable, type ColumnDef, type VisibilityState } from '@tanstack/react-table'
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Columns3, FileSearch, FolderUp, Search, SlidersHorizontal, X } from 'lucide-react'
+import { useAuth } from '../auth'
+import { request } from '../lib'
+import { fields, type Field, type Page, type Policy } from '../types'
+import { Badge, Empty, ErrorNotice, Loading, Pagination } from './ui'
+import PolicyModal from './PolicyModal'
+
+const initialColumns = new Set(['policy_number', 'policy_holder', 'plan', 'fup_date', 'total_premium', 'mode', 'mobile'])
+export default function Policies({ creating, onCreatingChange, onUpload, notify }: {
+  creating: boolean; onCreatingChange: (value: boolean) => void; onUpload: () => void; notify: (value: string) => void
+}) {
+  const { token } = useAuth()
+  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
+  const [mode, setMode] = useState('')
+  const [date, setDate] = useState('')
+  const [archived, setArchived] = useState(false)
+  const [offset, setOffset] = useState(0)
+  const [limit, setLimit] = useState(25)
+  const [sort, setSort] = useState<'policy_number' | 'policy_holder'>('policy_number')
+  const [descending, setDescending] = useState(false)
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [columnsOpen, setColumnsOpen] = useState(false)
+  const [selected, setSelected] = useState<Policy | null>(null)
+  const [visibility, setVisibility] = useState<VisibilityState>(Object.fromEntries(fields.map(([key]) => [key, initialColumns.has(key)])))
+  useEffect(() => { const timer = setTimeout(() => { setQuery(search); setOffset(0) }, 300); return () => clearTimeout(timer) }, [search])
+  const params = new URLSearchParams({ search: query, offset: String(offset), limit: String(limit), sort_by: sort, descending: String(descending), include_archived: String(archived) })
+  if (mode) params.set('mode', mode)
+  if (date) params.set('fup_date', date)
+  const policies = useQuery({ queryKey: ['policies', params.toString()], queryFn: ({ signal }) => request<Page<Policy>>(`/api/v1/policies?${params}`, token, { signal }), placeholderData: keepPreviousData })
+  // Reset an out-of-range page when the last record on it is archived.
+  useEffect(() => { if (policies.data && !policies.isPlaceholderData && offset > 0 && offset >= policies.data.total) setOffset(Math.max(0, Math.ceil(policies.data.total / limit - 1) * limit)) }, [policies.data, policies.isPlaceholderData, offset, limit])
+  function changeSort(key: 'policy_number' | 'policy_holder') { setDescending(sort === key ? !descending : false); setSort(key); setOffset(0) }
+  const columns = useMemo<ColumnDef<Policy>[]>(() => [
+    ...fields.map(([key, label]): ColumnDef<Policy> => ({
+      id: key, accessorFn: row => row.values[key],
+      header: () => key === 'policy_number' || key === 'policy_holder' ? <button className="sort-button" onClick={() => changeSort(key)}>{label}{sort === key ? descending ? <ArrowDown size={13} /> : <ArrowUp size={13} /> : <ArrowUpDown size={13} />}</button> : label,
+      cell: ({ row, getValue }) => key === 'policy_holder' ? <button className="holder-cell" onClick={() => setSelected(row.original)}><span className="holder-avatar">{(row.original.values.policy_holder || '?').split(/\s+/).map(s => s[0]).slice(0, 2).join('')}</span><span><strong>{String(getValue() || 'Unnamed policyholder')}</strong><small>{row.original.values.email || `Policy ${row.original.values.policy_number}`}</small></span></button>
+        : key === 'policy_number' ? <button className="policy-number" onClick={() => setSelected(row.original)}>{String(getValue())}</button>
+        : <span className={key.includes('premium') || key === 'sum_assured' ? 'numeric-text' : ''}>{String(getValue() || '—')}</span>,
+    })),
+    { id: 'status', header: 'Record', cell: ({ row }) => <Badge value={row.original.metadata.deleted_at ? 'archived' : 'active'} /> },
+    { id: 'actions', header: '', cell: ({ row }) => <button className="icon-button" aria-label={`View policy ${row.original.values.policy_number}`} onClick={() => setSelected(row.original)}><ChevronRight size={18} /></button> },
+  ], [sort, descending])
+  const table = useReactTable({ data: policies.data?.items ?? [], columns, getCoreRowModel: getCoreRowModel(), state: { columnVisibility: visibility }, onColumnVisibilityChange: setVisibility, manualPagination: true })
+  const filtered = !!(query || mode || date)
+  function clearFilters() { setSearch(''); setQuery(''); setMode(''); setDate(''); setOffset(0) }
+  return <section className="panel policy-panel">
+    <div className="panel-heading"><div><h2>Policy register <span className="count-pill">{policies.data?.total ?? '—'}</span></h2><p>Your policy details, without the paperwork.</p></div><label className="archive-toggle"><input type="checkbox" checked={archived} onChange={e => { setArchived(e.target.checked); setOffset(0) }} />Include archived</label></div>
+    <div className="table-toolbar"><div className="search-input"><Search size={18} /><input aria-label="Search policies" maxLength={200} placeholder="Search name, policy number, or mobile…" value={search} onChange={e => setSearch(e.target.value)} />{search && <button className="icon-button" aria-label="Clear search" onClick={() => setSearch('')}><X size={15} /></button>}</div>
+      <div className="toolbar-actions"><button className={`button button-small ${filtersOpen || mode || date ? 'is-active' : ''}`} aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal size={15} />Filters{(mode || date) && <span className="filter-dot" />}</button>
+        <div className="columns-container"><button className="button button-small" aria-expanded={columnsOpen} onClick={() => setColumnsOpen(!columnsOpen)}><Columns3 size={15} />Columns</button>{columnsOpen && <div className="columns-menu"><div><strong>Visible columns</strong><button className="icon-button" aria-label="Close column options" onClick={() => setColumnsOpen(false)}><X size={15} /></button></div>{fields.map(([key, label]) => <label key={key}><input type="checkbox" checked={visibility[key] !== false} disabled={key === 'policy_number'} onChange={e => table.getColumn(key)?.toggleVisibility(e.target.checked)} />{label}</label>)}</div>}</div></div>
+    </div>
+    {filtersOpen && <div className="filter-bar"><label className="field">Payment mode · exact text<input aria-label="Payment mode filter" list="payment-modes" placeholder="All payment modes" value={mode} onChange={e => { setMode(e.target.value); setOffset(0) }} /><datalist id="payment-modes">{['Y', 'H', 'Q', 'M', 'YLY', 'HLY', 'QLY', 'MLY', 'SINGLE'].map(value => <option key={value} value={value} />)}</datalist></label><label className="field">FUP date · exact text<input aria-label="FUP date filter" placeholder="e.g. 28/10/2026" value={date} onChange={e => { setDate(e.target.value); setOffset(0) }} /></label><button className="text-button" onClick={clearFilters}>Clear filters</button><span className="filter-hint">Use the original text from your PDF.</span></div>}
+    {policies.error && <ErrorNotice error={policies.error} retry={() => void policies.refetch()} />}
+    {policies.isPending ? <Loading label="Loading policies…" /> : !policies.error && !policies.data?.items.length ? <Empty icon={<FileSearch size={27} />} title={filtered ? 'No matching policies' : 'A fresh start for your policies'} description={filtered ? 'Try a different name, number, or filter.' : 'Upload a PDF statement or add your first policy to get started.'} action={filtered ? <button className="button" onClick={clearFilters}>Clear search & filters</button> : <button className="button button-primary" onClick={onUpload}><FolderUp size={17} />Upload your first PDF</button>} /> : <div className={`table-scroll ${policies.isPlaceholderData ? 'is-refreshing' : ''}`} aria-busy={policies.isFetching}>
+      <table className="data-table"><thead>{table.getHeaderGroups().map(group => <tr key={group.id}>{group.headers.map(header => <th key={header.id} aria-sort={header.id === sort ? descending ? 'descending' : 'ascending' : undefined}>{flexRender(header.column.columnDef.header, header.getContext())}</th>)}</tr>)}</thead><tbody>{table.getRowModel().rows.map(row => <tr key={row.original.values.policy_number}>{row.getVisibleCells().map(cell => <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}</tr>)}</tbody></table>
+    </div>}
+    <div className="table-bottom"><label className="page-size">Rows per page<select aria-label="Rows per page" value={limit} onChange={e => { setLimit(Number(e.target.value)); setOffset(0) }}>{[10, 25, 50, 100].map(n => <option key={n} value={n}>{n}</option>)}</select></label><Pagination offset={offset} limit={limit} total={policies.data?.total ?? 0} onChange={setOffset} /></div>
+    {(selected || creating) && <PolicyModal policy={creating ? null : selected} onClose={() => { setSelected(null); onCreatingChange(false) }} notify={notify} />}
+  </section>
+}

@@ -1,0 +1,39 @@
+export const fields = [
+  ['policy_number', 'Policy number'], ['policy_holder', 'Policyholder'],
+  ['f_code', 'F. code'], ['date_of_birth', 'Date of birth'],
+  ['commencement_date', 'Commencement date'], ['fup_date', 'FUP date'],
+  ['plan', 'Plan'], ['term', 'Term'], ['ppt', 'Premium paying term'],
+  ['sum_assured', 'Sum assured'], ['base_premium', 'Base premium'],
+  ['total_premium', 'Total premium'], ['mode', 'Payment mode'],
+  ['nominee', 'Nominee'], ['neft', 'NEFT'], ['maturity_date', 'Maturity date'],
+  ['agent_code', 'Agent code'], ['address', 'Address'], ['email', 'Email'],
+  ['mobile', 'Mobile'], ['source_page', 'Source page'],
+] as const
+export type Field = typeof fields[number][0]
+export type Values = Record<Field, string>
+export const emptyValues = (): Values => Object.fromEntries(fields.map(([key]) => [key, ''])) as Values
+export const fieldLabel = (key: string) => fields.find(([field]) => field === key)?.[1] ?? key
+export interface Policy {
+  values: Values
+  metadata: { version: number; created_at: string; updated_at: string; deleted_at: string | null; last_import_id: string | null }
+}
+export interface Page<T> { total: number; items: T[]; offset?: number; limit?: number }
+export interface UploadedFile {
+  id: string; original_filename: string; uploaded_at: string; byte_size: number
+  status: string; error_message: string | null; duplicate_of_id: string | null
+  import_id: string | null; has_original: boolean; uploaded_by: string
+}
+export interface ImportRow {
+  row_id: string; row_number: number; values: Values; warnings: string[]
+  errors: { field: string; message: string }[]
+  proposed_action: 'new' | 'update' | 'unchanged' | 'archived' | 'conflict' | 'invalid'
+  current_version: number | null; changes: Record<string, { current: string; incoming: string }>
+  requires_decision: boolean; conflicting_import_ids: string[]
+}
+export interface ImportPreview {
+  id: string; status: string; uploaded_file: UploadedFile; total_rows: number
+  counts: Record<string, number>; rows: ImportRow[]; commit_result: CommitResult | null
+}
+export interface Decision { row_id: string; action: 'apply' | 'skip'; expected_version?: number }
+export interface CommitResult { inserted: number; updated: number; unchanged: number; skipped: number }
+export interface Change { id: string; action: string; changed_at: string; changed_by: string; before: Values | null; after: Values | null }

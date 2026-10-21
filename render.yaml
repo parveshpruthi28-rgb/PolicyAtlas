@@ -20,7 +20,7 @@ services:
       - key: SUPABASE_STORAGE_BUCKET
         value: policy-pdfs
       - key: CORS_ORIGINS
-        value: "[]"
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: SUPABASE_URL
@@ -28,4 +28,35 @@ services:
       - key: SUPABASE_SECRET_KEY
         sync: false
       - key: ALLOWED_USER_IDS
+        sync: false
+  - type: web
+    name: policyatlas-ui
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+    envVars:
+      - key: NODE_VERSION
+        value: "22.23.3"
+      - key: VITE_AUTH_MODE
+        value: supabase
+      - key: VITE_API_URL
+        value: https://policyatlas-api.onrender.com
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_PUBLISHABLE_KEY
         sync: false

@@ -1,0 +1,136 @@
+# PolicyAtlas frontend
+
+The React + TypeScript application lives in `frontend/`. It uses Vite, Tailwind,
+Radix dialogs, TanStack Query/Table, Lucide icons, and Supabase Auth. All policy
+and PDF operations go through FastAPI, not directly to Supabase database tables.
+
+## Run locally
+
+Keep local PostgreSQL and FastAPI running on port 8000 as described in the main
+README. In a second terminal (Node.js 22 was installed during UI setup):
+
+```sh
+cd /Users/pukkipukku/Projects/PolicyAtlas
+export PATH="/opt/homebrew/opt/node@22/bin:$PATH"
+cd frontend
+cp .env.example .env.local
+npm ci
+npm run dev
+```
+
+If `.env.local` already exists, keep it rather than overwriting your settings.
+Open <http://127.0.0.1:5173>. Enter the `DEV_AUTH_TOKEN` from your **backend `.env`**
+in the local login form. The token stays in memory; refreshing requires entering
+it again. No token is embedded in the frontend bundle. The Vite server proxies
+`/backend` to FastAPI on port 8000, so local browser requests do not need CORS
+configuration. Local development login is disabled in production builds.
+
+To test the hosted API locally instead, set in `frontend/.env.local`:
+
+```dotenv
+VITE_AUTH_MODE=supabase
+VITE_API_URL=https://policyatlas-api.onrender.com
+VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_YOUR_PUBLIC_KEY
+```
+
+Add `http://127.0.0.1:5173` to the hosted backend's `CORS_ORIGINS` JSON list.
+Restart Vite after changing environment settings. Use an approved **app user**
+under Supabase Authentication > Users, not dashboard account credentials.
+Accounts must be confirmed and their UUIDs must be in the backend allowlist.
+
+## Included workflows
+
+- Policy search by name, number, or mobile; exact payment-mode and FUP filters;
+  sorting by holder or number; server pagination and optional archived records.
+- All 21 fields, selectable table columns, create/edit forms, version conflict
+  recovery, archive/restore confirmation, and recent change history.
+- Multi-PDF upload with file/batch checks, per-file processing results, duplicate
+  and failure messages, extraction preview, and explicit save confirmation.
+- Actual import row IDs and saved versions are sent for decisions. New rows and
+  unchanged rows use backend defaults. Updates/conflicts require a choice;
+  invalid or archived rows must be skipped. To include an archived policy,
+  restore it in the register and refresh the preview. Unsupported or incorrectly
+  extracted records can be skipped and entered manually.
+- Filename/status search across the entire upload history, original PDF
+  downloads, and reopening unfinished imports. File filters require deploying
+  the accompanying backend change too.
+- Supabase email/password login, automatic session refresh, logout, and password
+  recovery. Supabase email delivery/rate limits apply. No public sign-up screen.
+
+All policy fields use text inputs, including dates and monetary amounts. "Active
+records" means unarchived records, not a determination of insurance coverage.
+Read requests can retry once; writes/uploads never automatically retry. If an
+upload times out, inspect history before trying again. Loading messages explain
+Render cold starts. UI counts come from database totals; normal application data
+contains no invented demo policies.
+
+## Deploy on Render
+
+The root `render.yaml` now defines a separate **Static Site**, `policyatlas-ui`,
+alongside the existing backend. After pushing changes, sync the **existing**
+Blueprint and review the new site. Do not create a duplicate backend Blueprint.
+Alternatively, create the Static Site manually:
+
+| Setting | Value |
+| --- | --- |
+| Repository/branch | Existing PolicyAtlas repository, `main` |
+| Root directory | `frontend` |
+| Build command | `npm ci && npm run build` |
+| Publish directory | `dist` |
+| Node.js | `22.23.3` (or supported Node 22 >= 22.12) |
+| Rewrite | `/*` → `/index.html` |
+
+Set **only these public values** on the static site:
+
+```dotenv
+VITE_AUTH_MODE=supabase
+VITE_API_URL=https://policyatlas-api.onrender.com
+VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_YOUR_PUBLIC_KEY
+```
+
+Use the publishable key from Supabase Settings > API Keys. Legacy `anon` keys
+also work. Never put `DATABASE_URL`, `SUPABASE_SECRET_KEY`, `service_role`, user
+passwords, or `DEV_AUTH_TOKEN` in frontend settings. `VITE_` values become public
+JavaScript. The build rejects development auth and non-public Supabase keys.
+Environment changes require rebuilding the frontend.
+
+After Render assigns the UI URL, e.g. `https://policyatlas-ui.onrender.com`:
+
+1. On **policyatlas-api > Environment**, set `CORS_ORIGINS` to a JSON array with
+   that exact origin, no trailing slash: `["https://policyatlas-ui.onrender.com"]`.
+   Save and deploy. The Blueprint now leaves this setting dashboard-managed
+   rather than overwriting it with `[]`. Add local origins separately if needed.
+   CORS does not replace backend authentication.
+2. In Supabase **Authentication > URL Configuration**, set **Site URL** to the
+   frontend URL and add it to **Redirect URLs**. This lets reset links return to
+   the password-setting screen. Add the local origin separately for local tests.
+   Use the UI URL here, not `/docs` on the backend.
+3. Sign in with both approved accounts. Test search, upload, review, confirmation,
+   and download. Use disposable records for edit/archive/restore testing. Local
+   PostgreSQL records are not copied to production automatically.
+
+Static hosting is free within Render's bandwidth/build allowances. The backend
+keeps its existing plan and sleep behavior. Supabase limits remain unchanged.
+
+## Checks
+
+```sh
+cd frontend
+npm test
+npm run build
+```
+
+The build requires the public production settings above, supplied by the host or
+ignored `frontend/.env.production.local`. Flow tests use synthetic data and mocked
+HTTP, never a production database. Backend integration tests use isolated PostgreSQL:
+
+```sh
+.venv/bin/python scripts/run_tests.py -q
+```
+
+References: [Vite environments](https://vite.dev/guide/env-and-mode),
+[Render Static Sites](https://render.com/docs/static-sites),
+[Supabase password auth](https://supabase.com/docs/guides/auth/passwords),
+[Supabase redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls).

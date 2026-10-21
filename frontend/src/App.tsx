@@ -1,0 +1,62 @@
+import { useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Archive, ArrowUpRight, Check, FileStack, Files, FolderUp, LayoutList, LogOut, Plus, RefreshCw, ShieldCheck, X } from 'lucide-react'
+import { AuthGate, Brand, useAuth } from './auth'
+import { ApiError, request, timestamp } from './lib'
+import type { Page, Policy, UploadedFile } from './types'
+import { ErrorNotice } from './components/ui'
+import Policies from './components/Policies'
+import FileLibrary from './components/FileLibrary'
+import UploadModal from './components/UploadModal'
+import ReviewModal from './components/ReviewModal'
+
+export default function App() { return <AuthGate><Workspace /></AuthGate> }
+function Workspace() {
+  const { token, email, signOut } = useAuth()
+  const cache = useQueryClient()
+  const [page, setPage] = useState<'policies' | 'files'>('policies')
+  const [uploading, setUploading] = useState(false)
+  const [review, setReview] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [toast, setToast] = useState('')
+  const [signoutError, setSignoutError] = useState<unknown>(null)
+  const notify = (message: string) => setToast(message)
+  useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 6500); return () => clearTimeout(timer) }, [toast])
+  const overview = useQuery({ queryKey: ['overview'], queryFn: async ({ signal }) => {
+    const [active, all, files] = await Promise.all([
+      request<Page<Policy>>('/api/v1/policies?limit=1', token, { signal }),
+      request<Page<Policy>>('/api/v1/policies?limit=1&include_archived=true', token, { signal }),
+      request<Page<UploadedFile>>('/api/v1/uploaded-files?limit=1', token, { signal }),
+    ])
+    return { active: active.total, all: all.total, archived: all.total - active.total, files: files.total }
+  } })
+  const accessError = overview.error instanceof ApiError && [401, 403].includes(overview.error.status)
+  const name = email.includes('@') ? email.split('@')[0] : email
+  return <div className="app-shell">
+    <aside className="sidebar"><Brand /><div className="workspace-label"><span className="workspace-avatar">P</span><span>Family workspace<small>Private · Policy management</small></span><ShieldCheck size={15} /></div>
+      <div className="nav-caption">WORKSPACE</div><nav aria-label="Main navigation"><button className={`nav-item ${page === 'policies' ? 'selected' : ''}`} onClick={() => setPage('policies')}><LayoutList size={19} />Policies<span className="nav-count">{overview.data?.active ?? '—'}</span></button>
+        <button className={`nav-item ${page === 'files' ? 'selected' : ''}`} onClick={() => setPage('files')}><Files size={19} />Uploaded files<span className="nav-count">{overview.data?.files ?? '—'}</span></button></nav>
+      <div className="sidebar-tip"><div className="tip-icon"><FolderUp size={23} /></div><h3>Less typing.<br />More clarity.</h3><p>Bring your PDF statements.<br />We’ll organize the details.</p><button onClick={() => setUploading(true)}>Upload a statement<ArrowUpRight size={16} /></button></div>
+      <div className="sidebar-bottom"><div className="private-label"><span />Private workspace</div><div className="user-block"><span className="user-avatar">{(name || 'P').slice(0, 2).toUpperCase()}</span><span><strong title={email}>{name || 'Your account'}</strong><small>Workspace member</small></span><button className="icon-button" aria-label="Sign out" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button></div></div>
+    </aside>
+    <div className="workspace-main"><header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="breadcrumb-slash">/</span><strong>{page === 'policies' ? 'Policies' : 'Uploaded files'}</strong></div><div className="topbar-right"><span className="secure-label"><ShieldCheck size={15} />Private & secure</span><button className="icon-button" aria-label="Refresh workspace" onClick={() => void cache.invalidateQueries()}><RefreshCw size={17} className={overview.isFetching ? 'spin' : ''} /></button><button className="icon-button mobile-signout" aria-label="Sign out of workspace" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button><span className="topbar-avatar">{(name || 'P').slice(0, 1).toUpperCase()}</span></div></header>
+      <main className="page-content"><div className="page-heading"><div><span className="eyebrow">A CLEARER PICTURE</span><h1>{page === 'policies' ? 'Your policy workspace' : 'Your document library'}<span className="title-dot">.</span></h1><p>{page === 'policies' ? 'Every policy in place. Every detail within reach.' : 'Every upload, its original document, and what happened next.'}</p></div><div className="page-actions">{page === 'policies' && <button className="button" onClick={() => setCreating(true)}><Plus size={17} />Add policy</button>}<button className="button button-primary" onClick={() => setUploading(true)}><FolderUp size={17} />Upload PDFs</button></div></div>
+        <section className="metrics" aria-label="Workspace overview">{[
+          { label: 'Total policies', value: overview.data?.all, icon: FileStack, note: 'All your policy records', tone: 'sage' },
+          { label: 'Active records', value: overview.data?.active, icon: ShieldCheck, note: 'Records in your workspace', tone: 'mint' },
+          { label: 'Uploaded files', value: overview.data?.files, icon: Files, note: 'Every upload accounted for', tone: 'sand' },
+          { label: 'Archived records', value: overview.data?.archived, icon: Archive, note: 'Kept safely for reference', tone: 'lavender' },
+        ].map(({ label, value, icon: Icon, note, tone }) => <article className="metric" key={label}><div className="metric-top"><span>{label}</span><span className={`metric-icon ${tone}`}><Icon size={19} strokeWidth={1.7} /></span></div><strong>{value === undefined ? '—' : value.toLocaleString('en-IN')}</strong><small>{note}</small></article>)}</section>
+        {!!signoutError && <ErrorNotice error={signoutError} />}
+        {accessError ? <div className="panel access-panel"><ErrorNotice error={overview.error} /><p>Sign in with an approved account. A local development token works only with a local development backend.</p><button className="button" onClick={() => void signOut().catch(setSignoutError)}>Return to sign in</button></div> : <>
+          {overview.error && <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />}
+          {page === 'policies' ? <Policies creating={creating} onCreatingChange={setCreating} onUpload={() => setUploading(true)} notify={notify} /> : <FileLibrary onReview={setReview} onUpload={() => setUploading(true)} notify={notify} />}
+        </>}
+        <footer className="page-footer"><span><ShieldCheck size={14} />Your original policy values are preserved.</span><span>{overview.dataUpdatedAt ? `Updated ${timestamp(new Date(overview.dataUpdatedAt).toISOString())}` : 'PolicyAtlas · Your policy workspace'}</span></footer>
+      </main>
+    </div>
+    {uploading && <UploadModal onClose={() => setUploading(false)} onReview={id => { setUploading(false); setReview(id) }} notify={notify} />}
+    {review && <ReviewModal id={review} onClose={() => setReview(null)} notify={notify} />}
+    {toast && <div className="toast" role="status"><Check size={18} /><span>{toast}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setToast('')}><X size={16} /></button></div>}
+  </div>
+}

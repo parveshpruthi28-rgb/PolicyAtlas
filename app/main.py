@@ -248,10 +248,16 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         actor: UserDep,
         offset: int = Query(0, ge=0),
         limit: int = Query(50, ge=1, le=200),
+        search: str = Query("", max_length=200),
+        status: Literal["pending", "processed", "committed", "duplicate", "failed"] | None = None,
     ):
+        query = select(UploadedFile)
+        if search:
+            query = query.where(UploadedFile.original_filename.icontains(search, autoescape=True))
+        if status is not None:
+            query = query.where(UploadedFile.status == status)
         uploads = session.scalars(
-            select(UploadedFile)
-            .order_by(UploadedFile.uploaded_at.desc(), UploadedFile.id)
+            query.order_by(UploadedFile.uploaded_at.desc(), UploadedFile.id)
             .offset(offset)
             .limit(limit)
         ).all()
@@ -263,7 +269,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
             )
             items.append(upload_response(upload, import_id))
         return {
-            "total": session.scalar(select(func.count()).select_from(UploadedFile)),
+            "total": session.scalar(select(func.count()).select_from(query.subquery())),
             "items": items,
         }
 
