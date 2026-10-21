@@ -54,8 +54,11 @@ FUP warnings. Apply migration `0002` locally before using the new frontend; see
 - Multi-PDF upload with file/batch checks, per-file processing results, duplicate
   and failure messages, extraction preview, and explicit save confirmation.
 - Actual import row IDs and saved versions are sent for decisions. New rows and
-  unchanged rows use backend defaults. Updates/conflicts require a choice;
-  invalid or archived rows must be skipped. To include an archived policy,
+  unchanged rows use backend defaults. Eligible rows default to Apply, including
+  updates and conflicts; change the dropdown to Skip to exclude any row.
+  Archived and invalid rows default to Skip and cannot be applied in the UI.
+  The final save confirmation is required before any policy changes are made.
+  To include an archived policy,
   restore it in the register and refresh the preview. Unsupported or incorrectly
   extracted records can be skipped and entered manually.
 - Filename/status search across the entire upload history, original PDF

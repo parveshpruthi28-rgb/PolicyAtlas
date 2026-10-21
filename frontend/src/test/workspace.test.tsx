@@ -121,8 +121,8 @@ describe('Policy workspace', () => {
     expect(form?.getAll('files')).toHaveLength(2)
     await user.click(screen.getByRole('button', { name: 'Review extracted policies' }))
     const confirm = await screen.findByRole('button', { name: 'Confirm import' })
-    expect(confirm).toBeDisabled()
-    await user.selectOptions(screen.getByLabelText('Decision for row 1'), 'apply')
+    expect(confirm).toBeEnabled()
+    expect(screen.getByLabelText('Decision for row 1')).toHaveValue('apply')
     await user.click(confirm)
     expect(body).toBeUndefined()
     await user.click(screen.getByRole('button', { name: 'Save to policy register' }))
@@ -134,6 +134,40 @@ describe('Policy workspace', () => {
     await user.click(screen.getByRole('button', { name: 'Sign out' }))
     expect(await screen.findByLabelText('Local development token')).toBeVisible()
     expect(screen.queryByText('Asha Sample')).not.toBeInTheDocument()
+  })
+  it('lets users skip default updates and automatically skips archived and invalid rows', async () => {
+    let submitted: unknown
+    custom = (url, init) => {
+      if (url.pathname.endsWith('/imports/import-1')) return jsonResponse({ id: 'import-1', uploaded_file: uploaded, status: 'preview', total_rows: 5, counts: { update: 1, archived: 1, invalid: 1, new: 1, unchanged: 1 }, rows: [
+        row,
+        { ...row, row_id: 'archived', row_number: 2, proposed_action: 'archived' },
+        { ...row, row_id: 'invalid', row_number: 3, proposed_action: 'invalid', current_version: null },
+        { ...row, row_id: 'new', row_number: 4, proposed_action: 'new', current_version: null, requires_decision: false, changes: {} },
+        { ...row, row_id: 'unchanged', row_number: 5, proposed_action: 'unchanged', requires_decision: false, changes: {} },
+      ], commit_result: null })
+      if (url.pathname.endsWith('/commit')) { submitted = JSON.parse(init.body as string); return jsonResponse({ inserted: 1, updated: 0, unchanged: 1, skipped: 3 }) }
+    }
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: /Uploaded files/ }))
+    await user.click(await screen.findByRole('button', { name: 'Review import' }))
+    await screen.findByLabelText('Decision for row 5')
+    expect(screen.getByLabelText('Decision for row 1')).toHaveValue('apply')
+    for (const number of [2, 3]) {
+      const select = screen.getByLabelText(`Decision for row ${number}`)
+      expect(select).toHaveValue('skip')
+      expect(within(select).queryByRole('option', { name: 'Apply' })).not.toBeInTheDocument()
+    }
+    expect(screen.getByLabelText('Decision for row 4')).toHaveValue('apply')
+    expect(screen.getByLabelText('Decision for row 5')).toHaveValue('apply')
+    expect(screen.getByText('3 rows included · 2 skipped')).toBeVisible()
+    await user.selectOptions(screen.getByLabelText('Decision for row 1'), 'skip')
+    expect(screen.getByText('2 rows included · 3 skipped')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Confirm import' }))
+    expect(submitted).toBeUndefined()
+    await user.click(screen.getByRole('button', { name: 'Save to policy register' }))
+    await waitFor(() => expect(submitted).toEqual({ decisions: [
+      { row_id: 'actual-row-id', action: 'skip' }, { row_id: 'archived', action: 'skip' }, { row_id: 'invalid', action: 'skip' },
+    ] }))
   })
   it('opens a fresh review for an already uploaded PDF when policies are missing', async () => {
     let saved: unknown
@@ -165,18 +199,17 @@ describe('Policy workspace', () => {
         const first = Array.from({ length: 500 }, (_, index) => ({ ...row, row_id: `new-${index}`, row_number: index + 1, values: { ...row.values, policy_number: `NEW-${index}` }, proposed_action: 'new', current_version: null, changes: {}, requires_decision: false }))
         return jsonResponse({ id: 'import-1', uploaded_file: uploaded, status: 'preview', total_rows: 501, counts: { new: 500, update: 1 }, rows: url.searchParams.get('offset') === '500' ? [later] : first, commit_result: null })
       }
-      if (url.pathname.endsWith('/commit')) { committed = JSON.parse(init.body as string); return jsonResponse({ inserted: 500, updated: 0, unchanged: 0, skipped: 1 }) }
+      if (url.pathname.endsWith('/commit')) { committed = JSON.parse(init.body as string); return jsonResponse({ inserted: 500, updated: 1, unchanged: 0, skipped: 0 }) }
     }
     const user = await openWorkspace()
     await user.click(screen.getByRole('button', { name: /Uploaded files/ }))
     await user.click(await screen.findByRole('button', { name: 'Review import' }))
-    expect(await screen.findByText('1 rows need your decision')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Confirm import' })).toBeDisabled()
+    expect(await screen.findByText('Review before saving')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Confirm import' })).toBeEnabled()
     expect(fetchMock.mock.calls.some(([url]) => new URL(url, 'http://localhost').searchParams.get('offset') === '500')).toBe(true)
-    await user.click(screen.getByRole('button', { name: 'Skip unresolved' }))
     await user.click(screen.getByRole('button', { name: 'Confirm import' }))
     await user.click(screen.getByRole('button', { name: 'Save to policy register' }))
-    await waitFor(() => expect(committed).toEqual({ decisions: [{ row_id: 'row-on-second-page', action: 'skip' }] }))
+    await waitFor(() => expect(committed).toEqual({ decisions: [{ row_id: 'row-on-second-page', action: 'apply', expected_version: 7 }] }))
   })
   it('restores an archived policy with confirmation and its current version', async () => {
     let restored: unknown
@@ -210,13 +243,13 @@ describe('Policy workspace', () => {
     await user.click(screen.getByRole('button', { name: 'Upload 1 PDF' }))
     await user.click(await screen.findByRole('button', { name: 'Review extracted policies' }))
     expect(await screen.findByText('Commission bill · 2 detail rows → 1 policies')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Confirm import' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Confirm import' })).toBeEnabled()
+    expect(screen.getByLabelText('Decision for row 1')).toHaveValue('apply')
     await user.click(screen.getByRole('button', { name: '1 changes' }))
     expect(await screen.findByText('Incoming FUP date is older than the saved date.')).toBeVisible()
     expect(screen.getByRole('heading', { name: 'Source installments · selected row 2, page 1' })).toBeVisible()
     expect(screen.getByText('Latest due date · selected')).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Back to review' }))
-    await user.selectOptions(screen.getByLabelText('Decision for row 1'), 'apply')
     await user.click(screen.getByRole('button', { name: 'Confirm import' }))
     expect(submitted).toBeUndefined()
     await user.click(screen.getByRole('button', { name: 'Save to policy register' }))
