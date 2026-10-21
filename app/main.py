@@ -26,6 +26,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.auth import current_user
 from app.config import Settings, get_settings
 from app.db import get_session, make_engine, make_session_factory
+from app.families import family_search
 from app.models import Import, Policy, PolicyChange, PolicyMetadata, UploadedFile, now
 from app.schemas import (
     CommitRequest,
@@ -388,6 +389,28 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
             "limit": limit,
             "items": [policy_response(policy, metadata) for policy, metadata in rows],
         }
+
+    @application.get(
+        "/api/v1/families", tags=["families"],
+        summary="Search policy fields and show all policies in each matching family",
+        description=(
+            "Searches all 21 policy fields with literal, case-insensitive substring matching. "
+            "Returns every visible policy sharing a matching row's exact nonblank F Code. "
+            "Blank-code policies are separate groups. Mobile search also ignores spaces, "
+            "hyphens and brackets. Pagination counts families, not individual policies."
+        ),
+    )
+    def list_families(
+        session: SessionDep,
+        actor: UserDep,
+        search: str = Query("", max_length=200),
+        include_archived: bool = False,
+        offset: int = Query(0, ge=0),
+        limit: int = Query(10, ge=1, le=50),
+    ):
+        return family_search(
+            session, search=search, include_archived=include_archived, offset=offset, limit=limit
+        )
 
     @application.post("/api/v1/policies", status_code=201, tags=["policies"])
     def create_policy(body: PolicyValues, session: SessionDep, actor: UserDep):

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, ArrowUpRight, Check, FileStack, Files, FolderUp, LayoutList, LogOut, Plus, RefreshCw, ShieldCheck, X } from 'lucide-react'
+import { Archive, ArrowUpRight, Check, FileStack, Files, FolderUp, LayoutList, LogOut, Plus, RefreshCw, ShieldCheck, UsersRound, X } from 'lucide-react'
 import { AuthGate, Brand, useAuth } from './auth'
 import { ApiError, request, timestamp } from './lib'
 import type { DocumentType, Page, Policy, UploadedFile } from './types'
@@ -9,12 +9,13 @@ import Policies from './components/Policies'
 import FileLibrary from './components/FileLibrary'
 import UploadModal from './components/UploadModal'
 import ReviewModal from './components/ReviewModal'
+import Families from './components/Families'
 
 export default function App() { return <AuthGate><Workspace /></AuthGate> }
 function Workspace() {
   const { token, email, signOut } = useAuth()
   const cache = useQueryClient()
-  const [page, setPage] = useState<'policies' | 'files'>('policies')
+  const [page, setPage] = useState<'policies' | 'families' | 'files'>('policies')
   const [uploading, setUploading] = useState<DocumentType | null>(null)
   const [review, setReview] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
@@ -35,12 +36,13 @@ function Workspace() {
   return <div className="app-shell">
     <aside className="sidebar"><Brand /><div className="workspace-label"><span className="workspace-avatar">P</span><span>Family workspace<small>Private · Policy management</small></span><ShieldCheck size={15} /></div>
       <div className="nav-caption">WORKSPACE</div><nav aria-label="Main navigation"><button className={`nav-item ${page === 'policies' ? 'selected' : ''}`} onClick={() => setPage('policies')}><LayoutList size={19} />Policies<span className="nav-count">{overview.data?.active ?? '—'}</span></button>
+        <button className={`nav-item ${page === 'families' ? 'selected' : ''}`} onClick={() => setPage('families')}><UsersRound size={19} />Family View</button>
         <button className={`nav-item ${page === 'files' ? 'selected' : ''}`} onClick={() => setPage('files')}><Files size={19} />Uploaded files<span className="nav-count">{overview.data?.files ?? '—'}</span></button></nav>
       <div className="sidebar-tip"><div className="tip-icon"><FolderUp size={23} /></div><h3>Less typing.<br />More clarity.</h3><p>Bring your PDF statements.<br />We’ll organize the details.</p><button onClick={() => setUploading('nb_statement')}>Upload a statement<ArrowUpRight size={16} /></button></div>
       <div className="sidebar-bottom"><div className="private-label"><span />Private workspace</div><div className="user-block"><span className="user-avatar">{(name || 'P').slice(0, 2).toUpperCase()}</span><span><strong title={email}>{name || 'Your account'}</strong><small>Workspace member</small></span><button className="icon-button" aria-label="Sign out" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button></div></div>
     </aside>
-    <div className="workspace-main"><header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="breadcrumb-slash">/</span><strong>{page === 'policies' ? 'Policies' : 'Uploaded files'}</strong></div><div className="topbar-right"><span className="secure-label"><ShieldCheck size={15} />Private & secure</span><button className="icon-button" aria-label="Refresh workspace" onClick={() => void cache.invalidateQueries()}><RefreshCw size={17} className={overview.isFetching ? 'spin' : ''} /></button><button className="icon-button mobile-signout" aria-label="Sign out of workspace" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button><span className="topbar-avatar">{(name || 'P').slice(0, 1).toUpperCase()}</span></div></header>
-      <main className="page-content"><div className="page-heading"><div><span className="eyebrow">A CLEARER PICTURE</span><h1>{page === 'policies' ? 'Your policy workspace' : 'Your document library'}<span className="title-dot">.</span></h1><p>{page === 'policies' ? 'Every policy in place. Every detail within reach.' : 'Every upload, its original document, and what happened next.'}</p></div><div className="page-actions">{page === 'policies' && <button className="button" onClick={() => setCreating(true)}><Plus size={17} />Add policy</button>}<button className="button button-primary" onClick={() => setUploading('nb_statement')}><FolderUp size={17} />Upload NB Statement</button><button className="button button-primary" onClick={() => setUploading('commission_bill')}><FolderUp size={17} />Upload Commission Bill</button></div></div>
+    <div className="workspace-main"><header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="breadcrumb-slash">/</span><strong>{page === 'policies' ? 'Policies' : page === 'families' ? 'Family View' : 'Uploaded files'}</strong></div><div className="topbar-right"><span className="secure-label"><ShieldCheck size={15} />Private & secure</span><button className="icon-button" aria-label="Refresh workspace" onClick={() => void cache.invalidateQueries()}><RefreshCw size={17} className={overview.isFetching ? 'spin' : ''} /></button><button className="icon-button mobile-signout" aria-label="Sign out of workspace" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button><span className="topbar-avatar">{(name || 'P').slice(0, 1).toUpperCase()}</span></div></header>
+      <main className="page-content"><div className="page-heading"><div><span className="eyebrow">A CLEARER PICTURE</span><h1>{page === 'policies' ? 'Your policy workspace' : page === 'families' ? 'The whole family, together' : 'Your document library'}<span className="title-dot">.</span></h1><p>{page === 'policies' ? 'Every policy in place. Every detail within reach.' : page === 'families' ? 'One search brings every policy in the family into view.' : 'Every upload, its original document, and what happened next.'}</p></div><div className="page-actions">{page === 'policies' && <button className="button" onClick={() => setCreating(true)}><Plus size={17} />Add policy</button>}<button className="button button-primary" onClick={() => setUploading('nb_statement')}><FolderUp size={17} />Upload NB Statement</button><button className="button button-primary" onClick={() => setUploading('commission_bill')}><FolderUp size={17} />Upload Commission Bill</button></div></div>
         <section className="metrics" aria-label="Workspace overview">{[
           { label: 'Total policies', value: overview.data?.all, icon: FileStack, note: 'All your policy records', tone: 'sage' },
           { label: 'Active records', value: overview.data?.active, icon: ShieldCheck, note: 'Records in your workspace', tone: 'mint' },
@@ -50,7 +52,7 @@ function Workspace() {
         {!!signoutError && <ErrorNotice error={signoutError} />}
         {accessError ? <div className="panel access-panel"><ErrorNotice error={overview.error} /><p>Sign in with an approved account. A local development token works only with a local development backend.</p><button className="button" onClick={() => void signOut().catch(setSignoutError)}>Return to sign in</button></div> : <>
           {overview.error && <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />}
-          {page === 'policies' ? <Policies creating={creating} onCreatingChange={setCreating} onUpload={() => setUploading('nb_statement')} notify={notify} /> : <FileLibrary onReview={setReview} onUpload={() => setUploading('nb_statement')} notify={notify} />}
+          {page === 'policies' ? <Policies creating={creating} onCreatingChange={setCreating} onUpload={() => setUploading('nb_statement')} notify={notify} /> : page === 'families' ? <Families notify={notify} /> : <FileLibrary onReview={setReview} onUpload={() => setUploading('nb_statement')} notify={notify} />}
         </>}
         <footer className="page-footer"><span><ShieldCheck size={14} />Your original policy values are preserved.</span><span>{overview.dataUpdatedAt ? `Updated ${timestamp(new Date(overview.dataUpdatedAt).toISOString())}` : 'PolicyAtlas · Your policy workspace'}</span></footer>
       </main>

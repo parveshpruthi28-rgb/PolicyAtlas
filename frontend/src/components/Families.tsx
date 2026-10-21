@@ -1,0 +1,56 @@
+import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { ChevronRight, Search, UserRound, UsersRound, X } from 'lucide-react'
+import { useAuth } from '../auth'
+import { request } from '../lib'
+import { fieldLabel, type Family, type FamilyPolicy, type Page, type Policy } from '../types'
+import { Badge, Empty, ErrorNotice, Loading, Pagination } from './ui'
+import PolicyModal from './PolicyModal'
+
+function policyholders(policies: FamilyPolicy[]) {
+  const members = new Map<string, FamilyPolicy[]>()
+  for (const policy of policies) {
+    const { policy_holder: name, date_of_birth: dob, policy_number: number } = policy.values
+    const key = name.trim() ? JSON.stringify([name, dob]) : JSON.stringify(['', number])
+    const records = members.get(key) ?? []
+    records.push(policy); members.set(key, records)
+  }
+  return [...members.entries()]
+}
+
+export default function Families({ notify }: { notify: (message: string) => void }) {
+  const { token } = useAuth()
+  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
+  const [archived, setArchived] = useState(false)
+  const [offset, setOffset] = useState(0)
+  const [limit, setLimit] = useState(10)
+  const [selected, setSelected] = useState<Policy | null>(null)
+  useEffect(() => {
+    const timer = setTimeout(() => { setQuery(search.trim()); setOffset(0) }, 300)
+    return () => clearTimeout(timer)
+  }, [search])
+  const params = new URLSearchParams({ search: query, include_archived: String(archived), offset: String(offset), limit: String(limit) })
+  const families = useQuery({ queryKey: ['families', params.toString()], queryFn: ({ signal }) => request<Page<Family>>(`/api/v1/families?${params}`, token, { signal }) })
+  useEffect(() => {
+    if (families.data && offset > 0 && offset >= families.data.total) setOffset(Math.max(0, Math.ceil(families.data.total / limit - 1) * limit))
+  }, [families.data, offset, limit])
+  return <section className="panel family-panel">
+    <div className="panel-heading"><div><h2>Family view <span className="count-pill">{families.data?.total ?? '—'}</span></h2><p>Find a policy. See everyone sharing its F Code.</p></div><label className="archive-toggle"><input type="checkbox" checked={archived} onChange={e => { setArchived(e.target.checked); setOffset(0) }} />Include archived</label></div>
+    <div className="table-toolbar"><div className="search-input family-search"><Search size={18} /><input aria-label="Search families" maxLength={200} placeholder="Search any policy detail: name, number, address, F Code…" value={search} onChange={e => setSearch(e.target.value)} />{search && <button className="icon-button" aria-label="Clear family search" onClick={() => setSearch('')}><X size={15} /></button>}</div></div>
+    <p className="family-guidance">Search across all policy fields. Each result includes the whole family; highlighted policies match your search. Records without an F Code appear separately.</p>
+    {families.error ? <ErrorNotice error={families.error} retry={() => void families.refetch()} /> : families.isPending ? <Loading label="Finding families and their policies…" /> : !families.data?.items.length ? <Empty icon={<UsersRound size={28} />} title={query ? 'No matching families' : 'No families to show yet'} description={query ? 'Try a name, policy number, mobile, email, address, or any other policy value.' : 'Add or import policies to see their families here.'} action={query ? <button className="button" onClick={() => setSearch('')}>Clear search</button> : undefined} /> : <div className="family-results" aria-busy={families.isFetching}>
+      {families.data.items.map(family => <article className="family-card" key={family.id} aria-label={family.f_code === null ? `No F Code · ${family.policies[0]?.values.policy_number}` : `Family ${family.f_code}`}>
+        <header className="family-heading"><div className="family-title"><span className="family-icon"><UsersRound size={21} /></span><div><h3>{family.f_code === null ? 'No F Code' : <>F Code <span className="numeric-text">{family.f_code}</span></>}</h3><p>{family.policy_count} {family.policy_count === 1 ? 'policy' : 'policies'}{query && <> · {family.matching_policy_count} matching {family.matching_policy_count === 1 ? 'policy' : 'policies'}</>}</p></div></div>{family.f_code === null && <span className="family-unlinked">Individual record</span>}</header>
+        {policyholders(family.policies).map(([key, policies]) => <section key={key} className="family-member" aria-label={`Policies for ${policies[0].values.policy_holder || 'unnamed policyholder'}`}>
+          <div className="family-member-heading"><UserRound size={17} /><strong>{policies[0].values.policy_holder || 'Unnamed policyholder'}</strong>{policies[0].values.date_of_birth && <span>DOB {policies[0].values.date_of_birth}</span>}<small>{policies.length} {policies.length === 1 ? 'policy' : 'policies'}</small></div>
+          <div className="table-scroll"><table className="data-table family-table"><thead><tr><th>Policy number</th><th>Plan / Term</th><th>FUP date</th><th>Total premium</th><th>Mobile</th><th>Search match</th><th>Record</th><th><span className="sr-only">Details</span></th></tr></thead><tbody>{policies.map(policy => <tr key={policy.values.policy_number} className={policy.matches_search ? 'family-match' : ''}>
+            <td><button className="policy-number" onClick={() => setSelected(policy)}>{policy.values.policy_number}</button></td><td>{policy.values.plan || '—'} / {policy.values.term || '—'}</td><td>{policy.values.fup_date || '—'}</td><td className="numeric-text">{policy.values.total_premium || '—'}</td><td>{policy.values.mobile || '—'}</td><td>{policy.matches_search ? <span className="family-match-label">Matched: {policy.matched_fields.map(fieldLabel).join(', ')}</span> : query ? 'Family policy' : '—'}</td><td><Badge value={policy.metadata.deleted_at ? 'archived' : 'active'} /></td><td><button className="icon-button" aria-label={`View policy ${policy.values.policy_number}`} onClick={() => setSelected(policy)}><ChevronRight size={18} /></button></td>
+          </tr>)}</tbody></table></div>
+        </section>)}
+      </article>)}
+    </div>}
+    <div className="table-bottom"><label className="page-size">Families per page<select aria-label="Families per page" value={limit} onChange={e => { setLimit(Number(e.target.value)); setOffset(0) }}>{[5, 10, 25, 50].map(value => <option key={value} value={value}>{value}</option>)}</select></label><Pagination offset={offset} limit={limit} total={families.data?.total ?? 0} onChange={setOffset} /></div>
+    {selected && <PolicyModal policy={selected} onClose={() => setSelected(null)} notify={notify} />}
+  </section>
+}

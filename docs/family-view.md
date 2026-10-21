@@ -1,0 +1,62 @@
+# Family View
+
+Open **Family View** in the workspace navigation. Search any policy value, such
+as a name, policy number, F Code, mobile, email, address, plan, or FUP date. The
+backend finds matching policy rows, then returns every visible policy with those
+rows' F Codes. Matching rows are highlighted and list the fields that matched;
+other policies are labelled **Family policy**. An empty search browses all groups.
+
+- Membership uses the exact stored, nonblank F Code. Codes are case-sensitive
+  and are not trimmed or rewritten. `F001`, `f001`, and `F001 ` are distinct.
+- Empty or whitespace-only F Codes never join unrelated policies. Each such
+  policy appears in its own **No F Code** card.
+- Inside a family, policies are grouped for display by the exact policyholder
+  name and date of birth. Unnamed policies remain separate. These headings do
+  not establish identity or infer relationships such as parent or spouse.
+- Search is case-insensitive literal substring matching across all 21 source
+  fields, including dates and amounts as text. `%` and `_` are literal characters.
+  For mobile searches containing digits, spaces, brackets, and hyphens are also
+  ignored during comparison. Stored values remain unchanged.
+- Archived rows neither trigger matches nor appear among relatives unless
+  **Include archived** is checked. That switch applies to the whole lookup.
+- Pagination counts family cards, not individual policies. All visible policies
+  in a selected family are returned together; relatives are never truncated by
+  the family page size.
+- Open any policy to use the existing detail, edit, history, archive, and restore
+  controls. Saved edits refresh the family results, including F Code changes.
+
+## API
+
+`GET /api/v1/families` requires the same bearer authentication as policy APIs.
+
+| Query parameter | Default | Meaning |
+| --- | --- | --- |
+| `search` | empty | Search text, at most 200 characters; surrounding whitespace ignored |
+| `include_archived` | `false` | Include archived policies when finding and expanding families |
+| `offset` | `0` | Number of matching groups to skip |
+| `limit` | `10` | Groups per page, between 1 and 50 |
+
+The response contains `total`, `offset`, `limit`, and `items`. Each group has:
+
+- `id`: stable family identifier, prefixed `family:` for an F Code or `policy:`
+  for an individual record without a code.
+- `f_code`: exact source text, or `null` for a policy without a usable code.
+- `policy_count`: all visible policies in the group.
+- `matching_policy_count`: policies matching a nonempty search, or zero when browsing.
+- `policies`: existing policy `values` and `metadata`, plus `matches_search` and
+  `matched_fields` (source field keys). Details remain available in the policy API.
+
+Example: `/api/v1/families?search=Green%20Lane&limit=10` finds policy rows whose
+fields contain `Green Lane`, then includes their families' other policies too.
+
+## Deployment and verification
+
+Deploy the backend and frontend together. No schema migration, new table,
+dependency, or environment setting is needed. The existing policy list retains
+its current search behavior.
+
+Backend tests cover every searchable field, expansion to nonmatching relatives,
+multiple families, exact codes, blank-code isolation, phone formatting, archived
+rows, literal wildcards, pagination, authentication, and regrouping after edits.
+UI tests cover navigation, matching highlights, relative edits, query parameters,
+pagination, blank-code cards, empty results, and retrying a failed lookup.

@@ -20,6 +20,11 @@ export interface Policy {
   metadata: { version: number; created_at: string; updated_at: string; deleted_at: string | null; last_import_id: string | null; created_from_commission_bill?: 'yes' | 'no'; updated_from_commission_bill?: 'yes' | 'no' }
 }
 export interface Page<T> { total: number; items: T[]; offset?: number; limit?: number }
+export interface FamilyPolicy extends Policy { matches_search: boolean; matched_fields: Field[] }
+export interface Family {
+  id: string; f_code: string | null; policy_count: number; matching_policy_count: number
+  policies: FamilyPolicy[]
+}
 export interface UploadedFile {
   id: string; original_filename: string; uploaded_at: string; byte_size: number
   status: string; error_message: string | null; duplicate_of_id: string | null

@@ -49,6 +49,10 @@ FUP warnings. Apply migration `0002` locally before using the new frontend; see
 
 - Policy search by name, number, or mobile; exact payment-mode and FUP filters;
   sorting by holder or number; server pagination and optional archived records.
+- A separate [Family View](family-view.md) searches all policy fields, brings
+  together policies with the same F Code, and highlights matching rows. Blank
+  codes appear separately. Family pagination keeps each group together, and
+  existing policy detail/edit controls are available for all family policies.
 - All 21 fields, selectable table columns, create/edit forms, version conflict
   recovery, archive/restore confirmation, and recent change history.
 - Multi-PDF upload with file/batch checks, per-file processing results, duplicate

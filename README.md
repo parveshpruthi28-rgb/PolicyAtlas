@@ -175,6 +175,7 @@ Numbers, booleans and null are rejected instead of coerced.
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | GET | `/api/v1/policies` | Search, exact mode/FUP-date filtering, pagination, text sorting |
+| GET | `/api/v1/families` | Search all policy fields and show all policies sharing each matching F Code |
 | DELETE | `/api/v1/maintenance/policies` | Permanently clear all policy rows and dependent metadata/history; backend only |
 | POST | `/api/v1/policies` | Create a policy; `policy_number` is required |
 | GET | `/api/v1/policies/{policy_number}` | Read values and metadata |
@@ -205,7 +206,12 @@ the original fields under `values` and typed system information under `metadata`
 Policy edit/archive versions and import confirmation decisions are checked inside
 PostgreSQL transactions. Advisory locks serialize overlapping edits and inserts.
 
+The separate [Family View](docs/family-view.md) searches all 21 source fields,
+expands results by exact F Code, and highlights the policies that matched.
+Archived policies are excluded by default, and blank F Codes remain separate.
+
 ## Clear all policies (backend maintenance)
+
 
 `DELETE /api/v1/maintenance/policies` permanently deletes **all** policy records,
 including archived records, and their `policy_metadata` and `policy_changes` rows.

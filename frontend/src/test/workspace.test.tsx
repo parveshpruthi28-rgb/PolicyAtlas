@@ -269,6 +269,78 @@ describe('Policy workspace', () => {
     expect(within(screen.getByRole('dialog')).getByText('Commission: created')).toBeVisible()
     expect(within(screen.getByRole('dialog')).getByText('Commission: updated')).toBeVisible()
   })
+  it('shows whole families, highlights search matches, and edits a relative using the existing policy form', async () => {
+    let patched: unknown
+    let moved = false
+    const matched = { ...record, values: { ...record.values, f_code: 'F001' }, matches_search: true, matched_fields: ['policy_holder'] }
+    const relative = { ...record, values: { ...record.values, policy_number: '000456', policy_holder: 'Ravi Relative', f_code: 'F001' }, matches_search: false, matched_fields: [] }
+    custom = (url, init) => {
+      if (url.pathname.endsWith('/families')) return jsonResponse({ total: moved ? 2 : 1, items: [
+        { id: 'family:F001', f_code: 'F001', policy_count: moved ? 1 : 2, matching_policy_count: 1, policies: moved ? [matched] : [matched, relative] },
+        ...(moved ? [{ id: 'family:F002', f_code: 'F002', policy_count: 1, matching_policy_count: 0, policies: [{ ...relative, values: { ...relative.values, f_code: 'F002' } }] }] : []),
+      ] })
+      if (url.pathname.endsWith('/policies/000456') && init.method === 'PATCH') { patched = JSON.parse(init.body as string); moved = true; return jsonResponse(relative) }
+    }
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: 'Family View' }))
+    await user.type(screen.getByLabelText('Search families'), 'Asha')
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => new URL(url, 'http://localhost').searchParams.get('search') === 'Asha')).toBe(true))
+    const family = await screen.findByRole('article', { name: 'Family F001' })
+    expect(within(family).getByText('Asha Sample')).toBeVisible()
+    expect(within(family).getByText('Ravi Relative')).toBeVisible()
+    expect(within(family).getByText('Matched: Policyholder')).toBeVisible()
+    expect(within(family).getByText('Family policy')).toBeVisible()
+    expect(within(family).getByRole('button', { name: '000123' }).closest('tr')).toHaveClass('family-match')
+    expect(within(family).getByRole('button', { name: '000456' }).closest('tr')).not.toHaveClass('family-match')
+    await user.click(within(family).getByRole('button', { name: 'View policy 000456' }))
+    await user.click(screen.getByRole('button', { name: 'Edit policy' }))
+    await user.clear(screen.getByLabelText('F. code'))
+    await user.type(screen.getByLabelText('F. code'), 'F002')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(patched).toEqual({ expected_version: 7, values: { f_code: 'F002' } }))
+    expect(await screen.findByRole('article', { name: 'Family F002' })).toHaveTextContent('Ravi Relative')
+  })
+  it('sends family search, archive inclusion, and family pagination to the backend', async () => {
+    custom = (url) => url.pathname.endsWith('/families') ? jsonResponse({ total: 6, items: [{ id: 'family:F001', f_code: 'F001', policy_count: 1, matching_policy_count: 1, policies: [{ ...record, matches_search: true, matched_fields: ['email'] }] }] }) : undefined
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: 'Family View' }))
+    await user.type(screen.getByLabelText('Search families'), 'asha@example.com')
+    await user.click(screen.getByLabelText('Include archived'))
+    await user.selectOptions(screen.getByLabelText('Families per page'), '5')
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => {
+      const u = new URL(url, 'http://localhost')
+      return u.pathname.endsWith('/families') && u.searchParams.get('search') === 'asha@example.com' && u.searchParams.get('include_archived') === 'true' && u.searchParams.get('limit') === '5'
+    })).toBe(true))
+    await user.click(await screen.findByRole('button', { name: 'Next page' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => {
+      const u = new URL(url, 'http://localhost')
+      return u.pathname.endsWith('/families') && u.searchParams.get('offset') === '5'
+    })).toBe(true))
+    await user.click(screen.getByRole('button', { name: 'Clear family search' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => {
+      const u = new URL(url, 'http://localhost')
+      return u.pathname.endsWith('/families') && u.searchParams.get('search') === '' && u.searchParams.get('offset') === '0' && u.searchParams.get('limit') === '5'
+    })).toBe(true))
+  })
+  it('keeps blank-code records separate and supports empty family results and retry', async () => {
+    let failed = true
+    custom = (url) => {
+      if (!url.pathname.endsWith('/families')) return
+      if (failed) return jsonResponse({ detail: 'Database is unavailable' }, 503)
+      if (url.searchParams.get('search')) return jsonResponse({ total: 0, items: [] })
+      return jsonResponse({ total: 2, items: ['000123', '000456'].map(number => ({ id: `policy:${number}`, f_code: null, policy_count: 1, matching_policy_count: 0, policies: [{ ...record, values: { ...record.values, policy_number: number }, matches_search: false, matched_fields: [] }] })) })
+    }
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: 'Family View' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Database is unavailable')
+    failed = false
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('article', { name: 'No F Code · 000123' })).toBeVisible()
+    expect(screen.getByRole('article', { name: 'No F Code · 000456' })).toBeVisible()
+    await user.type(screen.getByLabelText('Search families'), 'missing')
+    expect(await screen.findByText('No matching families')).toBeVisible()
+    expect(screen.queryByRole('article', { name: 'No F Code · 000123' })).not.toBeInTheDocument()
+  })
 })
 describe('Upload boundaries', () => {
   it('rejects non-PDFs, oversized files, and combined limits before upload', () => {
