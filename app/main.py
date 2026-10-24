@@ -33,6 +33,7 @@ from app.schemas import (
     CommitResult,
     DeleteAllPoliciesRequest,
     DeleteAllPoliciesResult,
+    DiscardImportResult,
     PolicyPatch,
     PolicyValues,
     VersionRequest,
@@ -41,6 +42,7 @@ from app.services import (
     audit,
     commit_import,
     delete_all_policies,
+    discard_import,
     ensure_mutable_fields,
     get_policy,
     import_preview,
@@ -271,6 +273,14 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
     ):
         return commit_import(session, import_id, body, actor)
 
+    @application.post(
+        "/api/v1/imports/{import_id}/discard", tags=["imports"], response_model=DiscardImportResult,
+        summary="Discard an entire pending PDF import without changing policies",
+        description="Retains the original PDF and extracted rows as history. Discarded imports cannot commit and no longer cause pending-import conflicts. Re-upload the PDF to review it again.",
+    )
+    def discard(import_id: str, session: SessionDep, actor: UserDep):
+        return discard_import(session, import_id, actor)
+
     @application.get("/api/v1/uploaded-files", tags=["files"])
     def uploaded_files(
         session: SessionDep,
@@ -278,7 +288,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         offset: int = Query(0, ge=0),
         limit: int = Query(50, ge=1, le=200),
         search: str = Query("", max_length=200),
-        status: Literal["pending", "processed", "committed", "duplicate", "failed"] | None = None,
+        status: Literal["pending", "processed", "committed", "duplicate", "failed", "discarded"] | None = None,
         document_type: Literal["nb_statement", "commission_bill"] | None = None,
     ):
         query = select(UploadedFile)
@@ -295,14 +305,14 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         ).all()
         items = []
         for upload in uploads:
-            import_id = session.scalar(
-                select(Import.id)
+            draft = session.scalar(
+                select(Import)
                 .where(Import.uploaded_file_id.in_([upload.id, upload.duplicate_of_id or upload.id]))
                 # A re-import can reuse a PDF while owning a fresh review.
                 .order_by((Import.uploaded_file_id == upload.id).desc())
                 .limit(1)
             )
-            items.append(upload_response(upload, import_id))
+            items.append(upload_response(upload, draft.id if draft else None, draft.status if draft else None))
         return {
             "total": session.scalar(select(func.count()).select_from(query.subquery())),
             "items": items,

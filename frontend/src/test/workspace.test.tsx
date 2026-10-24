@@ -225,6 +225,60 @@ describe('Policy workspace', () => {
     await user.click(within(screen.getByRole('dialog', { name: 'Restore this policy?' })).getByRole('button', { name: 'Restore policy' }))
     await waitFor(() => expect(restored).toEqual({ expected_version: 7 }))
   })
+  it('discards every row across API pages after confirmation and keeps a read-only history', async () => {
+    let discarded = false
+    let discardCalls = 0
+    const receipt = { id: 'import-1', status: 'discarded', skipped: 501, discarded_at: '2026-10-24T10:00:00Z' }
+    custom = (url, init) => {
+      if (url.pathname.endsWith('/imports/import-1/discard') && init.method === 'POST') { discardCalls++; discarded = true; return jsonResponse(receipt) }
+      if (url.pathname.endsWith('/uploaded-files')) return jsonResponse({ total: 1, items: [{ ...uploaded, status: discarded ? 'discarded' : 'processed', import_status: discarded ? 'discarded' : 'preview' }] })
+      if (url.pathname.endsWith('/imports/import-1')) {
+        const start = Number(url.searchParams.get('offset') || 0)
+        return jsonResponse({ id: 'import-1', uploaded_file: uploaded, status: discarded ? 'discarded' : 'preview', total_rows: 501, counts: { update: 501 }, rows: Array.from({ length: start ? 1 : 500 }, (_, index) => ({ ...row, row_id: `row-${start + index}`, row_number: start + index + 1 })), commit_result: null, discard_result: discarded ? receipt : null })
+      }
+    }
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: /Uploaded files/ }))
+    await user.click(await screen.findByRole('button', { name: 'Review import' }))
+    const discardButton = await screen.findByRole('button', { name: 'Discard entire import' })
+    await waitFor(() => expect(discardButton).toBeEnabled())
+    await user.click(discardButton)
+    let dialog = screen.getByRole('dialog', { name: 'Discard this entire import?' })
+    expect(dialog).toHaveTextContent('All 501 policy rows will be skipped')
+    expect(discardCalls).toBe(0)
+    await user.click(within(dialog).getByRole('button', { name: 'Keep reviewing' }))
+    expect(discardCalls).toBe(0)
+    await user.click(discardButton)
+    dialog = screen.getByRole('dialog', { name: 'Discard this entire import?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Discard import' }))
+    expect(await screen.findByText('Entire import discarded.')).toBeVisible()
+    expect(discardCalls).toBe(1)
+    expect(screen.queryByRole('button', { name: 'Confirm import' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Decision for row 1')).not.toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([url]) => new URL(url, 'http://localhost').pathname.endsWith('/commit'))).toBe(false)
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await user.selectOptions(screen.getByLabelText('File status filter'), 'discarded')
+    await user.click(await screen.findByRole('button', { name: 'View import' }))
+    expect(await screen.findByText('Entire import discarded.')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Discard entire import' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Confirm import' })).not.toBeInTheDocument()
+  })
+  it('recovers when another user saves an import before it can be discarded', async () => {
+    let savedElsewhere = false
+    custom = (url) => {
+      if (url.pathname.endsWith('/discard')) { savedElsewhere = true; return jsonResponse({ detail: 'Only a pending import can be discarded; saved policies are not affected' }, 409) }
+      if (url.pathname.endsWith('/imports/import-1') && savedElsewhere) return jsonResponse({ id: 'import-1', uploaded_file: uploaded, status: 'committed', total_rows: 1, counts: { unchanged: 1 }, rows: [row], commit_result: { inserted: 1, updated: 0, unchanged: 0, skipped: 0 } })
+    }
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: /Uploaded files/ }))
+    await user.click(await screen.findByRole('button', { name: 'Review import' }))
+    await user.click(await screen.findByRole('button', { name: 'Discard entire import' }))
+    await user.click(screen.getByRole('button', { name: 'Discard import' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Only a pending import can be discarded')
+    await user.click(screen.getByRole('button', { name: 'Refresh preview' }))
+    expect(await screen.findByText('Everything is accounted for.')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Discard entire import' })).not.toBeInTheDocument()
+  })
   it('uses the commission endpoint, shows grouped installments and older-date warnings, and requires review', async () => {
     let submitted: unknown
     const commission: ImportRow = { ...row, values: { ...row.values, fup_date: '01/05/2026' }, proposed_action: 'conflict', warnings: ['Incoming FUP date is older than the saved date.'], source_details: { selected_serial: 2, selected_page: 1, selected_adjustment_date: '03/02/2026', conflicting_fields: ['policy_holder'], fup_calculation: { source_due_date: '01/02/2026', adjustment_date: '03/02/2026', payment_mode: 'QLY', effective_fup_date: '01/05/2026', reason: 'Adj.Date is present: DueDt 01/02/2026 + 3 month(s), using saved payment mode QLY.' }, source_rows: [

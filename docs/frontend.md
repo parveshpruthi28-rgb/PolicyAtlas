@@ -60,6 +60,11 @@ Apply migration `0002` locally before using the new frontend; see
   recovery, archive/restore confirmation, and recent change history.
 - Multi-PDF upload with file/batch checks, per-file processing results, duplicate
   and failure messages, extraction preview, and explicit save confirmation.
+- **Discard entire import** in the review footer skips every policy in that PDF
+  across all pages after confirmation. Existing policies stay unchanged; the PDF
+  and extraction history remain available with a **Discarded** status. It removes
+  the file from pending conflict checks. Re-upload the PDF to start a fresh review.
+  **Review later** only closes the window and keeps the import pending.
 - Actual import row IDs and saved versions are sent for decisions. New rows and
   unchanged rows use backend defaults. Eligible rows default to Apply, including
   updates and conflicts; change the dropdown to Skip to exclude any row.

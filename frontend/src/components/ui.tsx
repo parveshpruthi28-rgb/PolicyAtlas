@@ -25,7 +25,7 @@ export function Empty({ icon, title, description, action }: { icon: ReactNode; t
   return <div className="empty-state"><div className="empty-icon">{icon}</div><h3>{title}</h3><p>{description}</p>{action}</div>
 }
 export function Badge({ value }: { value: string }) {
-  return <span className={`badge badge-${value}`}><span />{({ processed: 'Ready to review', committed: 'Saved', duplicate: 'Duplicate', failed: 'Failed', new: 'New', update: 'Changes', unchanged: 'Unchanged', active: 'Active', archived: 'Archived', conflict: 'Conflict', invalid: 'Invalid', pending: 'Pending' } as Record<string, string>)[value] ?? value}</span>
+  return <span className={`badge badge-${value}`}><span />{({ processed: 'Ready to review', committed: 'Saved', discarded: 'Discarded', skipped: 'Skipped', duplicate: 'Duplicate', failed: 'Failed', new: 'New', update: 'Changes', unchanged: 'Unchanged', active: 'Active', archived: 'Archived', conflict: 'Conflict', invalid: 'Invalid', pending: 'Pending' } as Record<string, string>)[value] ?? value}</span>
 }
 export function Pagination({ offset, limit, total, onChange }: { offset: number; limit: number; total: number; onChange: (offset: number) => void }) {
   return <div className="pagination"><span>{total ? `${offset + 1}–${Math.min(offset + limit, total)} of ${total.toLocaleString('en-IN')}` : '0 results'}</span>

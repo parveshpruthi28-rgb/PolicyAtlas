@@ -52,7 +52,7 @@ def policy_response(policy: Policy, metadata: PolicyMetadata) -> dict:
     }
 
 
-def upload_response(upload: UploadedFile, import_id: str | None = None) -> dict:
+def upload_response(upload: UploadedFile, import_id: str | None = None, import_status: str | None = None) -> dict:
     return {
         "id": upload.id,
         "original_filename": upload.original_filename,
@@ -65,6 +65,7 @@ def upload_response(upload: UploadedFile, import_id: str | None = None) -> dict:
         "error_message": upload.error_message,
         "duplicate_of_id": upload.duplicate_of_id,
         "import_id": import_id,
+        "import_status": import_status,
         "has_original": upload.storage_path is not None,
     }
 
@@ -201,11 +202,12 @@ def receive_file(
                 UploadedFile.file_hash == upload.file_hash,
                 UploadedFile.document_type == document_type,
                 UploadedFile.id != upload.id,
-                Import.status.in_(["preview", "committed"]),
+                Import.status.in_(["preview", "committed", "discarded"]),
             )
             # Reuse a pending review before looking at completed imports. A
             # retry must not jump back to an older, already committed receipt.
             .order_by(
+                (Import.status != "discarded").desc(),
                 (Import.parser_version == current_parser_version).desc(),
                 (Import.status == "preview").desc(),
                 UploadedFile.uploaded_at.desc(),
@@ -229,7 +231,7 @@ def receive_file(
                 .limit(1)
             ) is not None
             outdated_commission = document_type == "commission_bill" and original_import.parser_version != current_parser_version
-            if not missing_policy and not outdated_commission:
+            if original_import.status != "discarded" and not missing_policy and not outdated_commission:
                 upload.status = "duplicate"
                 import_id = original_import.id
         if import_id is None:
@@ -287,7 +289,8 @@ def receive_file(
         upload.status = "failed"
         upload.error_message = str(exc)
         session.commit()
-    return upload_response(upload, import_id)
+    draft = session.get(Import, import_id) if import_id else None
+    return upload_response(upload, import_id, draft.status if draft else None)
 
 
 def get_policy(session: Session, number: str, *, include_archived: bool = False):
@@ -412,15 +415,35 @@ def import_preview(session: Session, import_id: str, *, offset: int = 0, limit: 
         "status": draft.status,
         "parser_version": draft.parser_version,
         "document_type": draft.document_type,
-        "uploaded_file": upload_response(upload, draft.id),
+        "uploaded_file": upload_response(upload, draft.id, draft.status),
         "total_rows": draft.row_count,
         "source_totals": draft.summary.get("source_totals"),
         "counts": dict(counts),
         "commit_result": draft.summary.get("commit_result"),
+        "discard_result": draft.summary.get("discard_result"),
         "offset": offset,
         "limit": limit,
         "rows": result[offset : offset + limit],
     }
+
+
+def discard_import(session: Session, import_id: str, actor: str) -> dict:
+    # The commit path takes the same row lock: the whole import is either
+    # committed or discarded, never partially saved by racing requests.
+    draft = session.scalar(select(Import).where(Import.id == import_id).with_for_update())
+    if not draft:
+        raise HTTPException(404, "Import not found")
+    if draft.status == "discarded":
+        return draft.summary["discard_result"]
+    if draft.status != "preview":
+        raise HTTPException(409, "Only a pending import can be discarded; saved policies are not affected")
+    result = {"id": draft.id, "status": "discarded", "skipped": draft.row_count,
+              "discarded_at": now().isoformat().replace("+00:00", "Z")}
+    draft.status = "discarded"
+    draft.summary = {**draft.summary, "discard_result": result, "discarded_by": actor}
+    session.get(UploadedFile, draft.uploaded_file_id).status = "discarded"
+    session.commit()
+    return result
 
 
 def commit_import(session: Session, import_id: str, request: CommitRequest, actor: str) -> dict:

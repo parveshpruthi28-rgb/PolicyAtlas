@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -82,3 +83,10 @@ class CommitResult(BaseModel):
     updated: int = Field(ge=0)
     unchanged: int = Field(ge=0)
     skipped: int = Field(ge=0)
+
+
+class DiscardImportResult(BaseModel):
+    id: str
+    status: Literal["discarded"]
+    skipped: int = Field(ge=0)
+    discarded_at: datetime

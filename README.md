@@ -184,6 +184,7 @@ Numbers, booleans and null are rejected instead of coerced.
 | POST | `/api/v1/policies/{policy_number}/restore` | Restore an archive with `expected_version` |
 | GET | `/api/v1/policies/{policy_number}/history` | Paginated change history |
 | GET | `/api/v1/imports` | Paginated extraction/import history |
+| POST | `/api/v1/imports/{id}/discard` | Skip an entire pending PDF import, retaining its file/history and clearing pending conflicts |
 | POST | `/api/v1/commission-imports` | Upload commission bills; review/commit through shared import endpoints |
 | GET | `/api/v1/uploaded-files` | Upload history, including duplicates and failures |
 | GET | `/api/v1/uploaded-files/{id}/download` | Authenticated download of a stored original |

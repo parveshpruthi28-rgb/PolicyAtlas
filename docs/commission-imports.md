@@ -89,6 +89,17 @@ edit made after preview requires refreshing and reviewing again.
 2. `GET /api/v1/imports/{id}` for preview, using its real row IDs and versions.
 3. `POST /api/v1/imports/{id}/commit`, using the same decision format as NB imports.
 
+To skip the whole bill, use **Discard entire import** in the review window, or
+`POST /api/v1/imports/{id}/discard` (no request body). This also works for NB
+statements. The response contains the import ID, `status: discarded`, the number
+of `skipped` policy rows, and `discarded_at`. Discarding is idempotent, retains the
+PDF and all extracted rows, and never changes saved policies. Discarded drafts
+stop participating in pending-import conflicts and cannot be committed. Saved
+imports cannot be discarded (409); re-upload a discarded PDF for a new preview.
+Uploaded-file history supports `status=discarded` and includes `import_status`
+for duplicate upload entries pointing to the same review. Discard metadata is
+stored in the existing import summary, so no schema migration is required.
+
 Authentication and upload limits are shared with NB imports. Upload attempts and
 imports include `document_type` (`nb_statement` or `commission_bill`). Identical
 file detection is scoped by document type, so uploading through the wrong button

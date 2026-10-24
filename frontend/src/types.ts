@@ -29,6 +29,7 @@ export interface UploadedFile {
   id: string; original_filename: string; uploaded_at: string; byte_size: number
   status: string; error_message: string | null; duplicate_of_id: string | null
   import_id: string | null; has_original: boolean; uploaded_by: string
+  import_status?: string | null
   document_type?: DocumentType
 }
 export interface ImportRow {
@@ -48,7 +49,9 @@ export interface ImportPreview {
   id: string; status: string; uploaded_file: UploadedFile; total_rows: number
   counts: Record<string, number>; rows: ImportRow[]; commit_result: CommitResult | null
   document_type?: DocumentType; source_totals?: { source_rows?: number }
+  discard_result?: DiscardResult | null
 }
 export interface Decision { row_id: string; action: 'apply' | 'skip'; expected_version?: number }
 export interface CommitResult { inserted: number; updated: number; unchanged: number; skipped: number }
+export interface DiscardResult { id: string; status: 'discarded'; skipped: number; discarded_at: string }
 export interface Change { id: string; action: string; changed_at: string; changed_by: string; before: Values | null; after: Values | null; source_filename?: string | null; source_document_type?: DocumentType | null }
