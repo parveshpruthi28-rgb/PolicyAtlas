@@ -4,7 +4,6 @@ from pathlib import Path
 import pytest
 
 from app.commission_parser import COMMISSION_FIELDS
-
 from tests.commission_factory import commission_row, make_commission_pdf
 from tests.pdf_factory import example
 from tests.test_api import upload
@@ -43,6 +42,7 @@ def test_new_policy_flags_source_and_duplicate_idempotency(client):
     policy = client.get("/api/v1/policies/000000001").json()
     assert policy["values"]["base_premium"] == policy["values"]["total_premium"] == "002283.00"
     assert policy["values"]["date_of_birth"] == policy["values"]["source_page"] == ""
+    assert policy["values"]["ppt"] == "015" and policy["values"]["term"] == ""
     assert policy["metadata"]["created_from_commission_bill"] == "yes"
     assert policy["metadata"]["updated_from_commission_bill"] == "no"
     history = client.get("/api/v1/policies/000000001/history").json()["items"]
@@ -57,15 +57,19 @@ def test_new_policy_flags_source_and_duplicate_idempotency(client):
 
 
 def test_update_preserves_all_unmapped_fields_requires_version_and_flags_are_sticky(client):
-    original = {**example(), "source_page": "8"}
+    original = {**example(), "source_page": "8", "term": "025", "ppt": "010"}
     assert client.post("/api/v1/policies", json=original).status_code == 201
     file = commission_upload(client)
     row = preview(client, file)["rows"][0]
+    assert row["changes"]["ppt"] == {"current": "010", "incoming": "015"}
+    assert "term" not in row["changes"]
+    assert row["values"]["term"] == "025"
     assert commit(client, file).status_code == 409
     assert commit(client, file, [apply(row)]).json()["updated"] == 1
     policy = client.get("/api/v1/policies/000000001").json()
-    for key in {"date_of_birth", "mobile", "address", "agent_code", "sum_assured", "ppt", "mode", "nominee", "neft", "maturity_date", "source_page", "email", "f_code"}:
+    for key in {"date_of_birth", "mobile", "address", "agent_code", "sum_assured", "term", "mode", "nominee", "neft", "maturity_date", "source_page", "email", "f_code"}:
         assert policy["values"][key] == original[key]
+    assert policy["values"]["ppt"] == "015"
     assert policy["metadata"]["created_from_commission_bill"] == "no"
     assert policy["metadata"]["updated_from_commission_bill"] == "yes"
     # A later NB import must not clear persistent commission provenance.
@@ -89,6 +93,32 @@ def test_grouping_latest_due_and_source_conflict_cannot_bypass_review(client):
     assert row["proposed_action"] == "conflict" and row["requires_decision"]
     assert commit(client, conflict).status_code == 409
     assert commit(client, conflict, [{"row_id": row["row_id"], "action": "apply"}]).status_code == 200
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_pending_older_parser_maps_legacy_tm_to_ppt_without_modifying_raw_rows(client, postgres_engine, existing):
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from app.models import Import, ImportRow
+
+    if existing:
+        client.post("/api/v1/policies", json=example(term="025", ppt="010"))
+    file = commission_upload(client, [commission_row(term="007")])
+    with Session(postgres_engine) as session:
+        session.get(Import, file["import_id"]).parser_version = "agency-commission-v2"
+        raw = session.scalar(select(ImportRow).where(ImportRow.import_id == file["import_id"]))
+        raw.values = {**raw.values, "term": "007", "ppt": ""}
+        session.commit()
+    row = preview(client, file)["rows"][0]
+    assert row["values"]["ppt"] == "007"
+    assert "term" not in row["changes"]
+    assert commit(client, file, [apply(row)]).status_code == 200
+    saved = client.get("/api/v1/policies/000000001").json()["values"]
+    assert saved["ppt"] == "007" and saved["term"] == ("025" if existing else "")
+    with Session(postgres_engine) as session:
+        raw = session.scalar(select(ImportRow).where(ImportRow.import_id == file["import_id"]))
+        assert raw.values["term"] == "007" and raw.values["ppt"] == ""
 
 
 def test_older_fup_warning_and_unmapped_overrides_rejected(client):

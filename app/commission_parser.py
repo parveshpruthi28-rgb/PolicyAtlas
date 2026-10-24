@@ -11,9 +11,9 @@ import pdfplumber
 from app.parser import Extraction, ExtractionError
 from app.schemas import POLICY_FIELDS
 
-PARSER_VERSION = "agency-commission-v2"
+PARSER_VERSION = "agency-commission-v3"
 COMMISSION_FIELDS = frozenset({
-    "policy_number", "policy_holder", "plan", "term", "fup_date",
+    "policy_number", "policy_holder", "plan", "ppt", "fup_date",
     "commencement_date", "base_premium", "total_premium",
 })
 DATE = r"\d{2}/\d{2}/\d{4}"
@@ -96,7 +96,7 @@ def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
                 values = dict.fromkeys(POLICY_FIELDS, "")
                 values.update({
                     "policy_number": match["policy"], "policy_holder": match["name"],
-                    "plan": match["plan"], "term": match["term"], "fup_date": match["due"],
+                    "plan": match["plan"], "ppt": match["term"], "fup_date": match["due"],
                     "commencement_date": match["risk"], "base_premium": match["premium"],
                     "total_premium": match["premium"],
                 })

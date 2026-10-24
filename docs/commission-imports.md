@@ -13,12 +13,12 @@ are not policy rows. Scanned PDFs and unrecognized layouts require a separate pa
 | PolicyNo | policy_number, retained as text and matched exactly |
 | PH Name | policy_holder |
 | Pln in Pln/Tm | plan, preserving leading zeros |
-| Tm in Pln/Tm | term, preserving leading zeros |
+| Tm in Pln/Tm | ppt (Premium Paying Term), preserving leading zeros |
 | DueDt | fup_date, using the adjustment/payment-mode rule below |
 | Risk Date | commencement_date |
 | Premium | base_premium and total_premium |
 
-Other business columns are not written to policies. Existing unmapped fields,
+Tm updates Premium Paying Term, not policy Term. Existing Term values are preserved; newly created policies have an empty Term. Other business columns are not written to policies. Existing unmapped fields,
 including source_page, remain intact; they are empty for newly created policies.
 Source serial/page and Adj.Date are tracked in import provenance instead of adding
 policy columns. Extracted source values remain unchanged; preview and commit
@@ -116,6 +116,30 @@ through policy history.
 
 ## Source flags
 
+### NB statements after commission imports
+
+If either commission source flag is `yes`, later NB imports preserve these saved
+fields: policyholder name, plan, PPT, FUP date, commencement date, base premium,
+and total premium. This applies even when a protected value is empty. NB can
+populate or update the remaining fields, including F Code, payment mode, DOB,
+policy Term, nominee, address, email, and mobile. Empty NB values still preserve
+existing values unless an eligible field is explicitly cleared through the API.
+Both commission flags remain unchanged. NB does not rewrite Adj.Date provenance.
+
+Preview and commit apply the same precedence rule. The preview returns effective
+`values`, eligible `changes`, and `preserved_commission_fields`, whose entries
+show the saved `current` value and ignored NB `incoming` value. The review UI
+explains which fields are retained. Extracted NB rows remain unchanged for history.
+NB overrides cannot bypass protection. If only protected values differ, the row
+is unchanged and does not increment the policy version or add change history.
+
+Commission imports can still update their mapped fields using the FUP rule above.
+Pending-import conflicts compare only fields both imports can actually write.
+Policies without either commission flag retain normal NB import behavior. This
+rule needs no database migration and does not alter already-saved records until
+an import is confirmed. Normal timestamps, audit history, and last-import metadata
+still record NB updates to eligible fields.
+
 The original policies table still has 21 TEXT fields. These persistent TEXT flags
 live in policy metadata and are read-only through the policy API:
 
@@ -147,7 +171,7 @@ under its database migration lock. Deploy the backend before using the new UI;
 an older backend does not have the commission endpoint or source metadata.
 No new secrets or Python/Node packages are needed. Do not commit the sample PDFs.
 
-The FUP rule uses parser version `agency-commission-v2` and needs no additional
+The FUP rule uses parser version `agency-commission-v3` and needs no additional
 database migration. Older imports did not retain Adj.Date: their existing-policy
 FUP is preserved with a warning rather than guessing whether adjustment occurred.
 Re-uploading an older-parser commission PDF creates a fresh current-parser preview
@@ -166,3 +190,8 @@ The supplied commission sample validates as 93 detail rows, 87 grouped policies,
 three repeated-policy groups, and a raw premium total of 484920.00. Tests also
 exercise importing the NB sample first and then applying the commission bill,
 checking exact matching and preservation of unmapped policy fields.
+
+Parser version `agency-commission-v3` maps Tm to `ppt`. Pending imports from older
+versions also use this mapping when reviewed or saved; their extracted source
+rows remain unchanged. Re-upload a PDF to get fresh source metadata. Already
+saved policies are not changed automatically.

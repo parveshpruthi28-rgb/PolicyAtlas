@@ -135,6 +135,39 @@ describe('Policy workspace', () => {
     expect(await screen.findByLabelText('Local development token')).toBeVisible()
     expect(screen.queryByText('Asha Sample')).not.toBeInTheDocument()
   })
+  it('explains commission values preserved during NB review and saves only the eligible change', async () => {
+    let submitted: unknown
+    const protectedRow: ImportRow = {
+      ...row, values: { ...record.values, policy_holder: 'Commission name', mobile: 'NEW MOBILE' },
+      changes: { mobile: { current: record.values.mobile, incoming: 'NEW MOBILE' } },
+      preserved_commission_fields: {
+        policy_holder: { current: 'Commission name', incoming: 'Ignored NB name' },
+        ppt: { current: '', incoming: '015' },
+        fup_date: { current: record.values.fup_date, incoming: '01/01/2030' },
+      },
+    }
+    custom = (url, init) => {
+      if (url.pathname.endsWith('/imports/import-1')) return jsonResponse({ id: 'import-1', uploaded_file: uploaded, document_type: 'nb_statement', status: 'preview', total_rows: 1, counts: { update: 1 }, rows: [protectedRow], commit_result: null })
+      if (url.pathname.endsWith('/commit')) { submitted = JSON.parse(init.body as string); return jsonResponse({ inserted: 0, updated: 1, unchanged: 0, skipped: 0 }) }
+    }
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: /Uploaded files/ }))
+    await user.click(await screen.findByRole('button', { name: 'Review import' }))
+    expect(await screen.findByText('Commission values take priority')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '1 changes' }))
+    expect(screen.getByRole('heading', { name: 'Commission fields preserved' })).toBeVisible()
+    const ignored = screen.getByText('Ignored NB name').closest('tr')!
+    expect(ignored).toHaveTextContent('Commission name')
+    const blank = screen.getByText('015').closest('tr')!
+    expect(blank).toHaveTextContent('Premium paying term')
+    expect(blank).toHaveTextContent('(empty)')
+    expect(screen.getByRole('columnheader', { name: 'To save' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Back to review' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm import' }))
+    expect(submitted).toBeUndefined()
+    await user.click(screen.getByRole('button', { name: 'Save to policy register' }))
+    await waitFor(() => expect(submitted).toEqual({ decisions: [{ row_id: 'actual-row-id', action: 'apply', expected_version: 7 }] }))
+  })
   it('lets users skip default updates and automatically skips archived and invalid rows', async () => {
     let submitted: unknown
     custom = (url, init) => {
@@ -282,8 +315,8 @@ describe('Policy workspace', () => {
   it('uses the commission endpoint, shows grouped installments and older-date warnings, and requires review', async () => {
     let submitted: unknown
     const commission: ImportRow = { ...row, values: { ...row.values, fup_date: '01/05/2026' }, proposed_action: 'conflict', warnings: ['Incoming FUP date is older than the saved date.'], source_details: { selected_serial: 2, selected_page: 1, selected_adjustment_date: '03/02/2026', conflicting_fields: ['policy_holder'], fup_calculation: { source_due_date: '01/02/2026', adjustment_date: '03/02/2026', payment_mode: 'QLY', effective_fup_date: '01/05/2026', reason: 'Adj.Date is present: DueDt 01/02/2026 + 3 month(s), using saved payment mode QLY.' }, source_rows: [
-      { serial: 1, page: 1, adjustment_date: '', values: { ...record.values, fup_date: '01/01/2026' } },
-      { serial: 2, page: 1, adjustment_date: '03/02/2026', values: { ...row.values, fup_date: '01/02/2026' } },
+      { serial: 1, page: 1, adjustment_date: '', values: { ...record.values, plan: '0836', ppt: '015', fup_date: '01/01/2026' } },
+      { serial: 2, page: 1, adjustment_date: '03/02/2026', values: { ...row.values, plan: '0836', ppt: '015', fup_date: '01/02/2026' } },
     ] } }
     custom = (url, init) => {
       if (url.pathname.endsWith('/commission-imports') && init.method === 'POST') return jsonResponse({ files: [{ ...uploaded, document_type: 'commission_bill' }] })
@@ -308,6 +341,8 @@ describe('Policy workspace', () => {
     expect(screen.getByText('FUP to save').parentElement).toHaveTextContent('01/05/2026')
     expect(screen.getByText('Source DueDt').parentElement).toHaveTextContent('01/02/2026')
     expect(screen.getByRole('columnheader', { name: 'Adj.Date' })).toBeVisible()
+    expect(screen.getByRole('columnheader', { name: 'Plan / PPT' })).toBeVisible()
+    expect(screen.getAllByText('0836 / 015')).toHaveLength(2)
     await user.click(screen.getByRole('button', { name: 'Back to review' }))
     await user.click(screen.getByRole('button', { name: 'Confirm import' }))
     expect(submitted).toBeUndefined()

@@ -13,7 +13,7 @@ def test_extract_maps_only_detail_fields_preserves_text_and_ignores_summary():
     result = extract_commission(make_commission_pdf([commission_row()]))
     assert result.rows[0] == {
         **dict.fromkeys(result.rows[0], ""), "policy_number": "000000001",
-        "policy_holder": "SAMPLE PERSON", "plan": "0836", "term": "015",
+        "policy_holder": "SAMPLE PERSON", "plan": "0836", "ppt": "015",
         "fup_date": "28/08/2026", "commencement_date": "28/06/2018",
         "base_premium": "002283.00", "total_premium": "002283.00",
     }

@@ -6,7 +6,7 @@ from pydantic import ValidationError
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
-from app.commission_dates import commission_values
+from app.commission_dates import commission_candidate, commission_values
 from app.commission_parser import (
     COMMISSION_FIELDS,
     extract_commission,
@@ -15,6 +15,7 @@ from app.commission_parser import (
     PARSER_VERSION as COMMISSION_PARSER_VERSION,
 )
 from app.config import Settings
+from app.import_rules import import_write_fields, nb_values
 from app.models import (
     Import,
     ImportRow,
@@ -338,19 +339,26 @@ def differences(existing: dict, incoming: dict) -> dict:
     }
 
 
-def other_drafts(row: ImportRow, pending: dict, values: dict | None = None, policy: Policy | None = None) -> list[str]:
+def other_drafts(
+    row: ImportRow, pending: dict, values: dict | None = None,
+    policy: Policy | None = None, metadata: PolicyMetadata | None = None,
+    document_type: str = "nb_statement",
+) -> list[str]:
     values = row.values if values is None else values
     others = pending.get(values["policy_number"], [])
     conflicts = set()
-    for other, document_type in others:
+    writable = import_write_fields(document_type, metadata) & set(BUSINESS_FIELDS)
+    for other, other_type in others:
         other_values = other.values
-        if document_type == "commission_bill":
+        if other_type == "commission_bill":
             other_values, _, _ = commission_values(other.values, other.source_details or {}, policy)
+        else:
+            other_values, _ = nb_values(other.values, policy, metadata)
         # Compare the effective candidates, including calculated FUP, rather
         # than comparing an advanced date against another draft's raw DueDt.
         if any(other_values.get(key, "") != values.get(key, "")
                and other_values.get(key, "") != "" and values.get(key, "") != ""
-               for key in BUSINESS_FIELDS):
+               for key in writable & import_write_fields(other_type, metadata)):
             conflicts.add(other.import_id)
     return sorted(conflicts)
 
@@ -374,12 +382,17 @@ def import_preview(session: Session, import_id: str, *, offset: int = 0, limit: 
         values = row.values
         messages = list(row.warnings)
         details = row.source_details or {}
+        preserved = {}
         if draft.document_type == "commission_bill":
             values, date_warnings, calculation = commission_values(values, details, policy)
             messages.extend(date_warnings)
             details = {**details, "fup_calculation": calculation}
+        else:
+            values, preserved = nb_values(values, policy, metadata)
+            if preserved:
+                messages.append("Commission-sourced values are preserved. This NB statement can update only the remaining policy details; commission flags stay unchanged.")
         changes = differences(policy_values(policy), values) if policy else {}
-        conflicts = other_drafts(row, pending, values, policy)
+        conflicts = other_drafts(row, pending, values, policy, metadata, draft.document_type)
         source_conflict = bool((row.source_details or {}).get("conflicting_fields"))
         action = (
             "invalid"
@@ -402,6 +415,7 @@ def import_preview(session: Session, import_id: str, *, offset: int = 0, limit: 
                 "values": values,
                 "warnings": messages,
                 "source_details": details,
+                "preserved_commission_fields": preserved,
                 "errors": row.errors,
                 "proposed_action": action,
                 "current_version": metadata.version if metadata else None,
@@ -482,7 +496,8 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
             raise HTTPException(422, "Commission bill overrides may only change mapped commission fields")
         if draft.document_type == "commission_bill" and "fup_date" in overrides:
             raise HTTPException(422, "Commission FUP uses source DueDt, Adj.Date and the saved payment mode; edit FUP separately outside this import")
-        incoming = {**row.values, **overrides}
+        values = commission_candidate(row.values) if draft.document_type == "commission_bill" else row.values
+        incoming = {**values, **overrides}
         try:
             PolicyValues.model_validate(incoming)
         except ValidationError as exc:
@@ -510,11 +525,13 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
         policy, metadata = existing.get(incoming["policy_number"], (None, None))
         if draft.document_type == "commission_bill":
             incoming, _, _ = commission_values(incoming, row.source_details or {}, policy)
+        else:
+            incoming, _ = nb_values(incoming, policy, metadata)
         if (row.source_details or {}).get("conflicting_fields") and decision is None:
             raise HTTPException(
                 409, {"row_id": row.id, "message": "Conflicting commission source rows require explicit apply or skip"}
             )
-        if other_drafts(row, pending, incoming, policy) and decision is None:
+        if other_drafts(row, pending, incoming, policy, metadata, draft.document_type) and decision is None:
             raise HTTPException(
                 409,
                 {
@@ -530,7 +547,7 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
         before = policy_values(policy) if policy else None
         # Commission bills can only write the explicitly mapped fields, even if
         # a future parser accidentally includes other nonempty values.
-        allowed = COMMISSION_FIELDS if draft.document_type == "commission_bill" else set(POLICY_FIELDS)
+        allowed = import_write_fields(draft.document_type, metadata)
         after = (
             {
                 key: incoming[key] if key in allowed and (incoming[key] != "" or key in overrides) else before[key]

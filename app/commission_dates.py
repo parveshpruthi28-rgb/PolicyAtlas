@@ -8,8 +8,18 @@ from app.models import Policy
 MODE_MONTHS = {"M": 1, "MLY": 1, "Q": 3, "QLY": 3, "H": 6, "HLY": 6, "Y": 12, "YLY": 12}
 
 
-def commission_values(values: dict, details: dict, policy: Policy | None) -> tuple[dict, list[str], dict]:
+def commission_candidate(values: dict) -> dict:
     incoming = dict(values)
+    # Earlier parser versions staged Tm as term. Pending imports must use the
+    # corrected mapping too; original source rows remain untouched for history.
+    if not incoming["ppt"] and incoming["term"]:
+        incoming["ppt"] = incoming["term"]
+    incoming["term"] = ""
+    return incoming
+
+
+def commission_values(values: dict, details: dict, policy: Policy | None) -> tuple[dict, list[str], dict]:
+    incoming = commission_candidate(values)
     due = values["fup_date"]
     adjustment = details.get("selected_adjustment_date")
     mode = policy.mode if policy else ""
@@ -17,6 +27,7 @@ def commission_values(values: dict, details: dict, policy: Policy | None) -> tup
     if policy is None:
         reason = "New policy: FUP uses the source DueDt without adding a payment interval."
     else:
+        incoming["term"] = policy.term
         incoming["fup_date"] = policy.fup_date
         if adjustment is None:
             reason = "Adj.Date was not retained by this older import. FUP is unchanged; re-upload the PDF to evaluate the new rule."

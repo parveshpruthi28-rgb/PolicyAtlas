@@ -73,6 +73,10 @@ Apply migration `0002` locally before using the new frontend; see
   To include an archived policy,
   restore it in the register and refresh the preview. Unsupported or incorrectly
   extracted records can be skipped and entered manually.
+- NB review preserves the seven commission-owned fields when either commission
+  source flag is set. Its detail view lists the kept values and ignored NB values;
+  the change comparison includes only eligible updates. Commission flags stay
+  unchanged. See [import precedence](commission-imports.md#nb-statements-after-commission-imports).
 - Filename/status search across the entire upload history, original PDF
   downloads, and reopening unfinished imports. File filters require deploying
   the accompanying backend change too.

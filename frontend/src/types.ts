@@ -38,6 +38,7 @@ export interface ImportRow {
   proposed_action: 'new' | 'update' | 'unchanged' | 'archived' | 'conflict' | 'invalid'
   current_version: number | null; changes: Record<string, { current: string; incoming: string }>
   requires_decision: boolean; conflicting_import_ids: string[]
+  preserved_commission_fields?: Partial<Record<Field, { current: string; incoming: string }>>
   source_details?: {
     selected_serial: number; selected_page: number; selected_adjustment_date?: string
     conflicting_fields: string[]

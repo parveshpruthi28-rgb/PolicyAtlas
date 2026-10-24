@@ -174,7 +174,7 @@ def test_old_import_preserves_fup_and_same_pdf_gets_a_current_preview(client, po
 def test_effective_fup_comparison_avoids_false_conflicts_between_pending_bills(client):
     # All mapped values except calculated FUP already match the saved policy.
     client.post("/api/v1/policies", json=example(
-        policy_holder="SAMPLE PERSON", plan="0836", term="015", mode="M",
+        policy_holder="SAMPLE PERSON", plan="0836", term="099", ppt="015", mode="M",
         commencement_date="28/06/2018", base_premium="002283.00", total_premium="002283.00",
         fup_date="28/09/2026",
     ))
