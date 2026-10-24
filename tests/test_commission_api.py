@@ -92,7 +92,7 @@ def test_grouping_latest_due_and_source_conflict_cannot_bypass_review(client):
 
 
 def test_older_fup_warning_and_unmapped_overrides_rejected(client):
-    client.post("/api/v1/policies", json={"policy_number": "000000001", "fup_date": "01/01/2027", "mobile": "000001"})
+    client.post("/api/v1/policies", json={"policy_number": "000000001", "fup_date": "01/01/2027", "mobile": "000001", "mode": "M"})
     file = commission_upload(client)
     row = preview(client, file)["rows"][0]
     assert any("older than the saved" in message for message in row["warnings"])
@@ -136,7 +136,7 @@ def test_commission_created_and_updated_flags_persist_and_identical_rows_do_not_
     record = client.get("/api/v1/policies/000000001").json()
     assert record["metadata"]["version"] == 1
     assert record["metadata"]["updated_from_commission_bill"] == "no"
-    updated = commission_upload(client, [commission_row(due="28/09/2026")])
+    updated = commission_upload(client, [commission_row(due="28/09/2026", premium="003000.00")])
     row = preview(client, updated)["rows"][0]
     assert commit(client, updated, [apply(row)]).json()["updated"] == 1
     metadata = client.get("/api/v1/policies/000000001").json()["metadata"]

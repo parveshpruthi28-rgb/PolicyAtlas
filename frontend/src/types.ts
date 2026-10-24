@@ -37,7 +37,12 @@ export interface ImportRow {
   proposed_action: 'new' | 'update' | 'unchanged' | 'archived' | 'conflict' | 'invalid'
   current_version: number | null; changes: Record<string, { current: string; incoming: string }>
   requires_decision: boolean; conflicting_import_ids: string[]
-  source_details?: { selected_serial: number; selected_page: number; conflicting_fields: string[]; source_rows: { serial: number; page: number; values: Partial<Values> }[] }
+  source_details?: {
+    selected_serial: number; selected_page: number; selected_adjustment_date?: string
+    conflicting_fields: string[]
+    source_rows: { serial: number; page: number; adjustment_date?: string; values: Partial<Values> }[]
+    fup_calculation?: { source_due_date: string; adjustment_date: string | null; payment_mode: string; effective_fup_date: string; reason: string }
+  }
 }
 export interface ImportPreview {
   id: string; status: string; uploaded_file: UploadedFile; total_rows: number

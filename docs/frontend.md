@@ -44,7 +44,10 @@ Accounts must be confirmed and their UUIDs must be in the backend allowlist.
 Commission bills now have a separate upload button and document-type history
 filter. Policies display persistent commission creation/update flags and a source
 filter. Review shows grouped installments, the selected latest DueDt, and older
-FUP warnings. Apply migration `0002` locally before using the new frontend; see
+FUP warnings. Commission review also shows the selected Adj.Date and effective FUP:
+new policies use DueDt, and existing policies advance it by the saved payment
+interval only when adjustment is present; blank/unknown modes preserve FUP.
+Apply migration `0002` locally before using the new frontend; see
 [commission imports](commission-imports.md) for mapping and deployment details.
 
 - Policy search by name, number, or mobile; exact payment-mode and FUP filters;

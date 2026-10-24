@@ -180,7 +180,7 @@ describe('Policy workspace', () => {
     await user.click(screen.getByRole('button', { name: 'Upload NB Statement' }))
     await user.upload(screen.getByLabelText('Choose PDF files'), new File(['%PDF'], 'statement.pdf', { type: 'application/pdf' }))
     await user.click(screen.getByRole('button', { name: 'Upload 1 PDF' }))
-    expect(await screen.findByText(/some policies are missing from the register/)).toBeVisible()
+    expect(await screen.findByText(/A fresh review has been created/)).toBeVisible()
     expect(saved).toBeUndefined()
     await user.click(screen.getByRole('button', { name: 'Review extracted policies' }))
     const confirm = await screen.findByRole('button', { name: 'Confirm import' })
@@ -227,9 +227,9 @@ describe('Policy workspace', () => {
   })
   it('uses the commission endpoint, shows grouped installments and older-date warnings, and requires review', async () => {
     let submitted: unknown
-    const commission: ImportRow = { ...row, proposed_action: 'conflict', warnings: ['Incoming FUP date is older than the saved date.'], source_details: { selected_serial: 2, selected_page: 1, conflicting_fields: ['policy_holder'], source_rows: [
-      { serial: 1, page: 1, values: { ...record.values, fup_date: '01/01/2026' } },
-      { serial: 2, page: 1, values: { ...row.values, fup_date: '01/02/2026' } },
+    const commission: ImportRow = { ...row, values: { ...row.values, fup_date: '01/05/2026' }, proposed_action: 'conflict', warnings: ['Incoming FUP date is older than the saved date.'], source_details: { selected_serial: 2, selected_page: 1, selected_adjustment_date: '03/02/2026', conflicting_fields: ['policy_holder'], fup_calculation: { source_due_date: '01/02/2026', adjustment_date: '03/02/2026', payment_mode: 'QLY', effective_fup_date: '01/05/2026', reason: 'Adj.Date is present: DueDt 01/02/2026 + 3 month(s), using saved payment mode QLY.' }, source_rows: [
+      { serial: 1, page: 1, adjustment_date: '', values: { ...record.values, fup_date: '01/01/2026' } },
+      { serial: 2, page: 1, adjustment_date: '03/02/2026', values: { ...row.values, fup_date: '01/02/2026' } },
     ] } }
     custom = (url, init) => {
       if (url.pathname.endsWith('/commission-imports') && init.method === 'POST') return jsonResponse({ files: [{ ...uploaded, document_type: 'commission_bill' }] })
@@ -249,6 +249,11 @@ describe('Policy workspace', () => {
     expect(await screen.findByText('Incoming FUP date is older than the saved date.')).toBeVisible()
     expect(screen.getByRole('heading', { name: 'Source installments · selected row 2, page 1' })).toBeVisible()
     expect(screen.getByText('Latest due date · selected')).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'FUP date calculation' })).toBeVisible()
+    expect(screen.getByText('Adj.Date is present: DueDt 01/02/2026 + 3 month(s), using saved payment mode QLY.')).toBeVisible()
+    expect(screen.getByText('FUP to save').parentElement).toHaveTextContent('01/05/2026')
+    expect(screen.getByText('Source DueDt').parentElement).toHaveTextContent('01/02/2026')
+    expect(screen.getByRole('columnheader', { name: 'Adj.Date' })).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Back to review' }))
     await user.click(screen.getByRole('button', { name: 'Confirm import' }))
     expect(submitted).toBeUndefined()

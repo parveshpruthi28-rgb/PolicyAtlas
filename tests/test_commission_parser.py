@@ -19,6 +19,8 @@ def test_extract_maps_only_detail_fields_preserves_text_and_ignores_summary():
     }
     assert result.controls == {"source_rows": 1, "policies": 1, "premium": "2283.00", "repeated_policies": 0}
     assert result.details[0]["selected_page"] == 1
+    assert result.details[0]["selected_adjustment_date"] == "28/08/2026"
+    assert result.details[0]["source_rows"][0]["adjustment_date"] == "28/08/2026"
 
 
 def test_latest_due_date_across_pages_not_file_order_and_premium_not_summed():
@@ -57,6 +59,8 @@ def test_rejects_wrong_report_invalid_dates_and_limits():
         extract_commission(make_pdf([example()]))
     with pytest.raises(ExtractionError, match="Invalid commission date"):
         extract_commission(make_commission_pdf([commission_row(due="31/02/2026")]))
+    with pytest.raises(ExtractionError, match="Invalid commission date"):
+        extract_commission(make_commission_pdf([commission_row(adjustment="31/02/2026")]))
     data = make_commission_pdf([commission_row(), commission_row("000000002")], per_page=1)
     with pytest.raises(ExtractionError, match="pages"):
         extract_commission(data, max_pages=1)

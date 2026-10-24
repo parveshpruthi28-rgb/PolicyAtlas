@@ -6,11 +6,13 @@ from pydantic import ValidationError
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
+from app.commission_dates import commission_values
 from app.commission_parser import (
     COMMISSION_FIELDS,
-    PARSER_VERSION as COMMISSION_PARSER_VERSION,
     extract_commission,
-    parse_date,
+)
+from app.commission_parser import (
+    PARSER_VERSION as COMMISSION_PARSER_VERSION,
 )
 from app.config import Settings
 from app.models import (
@@ -142,11 +144,11 @@ def existing_policies(session: Session, numbers: list[str]) -> dict:
 
 
 def pending_rows(session: Session, numbers: list[str], excluded_import: str) -> dict:
-    result: dict[str, list[ImportRow]] = {}
+    result: dict[str, list[tuple[ImportRow, str]]] = {}
     if not numbers:
         return result
-    for row in session.scalars(
-        select(ImportRow)
+    for row, document_type in session.execute(
+        select(ImportRow, Import.document_type)
         .join(Import, Import.id == ImportRow.import_id)
         .where(
             Import.status == "preview",
@@ -154,7 +156,7 @@ def pending_rows(session: Session, numbers: list[str], excluded_import: str) -> 
             Import.id != excluded_import,
         )
     ):
-        result.setdefault(row.policy_number, []).append(row)
+        result.setdefault(row.policy_number, []).append((row, document_type))
     return result
 
 
@@ -181,6 +183,7 @@ def receive_file(
     )
     session.add(upload)
     session.commit()  # Upload history survives extraction failures.
+    current_parser_version = COMMISSION_PARSER_VERSION if document_type == "commission_bill" else PARSER_VERSION
     import_id = None
     try:
         if rejection:
@@ -203,6 +206,7 @@ def receive_file(
             # Reuse a pending review before looking at completed imports. A
             # retry must not jump back to an older, already committed receipt.
             .order_by(
+                (Import.parser_version == current_parser_version).desc(),
                 (Import.status == "preview").desc(),
                 UploadedFile.uploaded_at.desc(),
                 UploadedFile.id,
@@ -224,7 +228,8 @@ def receive_file(
                 )
                 .limit(1)
             ) is not None
-            if not missing_policy:
+            outdated_commission = document_type == "commission_bill" and original_import.parser_version != current_parser_version
+            if not missing_policy and not outdated_commission:
                 upload.status = "duplicate"
                 import_id = original_import.id
         if import_id is None:
@@ -244,7 +249,7 @@ def receive_file(
             draft = Import(
                 id=new_id(),
                 uploaded_file_id=upload.id,
-                parser_version=COMMISSION_PARSER_VERSION if document_type == "commission_bill" else PARSER_VERSION,
+                parser_version=current_parser_version,
                 document_type=document_type,
                 status="preview",
                 row_count=len(extracted.rows),
@@ -330,21 +335,21 @@ def differences(existing: dict, incoming: dict) -> dict:
     }
 
 
-def other_drafts(row: ImportRow, pending: dict, values: dict | None = None) -> list[str]:
+def other_drafts(row: ImportRow, pending: dict, values: dict | None = None, policy: Policy | None = None) -> list[str]:
     values = row.values if values is None else values
     others = pending.get(values["policy_number"], [])
-    return sorted(
-        {
-            other.import_id
-            for other in others
-            # Partial reports do not conflict just because one omits a field.
-            if any(
-                other.values.get(key, "") != values.get(key, "")
-                and other.values.get(key, "") != "" and values.get(key, "") != ""
-                for key in BUSINESS_FIELDS
-            )
-        }
-    )
+    conflicts = set()
+    for other, document_type in others:
+        other_values = other.values
+        if document_type == "commission_bill":
+            other_values, _, _ = commission_values(other.values, other.source_details or {}, policy)
+        # Compare the effective candidates, including calculated FUP, rather
+        # than comparing an advanced date against another draft's raw DueDt.
+        if any(other_values.get(key, "") != values.get(key, "")
+               and other_values.get(key, "") != "" and values.get(key, "") != ""
+               for key in BUSINESS_FIELDS):
+            conflicts.add(other.import_id)
+    return sorted(conflicts)
 
 
 def import_preview(session: Session, import_id: str, *, offset: int = 0, limit: int = 100) -> dict:
@@ -363,20 +368,16 @@ def import_preview(session: Session, import_id: str, *, offset: int = 0, limit: 
     counts = Counter()
     for row in all_rows:
         policy, metadata = existing.get(row.policy_number, (None, None))
-        changes = differences(policy_values(policy), row.values) if policy else {}
-        conflicts = other_drafts(row, pending)
+        values = row.values
         messages = list(row.warnings)
+        details = row.source_details or {}
+        if draft.document_type == "commission_bill":
+            values, date_warnings, calculation = commission_values(values, details, policy)
+            messages.extend(date_warnings)
+            details = {**details, "fup_calculation": calculation}
+        changes = differences(policy_values(policy), values) if policy else {}
+        conflicts = other_drafts(row, pending, values, policy)
         source_conflict = bool((row.source_details or {}).get("conflicting_fields"))
-        if draft.document_type == "commission_bill" and policy and row.values["fup_date"]:
-            try:
-                if parse_date(row.values["fup_date"]) < parse_date(policy.fup_date):
-                    messages.append(
-                        f"Incoming FUP date {row.values['fup_date']} is older than the saved "
-                        f"date {policy.fup_date}. Applying this row will replace the saved date."
-                    )
-            except ValueError:
-                if policy.fup_date:
-                    messages.append("Saved FUP date format is unrecognized; compare it before applying.")
         action = (
             "invalid"
             if row.errors
@@ -395,9 +396,9 @@ def import_preview(session: Session, import_id: str, *, offset: int = 0, limit: 
             {
                 "row_id": row.id,
                 "row_number": row.row_number,
-                "values": row.values,
+                "values": values,
                 "warnings": messages,
-                "source_details": row.source_details,
+                "source_details": details,
                 "errors": row.errors,
                 "proposed_action": action,
                 "current_version": metadata.version if metadata else None,
@@ -456,6 +457,8 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
         ensure_mutable_fields(mutable)
         if draft.document_type == "commission_bill" and set(mutable) - COMMISSION_FIELDS:
             raise HTTPException(422, "Commission bill overrides may only change mapped commission fields")
+        if draft.document_type == "commission_bill" and "fup_date" in overrides:
+            raise HTTPException(422, "Commission FUP uses source DueDt, Adj.Date and the saved payment mode; edit FUP separately outside this import")
         incoming = {**row.values, **overrides}
         try:
             PolicyValues.model_validate(incoming)
@@ -481,11 +484,14 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
     plans = []
     result = {"inserted": 0, "updated": 0, "unchanged": 0, "skipped": len(rows) - len(selected)}
     for row, decision, overrides, incoming in prepared:
+        policy, metadata = existing.get(incoming["policy_number"], (None, None))
+        if draft.document_type == "commission_bill":
+            incoming, _, _ = commission_values(incoming, row.source_details or {}, policy)
         if (row.source_details or {}).get("conflicting_fields") and decision is None:
             raise HTTPException(
                 409, {"row_id": row.id, "message": "Conflicting commission source rows require explicit apply or skip"}
             )
-        if other_drafts(row, pending, incoming) and decision is None:
+        if other_drafts(row, pending, incoming, policy) and decision is None:
             raise HTTPException(
                 409,
                 {
@@ -493,7 +499,6 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
                     "message": "Conflicting pending import requires an explicit apply or skip decision",
                 },
             )
-        policy, metadata = existing.get(incoming["policy_number"], (None, None))
         if metadata and metadata.deleted_at:
             raise HTTPException(
                 409,

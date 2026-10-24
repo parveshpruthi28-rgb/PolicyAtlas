@@ -11,7 +11,7 @@ import pdfplumber
 from app.parser import Extraction, ExtractionError
 from app.schemas import POLICY_FIELDS
 
-PARSER_VERSION = "agency-commission-v1"
+PARSER_VERSION = "agency-commission-v2"
 COMMISSION_FIELDS = frozenset({
     "policy_number", "policy_holder", "plan", "term", "fup_date",
     "commencement_date", "base_premium", "total_premium",
@@ -21,7 +21,7 @@ MONEY = r"-?\d[\d,]*(?:\.\d+)?"
 ROW = re.compile(
     rf"^(?P<serial>\d+)\s+(?P<name>.+?)\s+(?P<policy>\d+)\s+"
     rf"(?P<plan>\d+)-(?P<term>\d+)\s+(?P<due>{DATE})\s+(?P<risk>{DATE})\s+"
-    rf"\S+\s+{DATE}\s+(?P<premium>{MONEY})\s+{MONEY}\s*$"
+    rf"\S+\s+(?:(?P<adjustment>{DATE}|[-—])\s+)?(?P<premium>{MONEY})\s+{MONEY}\s*$"
 )
 TOTAL = re.compile(rf"(?P<kind>Page|Grand) Total\s+Premium\s*:\s*(?P<premium>{MONEY})\b")
 HEADER = "S.No PH Name PolicyNo Pln/Tm DueDt Risk Date CBO Adj.Date Premium Commn."
@@ -86,6 +86,11 @@ def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
                 try:
                     parse_date(match["due"])
                     parse_date(match["risk"])
+                    adjustment = match["adjustment"] or ""
+                    if adjustment in {"-", "—"}:
+                        adjustment = ""
+                    if adjustment:
+                        parse_date(adjustment)
                 except ValueError as exc:
                     raise ExtractionError(f"Invalid commission date on page {page.page_number}") from exc
                 values = dict.fromkeys(POLICY_FIELDS, "")
@@ -97,6 +102,7 @@ def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
                 })
                 source.append({
                     "serial": int(match["serial"]), "page": page.page_number,
+                    "adjustment_date": adjustment,
                     "values": values,
                 })
                 page_premium += Decimal(match["premium"].replace(",", ""))
@@ -133,9 +139,10 @@ def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
         warnings.append(messages)
         details.append({
             "selected_serial": selected["serial"], "selected_page": selected["page"],
+            "selected_adjustment_date": selected["adjustment_date"],
             "conflicting_fields": conflicting_fields,
             "source_rows": [
-                {"serial": r["serial"], "page": r["page"],
+                {"serial": r["serial"], "page": r["page"], "adjustment_date": r["adjustment_date"],
                  "values": {key: value for key, value in r["values"].items() if key in COMMISSION_FIELDS}}
                 for r in group
             ],

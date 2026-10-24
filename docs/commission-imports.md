@@ -14,15 +14,54 @@ are not policy rows. Scanned PDFs and unrecognized layouts require a separate pa
 | PH Name | policy_holder |
 | Pln in Pln/Tm | plan, preserving leading zeros |
 | Tm in Pln/Tm | term, preserving leading zeros |
-| DueDt | fup_date |
+| DueDt | fup_date, using the adjustment/payment-mode rule below |
 | Risk Date | commencement_date |
 | Premium | base_premium and total_premium |
 
 Other business columns are not written to policies. Existing unmapped fields,
 including source_page, remain intact; they are empty for newly created policies.
-Source serial/page are tracked in import provenance instead. Values retain the
-source text; dates and premiums are parsed only for ordering and reconciliation.
-DueDt is copied exactly, without advancing to a later installment date.
+Source serial/page and Adj.Date are tracked in import provenance instead of adding
+policy columns. Extracted source values remain unchanged; preview and commit
+resolve the effective FUP date using the same rule.
+
+## FUP date rule
+
+- **New policy:** copy the selected source row's DueDt directly, whether or not
+  Adj.Date is present. No payment interval is added.
+- **Existing policy, blank Adj.Date:** retain the saved FUP date. Other mapped
+  commission fields can still update.
+- **Existing policy, Adj.Date present:** add the interval below to DueDt, using
+  the policy's saved payment mode. Adj.Date is a gate, not the calculation base.
+- **Existing policy, missing/unsupported mode:** retain FUP and show a warning.
+  Single-premium and unrecognized modes have no inferred interval.
+
+| Saved payment mode | Months added to DueDt |
+| --- | --- |
+| M / MLY | 1 |
+| Q / QLY | 3 |
+| H / HLY | 6 |
+| Y / YLY | 12 |
+
+Mode comparison ignores case and surrounding whitespace without modifying the
+stored mode. Calendar arithmetic clamps to the last valid day of the target
+month: 31/01/2026 plus one month becomes 28/02/2026. Calculated FUP values use
+DD/MM/YYYY. The calculation starts from source DueDt on every attempt; retries
+never add an interval to the previously saved FUP.
+
+For repeated policy numbers, the previously selected latest DueDt row supplies
+Adj.Date too. A blank Adj.Date on that row does not fall back to an earlier
+installment's adjustment date. Missing dates and `-`/`—` are treated as blank;
+nonblank dates must be valid calendar dates.
+
+Preview `values.fup_date` and its change comparison show the value to save.
+`source_details.source_rows[].values.fup_date` retains raw DueDt, while
+`selected_adjustment_date`, per-source `adjustment_date`, and `fup_calculation`
+explain the calculation. The UI shows source DueDt, Adj.Date, saved payment mode,
+and effective FUP. The backend recalculates under policy locks when committing;
+stale update versions require refreshing the preview.
+
+Commission API overrides cannot replace FUP directly or bypass this rule. Use the
+ordinary policy edit API for a separate manual FUP correction.
 
 ## Repeated policy numbers
 
@@ -39,7 +78,7 @@ explicit apply/skip decision. The review dialog shows every mapped source row,
 page/serial, and the selected row, so the choice can be inspected. An apply
 decision accepts the displayed selected candidate; skip leaves the policy alone.
 
-An existing policy's older incoming FUP date is highlighted for review. Applying
+An existing policy's older calculated FUP date is highlighted for review. Applying
 the row explicitly accepts that date. Archived policies must be restored
 separately or skipped. Current record versions are checked during commit, so an
 edit made after preview requires refreshing and reviewing again.
@@ -96,6 +135,13 @@ Render's existing `python -m app.deployment serve` start command applies migrati
 under its database migration lock. Deploy the backend before using the new UI;
 an older backend does not have the commission endpoint or source metadata.
 No new secrets or Python/Node packages are needed. Do not commit the sample PDFs.
+
+The FUP rule uses parser version `agency-commission-v2` and needs no additional
+database migration. Older imports did not retain Adj.Date: their existing-policy
+FUP is preserved with a warning rather than guessing whether adjustment occurred.
+Re-uploading an older-parser commission PDF creates a fresh current-parser preview
+and reuses its stored original, even when the policies already exist. Completed
+import receipts remain unchanged. Repeated uploads reuse the current-parser preview.
 
 To run checks with both supplied samples in an isolated temporary database:
 
