@@ -22,6 +22,14 @@ other policies are labelled **Family policy**. An empty search browses all group
 - Pagination counts family cards, not individual policies. All visible policies
   in a selected family are returned together; relatives are never truncated by
   the family page size.
+- Each card shows the sum of `total_premium` for all visible policies in that
+  group, including relatives that do not match the search. Archived policies
+  contribute only when **Include archived** is checked. Amounts are summed as
+  recorded, without annualizing payment modes or changing stored text. Plain
+  numeric amounts and Western/Indian comma grouping are accepted. Missing or
+  unreadable amounts are excluded and a **Partial total** notice gives their
+  count; if none can be read, the total displays **—**. Blank F Code cards show
+  only their individual policy premium.
 - Open any policy to use the existing detail, edit, history, archive, and restore
   controls. Saved edits refresh the family results, including F Code changes.
 
@@ -43,6 +51,11 @@ The response contains `total`, `offset`, `limit`, and `items`. Each group has:
 - `f_code`: exact source text, or `null` for a policy without a usable code.
 - `policy_count`: all visible policies in the group.
 - `matching_policy_count`: policies matching a nonempty search, or zero when browsing.
+- `total_premium`: exact decimal sum as a string, with at least two decimal
+  places, without rounding source fractions.
+- `premium_unavailable_count`: number of blank or nonnumeric premium values
+  excluded from the sum; all unavailable returns `"0.00"` with this count equal
+  to `policy_count` (the UI displays **—**).
 - `policies`: existing policy `values` and `metadata`, plus `matches_search` and
   `matched_fields` (source field keys). Details remain available in the policy API.
 

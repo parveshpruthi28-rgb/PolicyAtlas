@@ -25,6 +25,7 @@ export interface FCodeTransferResult { destination_f_code: string; updated: numb
 export interface FamilyPolicy extends Policy { matches_search: boolean; matched_fields: Field[] }
 export interface Family {
   id: string; f_code: string | null; policy_count: number; matching_policy_count: number
+  total_premium: string; premium_unavailable_count: number
   policies: FamilyPolicy[]
 }
 export interface UploadedFile {

@@ -131,3 +131,38 @@ def test_family_endpoint_requires_authentication(client):
 @pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 51}, {"offset": -1}, {"search": "x" * 201}])
 def test_family_parameters_are_bounded(client, params):
     assert client.get(ENDPOINT, params=params).status_code == 422
+
+
+def test_family_premium_sums_all_relatives_without_changing_source_text(client):
+    create(client, "001", f_code="F001", policy_holder="Find me", total_premium="00123.10")
+    create(client, "002", f_code="F001", total_premium="1,23,456.20")
+    create(client, "003", f_code="F001", total_premium="0.001")
+    create(client, "004", f_code="F002", total_premium="999.00")
+    group = families(client, search="Find me", limit=1)["items"][0]
+    assert group["total_premium"] == "123579.301"
+    assert group["premium_unavailable_count"] == 0
+    assert group["matching_policy_count"] == 1
+    original = next(p for p in group["policies"] if p["values"]["policy_number"] == "001")
+    assert original["values"]["total_premium"] == "00123.10"
+    assert client.delete("/api/v1/policies/002?expected_version=1").status_code == 200
+    assert families(client, search="Find me")["items"][0]["total_premium"] == "123.101"
+    assert families(client, search="Find me", include_archived=True)["items"][0]["total_premium"] == "123579.301"
+    assert client.patch("/api/v1/policies/003", json={
+        "expected_version": 1, "values": {"f_code": "F002"},
+    }).status_code == 200
+    assert families(client, search="Find me")["items"][0]["total_premium"] == "123.10"
+
+
+def test_unavailable_premiums_are_flagged_and_blank_fcodes_stay_separate(client):
+    amounts = ["10.10", "1,234.20", "", "N/A", "NaN", "Infinity", "1e3", "12,34", "1.2.3"]
+    for index, amount in enumerate(amounts):
+        create(client, str(index), f_code="F001", total_premium=amount)
+    group = families(client, search="F001")["items"][0]
+    assert group["total_premium"] == "1244.30"
+    assert group["premium_unavailable_count"] == 7
+    create(client, "blank1", total_premium="50")
+    create(client, "blank2", total_premium="unknown")
+    groups = {g["id"]: g for g in families(client)["items"]}
+    assert groups["policy:blank1"]["total_premium"] == "50.00"
+    assert groups["policy:blank2"]["total_premium"] == "0.00"
+    assert groups["policy:blank2"]["premium_unavailable_count"] == 1

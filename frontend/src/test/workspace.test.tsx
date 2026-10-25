@@ -394,6 +394,24 @@ describe('Policy workspace', () => {
     await waitFor(() => expect(patched).toEqual({ expected_version: 7, values: { f_code: 'F002' } }))
     expect(await screen.findByRole('article', { name: 'Family F002' })).toHaveTextContent('Ravi Relative')
   })
+  it('shows exact family premium totals and clearly labels incomplete totals', async () => {
+    custom = url => url.pathname.endsWith('/families') ? jsonResponse({ total: 3, items: [
+      { id: 'family:F001', f_code: 'F001', policy_count: 2, matching_policy_count: 1, total_premium: '9007199254740993.301', premium_unavailable_count: 0, policies: [{ ...record, matches_search: true, matched_fields: [] }] },
+      { id: 'family:F002', f_code: 'F002', policy_count: 3, matching_policy_count: 0, total_premium: '1234.50', premium_unavailable_count: 1, policies: [{ ...record, matches_search: false, matched_fields: [] }] },
+      { id: 'policy:000456', f_code: null, policy_count: 1, matching_policy_count: 0, total_premium: '0.00', premium_unavailable_count: 1, policies: [{ ...record, values: { ...record.values, policy_number: '000456' }, matches_search: false, matched_fields: [] }] },
+    ] }) : undefined
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: 'Family View' }))
+    const family = await screen.findByRole('article', { name: 'Family F001' })
+    expect(within(family).getByText('9,007,199,254,740,993.301')).toBeVisible()
+    expect(within(family).queryByText(/Partial total/)).not.toBeInTheDocument()
+    const partial = screen.getByRole('article', { name: 'Family F002' })
+    expect(within(partial).getByText('1,234.50')).toBeVisible()
+    expect(within(partial).getByText('1 policy without numeric premium · Partial total')).toBeVisible()
+    const unavailable = screen.getByRole('article', { name: 'No F Code · 000456' })
+    expect(within(unavailable).getByText('1 policy without numeric premium · Total unavailable')).toBeVisible()
+    expect(unavailable.querySelector('.family-premium strong')).toHaveTextContent('—')
+  })
   it('sends family search, archive inclusion, and family pagination to the backend', async () => {
     custom = (url) => url.pathname.endsWith('/families') ? jsonResponse({ total: 6, items: [{ id: 'family:F001', f_code: 'F001', policy_count: 1, matching_policy_count: 1, policies: [{ ...record, matches_search: true, matched_fields: ['email'] }] }] }) : undefined
     const user = await openWorkspace()

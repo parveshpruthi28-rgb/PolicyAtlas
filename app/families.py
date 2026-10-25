@@ -1,4 +1,5 @@
 import re
+from decimal import Decimal, localcontext
 
 from sqlalchemy import case, func, literal, or_, select
 from sqlalchemy.orm import Session
@@ -6,6 +7,29 @@ from sqlalchemy.orm import Session
 from app.models import Policy, PolicyMetadata
 from app.schemas import POLICY_FIELDS
 from app.services import policy_response
+
+
+def premium_summary(policies: list[dict]) -> dict:
+    """Sum display amounts without modifying source text or rounding fractions."""
+    total = Decimal(0)
+    unavailable = 0
+    # Source fields allow 10,000 characters, including fractional digits.
+    with localcontext() as context:
+        context.prec = 20100
+        for policy in policies:
+            text = policy["values"]["total_premium"].strip()
+            # Plain numbers, or standard Western/Indian comma grouping only.
+            if not re.fullmatch(
+                r"[+-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})*,[0-9]{3})(?:\.[0-9]+)?",
+                text,
+            ):
+                unavailable += 1
+                continue
+            total += Decimal(text.replace(",", ""))
+    amount = format(total, "f")
+    integer, _, fraction = amount.partition(".")
+    return {"total_premium": integer + "." + fraction.ljust(2, "0"),
+            "premium_unavailable_count": unavailable}
 
 
 def family_search(
@@ -63,4 +87,6 @@ def family_search(
             })
             group["policy_count"] += 1
             group["matching_policy_count"] += bool(matched_fields)
+    for group in groups.values():
+        group.update(premium_summary(group["policies"]))
     return {"total": total, "offset": offset, "limit": limit, "items": list(groups.values())}

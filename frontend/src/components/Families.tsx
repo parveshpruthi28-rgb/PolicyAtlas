@@ -18,6 +18,13 @@ function policyholders(policies: FamilyPolicy[]) {
   return [...members.entries()]
 }
 
+function FamilyPremium({ family }: { family: Family }) {
+  const [integer, fraction] = (family.total_premium ?? '').split('.')
+  const amount = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (fraction ? `.${fraction}` : '')
+  const unavailable = family.premium_unavailable_count ?? 0
+  return <div className="family-premium"><span>Total premium</span><strong className="numeric-text">{!amount || unavailable === family.policy_count ? '—' : amount}</strong>{unavailable > 0 && <small>{unavailable} {unavailable === 1 ? 'policy' : 'policies'} without numeric premium · {unavailable === family.policy_count ? 'Total unavailable' : 'Partial total'}</small>}</div>
+}
+
 export default function Families({ notify }: { notify: (message: string) => void }) {
   const { token } = useAuth()
   const [search, setSearch] = useState('')
@@ -41,7 +48,7 @@ export default function Families({ notify }: { notify: (message: string) => void
     <p className="family-guidance">Search across all policy fields. Each result includes the whole family; highlighted policies match your search. Records without an F Code appear separately.</p>
     {families.error ? <ErrorNotice error={families.error} retry={() => void families.refetch()} /> : families.isPending ? <Loading label="Finding families and their policies…" /> : !families.data?.items.length ? <Empty icon={<UsersRound size={28} />} title={query ? 'No matching families' : 'No families to show yet'} description={query ? 'Try a name, policy number, mobile, email, address, or any other policy value.' : 'Add or import policies to see their families here.'} action={query ? <button className="button" onClick={() => setSearch('')}>Clear search</button> : undefined} /> : <div className="family-results" aria-busy={families.isFetching}>
       {families.data.items.map(family => <article className="family-card" key={family.id} aria-label={family.f_code === null ? `No F Code · ${family.policies[0]?.values.policy_number}` : `Family ${family.f_code}`}>
-        <header className="family-heading"><div className="family-title"><span className="family-icon"><UsersRound size={21} /></span><div><h3>{family.f_code === null ? 'No F Code' : <>F Code <span className="numeric-text">{family.f_code}</span></>}</h3><p>{family.policy_count} {family.policy_count === 1 ? 'policy' : 'policies'}{query && <> · {family.matching_policy_count} matching {family.matching_policy_count === 1 ? 'policy' : 'policies'}</>}</p></div></div>{family.f_code === null && <span className="family-unlinked">Individual record</span>}</header>
+        <header className="family-heading"><div className="family-title"><span className="family-icon"><UsersRound size={21} /></span><div><h3>{family.f_code === null ? 'No F Code' : <>F Code <span className="numeric-text">{family.f_code}</span></>}</h3><p>{family.policy_count} {family.policy_count === 1 ? 'policy' : 'policies'}{query && <> · {family.matching_policy_count} matching {family.matching_policy_count === 1 ? 'policy' : 'policies'}</>}</p></div></div><div className="family-heading-summary">{family.f_code === null && <span className="family-unlinked">Individual record</span>}<FamilyPremium family={family} /></div></header>
         {policyholders(family.policies).map(([key, policies]) => <section key={key} className="family-member" aria-label={`Policies for ${policies[0].values.policy_holder || 'unnamed policyholder'}`}>
           <div className="family-member-heading"><UserRound size={17} /><strong>{policies[0].values.policy_holder || 'Unnamed policyholder'}</strong>{policies[0].values.date_of_birth && <span>DOB {policies[0].values.date_of_birth}</span>}<small>{policies.length} {policies.length === 1 ? 'policy' : 'policies'}</small></div>
           <div className="table-scroll"><table className="data-table family-table"><thead><tr><th>Policy number</th><th>Plan / Term</th><th>FUP date</th><th>Total premium</th><th>Mobile</th><th>Search match</th><th>Record</th><th><span className="sr-only">Details</span></th></tr></thead><tbody>{policies.map(policy => <tr key={policy.values.policy_number} className={policy.matches_search ? 'family-match' : ''}>
