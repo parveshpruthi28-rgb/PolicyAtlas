@@ -34,6 +34,8 @@ from app.schemas import (
     DeleteAllPoliciesRequest,
     DeleteAllPoliciesResult,
     DiscardImportResult,
+    FCodeTransferRequest,
+    FCodeTransferResult,
     PolicyPatch,
     PolicyValues,
     VersionRequest,
@@ -53,6 +55,7 @@ from app.services import (
     upload_response,
 )
 from app.storage import FileStorage, StorageError
+from app.transfers import transfer_candidates, transfer_fcode
 
 SessionDep = Annotated[Session, Depends(get_session)]
 UserDep = Annotated[str, Depends(current_user)]
@@ -421,6 +424,26 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         return family_search(
             session, search=search, include_archived=include_archived, offset=offset, limit=limit
         )
+
+    @application.get("/api/v1/fcode-transfers/candidates", tags=["families"])
+    def fcode_candidates(
+        session: SessionDep, actor: UserDep,
+        name: str = Query("", max_length=200),
+        policy_number: str = Query("", max_length=100),
+        f_code: str | None = Query(None, max_length=10000),
+        without_fcode: bool = False,
+        offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100),
+    ):
+        return transfer_candidates(session, name=name, policy_number=policy_number,
+            f_code=f_code, without_fcode=without_fcode, offset=offset, limit=limit)
+
+    @application.post(
+        "/api/v1/fcode-transfers", tags=["families"], response_model=FCodeTransferResult,
+        summary="Transfer selected policies to an existing or new F Code",
+        description="Changes only F Code, with policy audit history and version checks. All selected policies must be active. An optional destination policy validates an existing family selection. The transfer is atomic.",
+    )
+    def transfer_family(body: FCodeTransferRequest, session: SessionDep, actor: UserDep):
+        return transfer_fcode(session, body, actor)
 
     @application.post("/api/v1/policies", status_code=201, tags=["policies"])
     def create_policy(body: PolicyValues, session: SessionDep, actor: UserDep):

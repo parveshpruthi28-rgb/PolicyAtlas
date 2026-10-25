@@ -176,6 +176,8 @@ Numbers, booleans and null are rejected instead of coerced.
 | --- | --- | --- |
 | GET | `/api/v1/policies` | Search, exact mode/FUP-date filtering, pagination, text sorting |
 | GET | `/api/v1/families` | Search all policy fields and show all policies sharing each matching F Code |
+| GET | `/api/v1/fcode-transfers/candidates` | Filter active policies for transfer source/destination selection |
+| POST | `/api/v1/fcode-transfers` | Atomically assign selected policies to an existing or new F Code |
 | DELETE | `/api/v1/maintenance/policies` | Permanently clear all policy rows and dependent metadata/history; backend only |
 | POST | `/api/v1/policies` | Create a policy; `policy_number` is required |
 | GET | `/api/v1/policies/{policy_number}` | Read values and metadata |
@@ -210,6 +212,9 @@ PostgreSQL transactions. Advisory locks serialize overlapping edits and inserts.
 The separate [Family View](docs/family-view.md) searches all 21 source fields,
 expands results by exact F Code, and highlights the policies that matched.
 Archived policies are excluded by default, and blank F Codes remain separate.
+
+Use [Actions → Transfer F Code](docs/fcode-transfers.md) to select policies with
+checkboxes and move them to an existing or manually entered family code.
 
 ## Clear all policies (backend maintenance)
 

@@ -56,6 +56,9 @@ Apply migration `0002` locally before using the new frontend; see
   together policies with the same F Code, and highlights matching rows. Blank
   codes appear separately. Family pagination keeps each group together, and
   existing policy detail/edit controls are available for all family policies.
+- [Actions → Transfer F Code](fcode-transfers.md) provides source checkboxes,
+  name/number/F Code filters, and existing or manually entered destinations.
+  Selection persists across pages; a separate confirmation reviews every move.
 - All 21 fields, selectable table columns, create/edit forms, version conflict
   recovery, archive/restore confirmation, and recent change history.
 - Multi-PDF upload with file/batch checks, per-file processing results, duplicate

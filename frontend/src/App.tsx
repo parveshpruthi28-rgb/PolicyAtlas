@@ -10,6 +10,7 @@ import FileLibrary from './components/FileLibrary'
 import UploadModal from './components/UploadModal'
 import ReviewModal from './components/ReviewModal'
 import Families from './components/Families'
+import TransferFCodeModal from './components/TransferFCodeModal'
 
 export default function App() { return <AuthGate><Workspace /></AuthGate> }
 function Workspace() {
@@ -19,6 +20,7 @@ function Workspace() {
   const [uploading, setUploading] = useState<DocumentType | null>(null)
   const [review, setReview] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [transferring, setTransferring] = useState(false)
   const [toast, setToast] = useState('')
   const [signoutError, setSignoutError] = useState<unknown>(null)
   const notify = (message: string) => setToast(message)
@@ -42,7 +44,7 @@ function Workspace() {
       <div className="sidebar-bottom"><div className="private-label"><span />Private workspace</div><div className="user-block"><span className="user-avatar">{(name || 'P').slice(0, 2).toUpperCase()}</span><span><strong title={email}>{name || 'Your account'}</strong><small>Workspace member</small></span><button className="icon-button" aria-label="Sign out" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button></div></div>
     </aside>
     <div className="workspace-main"><header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="breadcrumb-slash">/</span><strong>{page === 'policies' ? 'Policies' : page === 'families' ? 'Family View' : 'Uploaded files'}</strong></div><div className="topbar-right"><span className="secure-label"><ShieldCheck size={15} />Private & secure</span><button className="icon-button" aria-label="Refresh workspace" onClick={() => void cache.invalidateQueries()}><RefreshCw size={17} className={overview.isFetching ? 'spin' : ''} /></button><button className="icon-button mobile-signout" aria-label="Sign out of workspace" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button><span className="topbar-avatar">{(name || 'P').slice(0, 1).toUpperCase()}</span></div></header>
-      <main className="page-content"><div className="page-heading"><div><span className="eyebrow">A CLEARER PICTURE</span><h1>{page === 'policies' ? 'Your policy workspace' : page === 'families' ? 'The whole family, together' : 'Your document library'}<span className="title-dot">.</span></h1><p>{page === 'policies' ? 'Every policy in place. Every detail within reach.' : page === 'families' ? 'One search brings every policy in the family into view.' : 'Every upload, its original document, and what happened next.'}</p></div><div className="page-actions">{page === 'policies' && <button className="button" onClick={() => setCreating(true)}><Plus size={17} />Add policy</button>}<button className="button button-primary" onClick={() => setUploading('nb_statement')}><FolderUp size={17} />Upload NB Statement</button><button className="button button-primary" onClick={() => setUploading('commission_bill')}><FolderUp size={17} />Upload Commission Bill</button></div></div>
+      <main className="page-content"><div className="page-heading"><div><span className="eyebrow">A CLEARER PICTURE</span><h1>{page === 'policies' ? 'Your policy workspace' : page === 'families' ? 'The whole family, together' : 'Your document library'}<span className="title-dot">.</span></h1><p>{page === 'policies' ? 'Every policy in place. Every detail within reach.' : page === 'families' ? 'One search brings every policy in the family into view.' : 'Every upload, its original document, and what happened next.'}</p></div><div className="page-actions"><select className="workspace-actions" aria-label="Workspace actions" value="" onChange={e => { if (e.target.value === 'transfer-fcode') setTransferring(true) }}><option value="">Actions</option><option value="transfer-fcode">Transfer F Code</option></select>{page === 'policies' && <button className="button" onClick={() => setCreating(true)}><Plus size={17} />Add policy</button>}<button className="button button-primary" onClick={() => setUploading('nb_statement')}><FolderUp size={17} />Upload NB Statement</button><button className="button button-primary" onClick={() => setUploading('commission_bill')}><FolderUp size={17} />Upload Commission Bill</button></div></div>
         <section className="metrics" aria-label="Workspace overview">{[
           { label: 'Total policies', value: overview.data?.all, icon: FileStack, note: 'All your policy records', tone: 'sage' },
           { label: 'Active records', value: overview.data?.active, icon: ShieldCheck, note: 'Records in your workspace', tone: 'mint' },
@@ -59,6 +61,7 @@ function Workspace() {
     </div>
     {uploading && <UploadModal documentType={uploading} onClose={() => setUploading(null)} onReview={id => { setUploading(null); setReview(id) }} notify={notify} />}
     {review && <ReviewModal id={review} onClose={() => setReview(null)} notify={notify} />}
+    {transferring && <TransferFCodeModal onClose={() => setTransferring(false)} notify={notify} />}
     {toast && <div className="toast" role="status"><Check size={18} /><span>{toast}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setToast('')}><X size={16} /></button></div>}
   </div>
 }

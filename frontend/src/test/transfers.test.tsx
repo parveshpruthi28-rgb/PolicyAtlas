@@ -1,0 +1,116 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import App from '../App'
+import { emptyValues, type Policy } from '../types'
+
+const source: Policy = { values: { ...emptyValues(), policy_number: '000123', policy_holder: 'Asha Sample', f_code: 'F001' }, metadata: { version: 7, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
+const blank: Policy = { ...source, values: { ...source.values, policy_number: '000456', policy_holder: 'Ravi Unlinked', f_code: '' }, metadata: { ...source.metadata, version: 3 } }
+const target: Policy = { ...source, values: { ...source.values, policy_number: '000789', policy_holder: 'Maya Destination', f_code: 'F002' }, metadata: { ...source.metadata, version: 9 } }
+const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+let fetchMock: ReturnType<typeof vi.fn>
+let submitted: unknown
+let fail: boolean
+beforeEach(() => {
+  submitted = undefined; fail = false
+  fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
+    const url = new URL(input, 'http://localhost')
+    if (url.pathname.endsWith('/fcode-transfers') && init.method === 'POST') {
+      submitted = JSON.parse(init.body as string)
+      return fail ? response({ detail: 'A selected policy has changed; refresh and review the transfer' }, 409) : response({ destination_f_code: (submitted as { destination_f_code: string }).destination_f_code, updated: 2, unchanged: 0, policies: [] })
+    }
+    if (url.pathname.endsWith('/fcode-transfers/candidates')) {
+      let items = [source, blank, target]
+      if (url.searchParams.get('offset') === '25') items = [blank]
+      if (url.searchParams.get('name')) items = items.filter(p => p.values.policy_holder.toLowerCase().includes(url.searchParams.get('name')!.toLowerCase()))
+      if (url.searchParams.get('without_fcode') === 'true') items = items.filter(p => !p.values.f_code)
+      if (url.searchParams.get('f_code')) items = items.filter(p => p.values.f_code === url.searchParams.get('f_code'))
+      return response({ total: url.searchParams.get('name') || url.searchParams.get('f_code') || url.searchParams.get('without_fcode') === 'true' ? items.length : 26, items })
+    }
+    if (url.pathname.endsWith('/policies')) return response({ total: 3, items: [source, blank, target] })
+    if (url.pathname.endsWith('/uploaded-files')) return response({ total: 0, items: [] })
+    throw new Error(`Unexpected request: ${url.pathname}`)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+})
+
+async function openTransfer() {
+  const user = userEvent.setup()
+  const cache = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } } })
+  render(<QueryClientProvider client={cache}><App /></QueryClientProvider>)
+  await user.type(screen.getByLabelText('Local development token'), 'test-token')
+  await user.click(screen.getByRole('button', { name: 'Sign in to workspace' }))
+  await screen.findByRole('button', { name: '000123' })
+  await user.selectOptions(screen.getByLabelText('Workspace actions'), 'transfer-fcode')
+  await screen.findByLabelText('Select policy 000123')
+  return user
+}
+
+describe('F Code transfer', () => {
+  it('moves only checked policies to an existing destination after confirmation', async () => {
+    const user = await openTransfer()
+    expect(screen.getByRole('button', { name: 'Review transfer' })).toBeDisabled()
+    await user.click(screen.getByLabelText('Select policy 000123'))
+    await user.click(screen.getByLabelText('Select policy 000456'))
+    expect(screen.getByLabelText('Select policy 000789')).not.toBeChecked()
+    await user.type(screen.getByLabelText('Destination name'), 'Maya')
+    await user.click(await screen.findByLabelText('Use F Code F002 from policy 000789'))
+    await user.click(screen.getByRole('button', { name: 'Review transfer' }))
+    const confirm = screen.getByRole('dialog', { name: 'Transfer 2 policies?' })
+    expect(confirm).toHaveTextContent('No F Code')
+    expect(submitted).toBeUndefined()
+    await user.click(within(confirm).getByRole('button', { name: 'Transfer policies' }))
+    await waitFor(() => expect(submitted).toEqual({ destination_f_code: 'F002', policies: [
+      { policy_number: '000123', expected_version: 7, expected_f_code: 'F001' },
+      { policy_number: '000456', expected_version: 3, expected_f_code: '' },
+    ], destination_policy: { policy_number: '000789', expected_version: 9, expected_f_code: 'F002' } }))
+    expect(await screen.findByRole('status')).toHaveTextContent('F Code transfer complete')
+  })
+
+  it('keeps source selections across pages, can remove them, and accepts an exact manual code', async () => {
+    const user = await openTransfer()
+    const sourceBox = screen.getByRole('region', { name: 'Transfer from' })
+    await user.click(screen.getByLabelText('Select policy 000123'))
+    await user.click(within(sourceBox).getByRole('button', { name: 'Next page' }))
+    await user.click(await screen.findByLabelText('Select policy 000456'))
+    expect(screen.getByRole('region', { name: 'Selected policies' })).toHaveTextContent('2 policies selected')
+    await user.click(screen.getByRole('button', { name: 'Remove selected policy 000123' }))
+    await user.click(screen.getByLabelText('Enter F Code'))
+    await user.type(screen.getByLabelText('Destination F Code'), ' 000F ')
+    await user.click(screen.getByRole('button', { name: 'Review transfer' }))
+    await user.click(screen.getByRole('button', { name: 'Back to selection' }))
+    expect(submitted).toBeUndefined()
+    await user.click(screen.getByRole('button', { name: 'Review transfer' }))
+    await user.click(screen.getByRole('button', { name: 'Transfer policies' }))
+    await waitFor(() => expect(submitted).toEqual({ destination_f_code: ' 000F ', policies: [{ policy_number: '000456', expected_version: 3, expected_f_code: '' }] }))
+  })
+
+  it('filters unlinked records, blocks whitespace destinations, and allows cancellation', async () => {
+    const user = await openTransfer()
+    await user.click(screen.getByLabelText('Only policies without an F Code'))
+    await waitFor(() => expect(screen.queryByLabelText('Select policy 000123')).not.toBeInTheDocument())
+    await user.click(await screen.findByLabelText('Select policy 000456'))
+    await user.click(screen.getByLabelText('Enter F Code'))
+    await user.type(screen.getByLabelText('Destination F Code'), '   ')
+    expect(screen.getByRole('button', { name: 'Review transfer' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(submitted).toBeUndefined()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('shows a stale-selection error and clears snapshots before retrying', async () => {
+    fail = true
+    const user = await openTransfer()
+    await user.click(screen.getByLabelText('Select policy 000123'))
+    await user.click(screen.getByLabelText('Enter F Code'))
+    await user.type(screen.getByLabelText('Destination F Code'), 'F003')
+    await user.click(screen.getByRole('button', { name: 'Review transfer' }))
+    await user.click(screen.getByRole('button', { name: 'Transfer policies' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('A selected policy has changed')
+    await user.click(screen.getByRole('button', { name: 'Refresh and clear selection' }))
+    expect(screen.getByText('0 policies selected')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Review transfer' })).toBeDisabled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 TextValue = Annotated[str, StringConstraints(strict=True, max_length=10000)]
 PolicyNumber = Annotated[
@@ -90,3 +90,38 @@ class DiscardImportResult(BaseModel):
     status: Literal["discarded"]
     skipped: int = Field(ge=0)
     discarded_at: datetime
+
+
+class TransferPolicySelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    policy_number: PolicyNumber
+    expected_version: int = Field(ge=1, strict=True)
+    expected_f_code: TextValue
+
+
+class FCodeTransferRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    destination_f_code: TextValue
+    policies: list[TransferPolicySelection] = Field(min_length=1, max_length=500)
+    destination_policy: TransferPolicySelection | None = None
+
+    @field_validator("destination_f_code")
+    @classmethod
+    def nonblank_destination(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Destination F Code cannot be blank")
+        return value
+
+
+class FCodeTransferItem(BaseModel):
+    policy_number: str
+    from_f_code: str
+    to_f_code: str
+    version: int
+
+
+class FCodeTransferResult(BaseModel):
+    destination_f_code: str
+    updated: int
+    unchanged: int
+    policies: list[FCodeTransferItem]
