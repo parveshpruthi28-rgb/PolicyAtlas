@@ -14,7 +14,7 @@ def commission_row(number="000000001", **overrides):
     }
 
 
-def make_commission_pdf(rows, *, per_page=30, total_adjustment=0, page_adjustment=0):
+def make_commission_pdf(rows, *, per_page=30, total_adjustment=0, page_adjustment=0, agent_code=None):
     output = BytesIO()
     canvas = Canvas(output, pagesize=(595.28, 841.89), invariant=True)
     columns = [20, 43, 176, 227, 267, 323, 379, 410, 469, 537]
@@ -23,6 +23,9 @@ def make_commission_pdf(rows, *, per_page=30, total_adjustment=0, page_adjustmen
     for start in range(0, len(rows), per_page):
         page_rows = rows[start:start + per_page]
         canvas.setFont("Helvetica", 7)
+        code = agent_code[start // per_page] if isinstance(agent_code, list) else agent_code
+        if code is not None:
+            canvas.drawString(20, 830, f"Agent Code : {code}")
         canvas.drawString(20, 810, "Agency Commission - Summary")
         canvas.drawString(20, 796, "1 First Year Premium and Commission 9999999 9999999")
         canvas.drawString(20, 776, "Agency Commission - Details (annexure-A)")

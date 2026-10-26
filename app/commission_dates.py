@@ -24,6 +24,11 @@ def commission_values(values: dict, details: dict, policy: Policy | None) -> tup
     adjustment = details.get("selected_adjustment_date")
     mode = policy.mode if policy else ""
     warnings = []
+    if not incoming["agent_code"]:
+        if policy:
+            incoming["agent_code"] = policy.agent_code
+        if "agent_code_headers" not in details:
+            warnings.append("Agent code was not extracted by this older import. Existing agent codes are kept; re-upload the PDF to read its header.")
     if policy is None:
         reason = "New policy: FUP uses the source DueDt without adding a payment interval."
     else:

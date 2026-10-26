@@ -11,10 +11,10 @@ import pdfplumber
 from app.parser import Extraction, ExtractionError
 from app.schemas import POLICY_FIELDS
 
-PARSER_VERSION = "agency-commission-v3"
+PARSER_VERSION = "agency-commission-v4"
 COMMISSION_FIELDS = frozenset({
     "policy_number", "policy_holder", "plan", "ppt", "fup_date",
-    "commencement_date", "base_premium", "total_premium",
+    "commencement_date", "base_premium", "total_premium", "agent_code",
 })
 DATE = r"\d{2}/\d{2}/\d{4}"
 MONEY = r"-?\d[\d,]*(?:\.\d+)?"
@@ -25,6 +25,30 @@ ROW = re.compile(
 )
 TOTAL = re.compile(rf"(?P<kind>Page|Grand) Total\s+Premium\s*:\s*(?P<premium>{MONEY})\b")
 HEADER = "S.No PH Name PolicyNo Pln/Tm DueDt Risk Date CBO Adj.Date Premium Commn."
+
+
+def header_agent_codes(page) -> list[dict]:
+    """Read only the labelled header field, never branch/leader codes or filenames."""
+    lines = (page.crop((0, 0, page.width, min(180, page.height))).extract_text() or "").splitlines()
+    headers = []
+    for line in lines:
+        match = re.match(r"^\s*(?:Agent|Agency)\s+Code\s*:\s*(.*)$", line, re.IGNORECASE)
+        if not match:
+            continue
+        tokens = match[1].split()
+        if not tokens or tokens[0] in {"-", "—"}:
+            continue
+        raw = tokens[0]
+        if raw.upper() == "LIC" and len(tokens) > 1:
+            raw += " " + tokens[1]
+        elif len(tokens) > 1 and tokens[1].upper() == "LIC":
+            raw += " " + tokens[1]
+        code = re.sub(r"^LIC\s*", "", raw, count=1, flags=re.IGNORECASE)
+        code = re.sub(r"\s*LIC$", "", code, count=1, flags=re.IGNORECASE)
+        if not re.fullmatch(r"[A-Za-z0-9]+", code) or not any(c.isdigit() for c in code):
+            raise ExtractionError(f"Unrecognized agent code header on page {page.page_number}")
+        headers.append({"page": page.page_number, "raw": raw, "agent_code": code})
+    return headers
 
 
 def parse_date(value: str) -> datetime:
@@ -44,11 +68,13 @@ def extract_commission(data: bytes, *, max_pages: int = 100, max_rows: int = 500
 
 def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
     source = []
+    agent_headers = []
     grand_total = None
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         if not pdf.pages or len(pdf.pages) > max_pages:
             raise ExtractionError(f"PDF must contain between 1 and {max_pages} pages")
         for page in pdf.pages:
+            agent_headers.extend(header_agent_codes(page))
             lines = (page.extract_text() or "").replace("(cid:10)", "").splitlines()
             title = next((i for i, line in enumerate(lines) if line.strip().startswith(
                 "Agency Commission - Details"
@@ -118,6 +144,12 @@ def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
         raise ExtractionError("Commission detail row sequence is incomplete or duplicated")
     if sum((Decimal(r["values"]["base_premium"].replace(",", "")) for r in source), Decimal(0)) != grand_total:
         raise ExtractionError("Commission premium grand total mismatch")
+    codes = {header["agent_code"] for header in agent_headers}
+    if len(codes) > 1:
+        raise ExtractionError("Commission bill contains conflicting agent codes; upload one agency's bill per PDF")
+    agent_code = next(iter(codes), "")
+    for row in source:
+        row["values"]["agent_code"] = agent_code
     grouped = defaultdict(list)
     for row in source:
         grouped[row["values"]["policy_number"]].append(row)
@@ -127,7 +159,9 @@ def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
         # Tie breaks by source serial, but conflicting ties still require review.
         selected = max(group, key=lambda row: (parse_date(row["values"]["fup_date"]), row["serial"]))
         conflicting_fields = sorted(key for key in compare if len({r["values"][key] for r in group}) > 1)
-        messages = []
+        messages = [] if agent_code else [
+            "Agent code is missing from the bill header. Existing agent codes will be kept; new policies have no agent code."
+        ]
         if len(group) > 1:
             messages.append(
                 f"Grouped {len(group)} installments; selected DueDt {selected['values']['fup_date']} "
@@ -140,6 +174,7 @@ def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
         details.append({
             "selected_serial": selected["serial"], "selected_page": selected["page"],
             "selected_adjustment_date": selected["adjustment_date"],
+            "agent_code_headers": agent_headers,
             "conflicting_fields": conflicting_fields,
             "source_rows": [
                 {"serial": r["serial"], "page": r["page"], "adjustment_date": r["adjustment_date"],

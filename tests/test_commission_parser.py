@@ -76,4 +76,31 @@ def test_real_commission_sample():
     assert result.controls == {"source_rows": 93, "policies": 87, "premium": "484920.00", "repeated_policies": 3}
     assert len({row["policy_number"] for row in result.rows}) == 87
     assert all(isinstance(value, str) for row in result.rows for value in row.values())
+    assert {row["agent_code"] for row in result.rows} == {"0084213R"}
     assert sorted(len(detail["source_rows"]) for detail in result.details if len(detail["source_rows"]) > 1) == [2, 2, 5]
+
+
+@pytest.mark.parametrize("raw", ["LIC0084213R", "0084213R", "LIC 0084213R", "0084213RLIC", "0084213R LIC", "lic0084213R"])
+def test_header_agent_code_removes_only_optional_lic_and_preserves_leading_zeros(raw):
+    result = extract_commission(make_commission_pdf([
+        commission_row(), commission_row("000000002"),
+    ], per_page=1, agent_code=[raw, None]))
+    assert {row["agent_code"] for row in result.rows} == {"0084213R"}
+    assert result.details[0]["agent_code_headers"] == [{"page": 1, "raw": raw, "agent_code": "0084213R"}]
+    assert all(detail["source_rows"][0]["values"]["agent_code"] == "0084213R" for detail in result.details)
+
+
+def test_repeated_header_codes_must_agree_after_lic_normalization():
+    rows = [commission_row(), commission_row("000000002")]
+    result = extract_commission(make_commission_pdf(rows, per_page=1, agent_code=["LIC0084213R", "0084213R"]))
+    assert len(result.details[0]["agent_code_headers"]) == 2
+    with pytest.raises(ExtractionError, match="conflicting agent codes"):
+        extract_commission(make_commission_pdf(rows, per_page=1, agent_code=["LIC0084213R", "LIC0099999R"]))
+
+
+def test_missing_agent_code_warns_and_unrecognized_header_fails():
+    result = extract_commission(make_commission_pdf([commission_row()]))
+    assert result.rows[0]["agent_code"] == ""
+    assert any("Agent code is missing" in warning for warning in result.warnings[0])
+    with pytest.raises(ExtractionError, match="Unrecognized agent code"):
+        extract_commission(make_commission_pdf([commission_row()], agent_code="UNKNOWN"))

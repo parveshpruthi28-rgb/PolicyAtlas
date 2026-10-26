@@ -17,12 +17,32 @@ are not policy rows. Scanned PDFs and unrecognized layouts require a separate pa
 | DueDt | fup_date, using the adjustment/payment-mode rule below |
 | Risk Date | commencement_date |
 | Premium | base_premium and total_premium |
+| Agent Code in the bill header | agent_code, with an optional LIC prefix/suffix removed |
 
 Tm updates Premium Paying Term, not policy Term. Existing Term values are preserved; newly created policies have an empty Term. Other business columns are not written to policies. Existing unmapped fields,
 including source_page, remain intact; they are empty for newly created policies.
 Source serial/page and Adj.Date are tracked in import provenance instead of adding
 policy columns. Extracted source values remain unchanged; preview and commit
 resolve the effective FUP date using the same rule.
+
+## Header agent code
+
+Commission imports read the labelled **Agent Code** (or **Agency Code**) field
+in the top of the bill, including summary-only pages. The normalized code is
+used for every policy extracted from that PDF. `LIC0084213R`, `LIC 0084213R`,
+`0084213RLIC`, `0084213R LIC`, and `0084213R` all save as `0084213R`.
+Only the optional LIC marker is removed; leading zeros and the code's letter
+case are retained. Branch Code, Leader Code, the filename, and adjacent address
+text are not used as agent codes. Unrecognized labelled codes fail extraction;
+conflicting codes across pages fail the PDF rather than mixing agencies.
+
+The code is included in the preview and change history. New policies receive
+it when the import is committed; matching policies update it through the usual
+Apply/version checks. Uploading alone does not change policies. Missing headers
+produce a warning, keep an existing agent code, and leave new policies blank.
+The agency dropdown refreshes after a successful import. As before, agent code
+is not among the seven commission-protected fields: a later NB import may
+update it under the existing NB rules.
 
 ## FUP date rule
 
@@ -191,7 +211,10 @@ three repeated-policy groups, and a raw premium total of 484920.00. Tests also
 exercise importing the NB sample first and then applying the commission bill,
 checking exact matching and preservation of unmapped policy fields.
 
-Parser version `agency-commission-v3` maps Tm to `ppt`. Pending imports from older
+Parser version `agency-commission-v4` adds header agent-code extraction; version
+`agency-commission-v3` introduced the Tm-to-`ppt` mapping. Pending imports from older
 versions also use this mapping when reviewed or saved; their extracted source
 rows remain unchanged. Re-upload a PDF to get fresh source metadata. Already
 saved policies are not changed automatically.
+
+Older pending imports without header provenance preserve saved agent codes and show a re-upload warning. Re-upload the same PDF to create a fresh v4 preview that reads its header, reusing the stored PDF. Already committed policies are updated only after you review and apply that preview. No database migration is required.

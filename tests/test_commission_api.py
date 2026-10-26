@@ -212,3 +212,77 @@ def test_user_samples_nb_then_commission_import_preserves_unmapped_policy_fields
                 assert final[number]["values"][key] == original[number][key]
         else:
             assert final[number]["metadata"]["created_from_commission_bill"] == "yes"
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_header_agent_code_is_reviewed_and_saved_for_new_and_matching_policies(client, existing):
+    if existing:
+        assert client.post("/api/v1/policies", json=example(agent_code="OLD")).status_code == 201
+    file = commission_upload(client, data=make_commission_pdf([commission_row()], agent_code="LIC0084213R"))
+    row = preview(client, file)["rows"][0]
+    assert row["values"]["agent_code"] == "0084213R"
+    assert client.get("/api/v1/agent-codes").json()["items"] == (["OLD"] if existing else [])
+    if existing:
+        assert row["changes"]["agent_code"] == {"current": "OLD", "incoming": "0084213R"}
+        assert commit(client, file).status_code == 409
+    result = commit(client, file, [apply(row)] if existing else [])
+    assert result.status_code == 200, result.text
+    saved = client.get("/api/v1/policies/000000001").json()
+    assert saved["values"]["agent_code"] == "0084213R"
+    assert client.get("/api/v1/agent-codes").json()["items"] == ["0084213R"]
+    assert client.get("/api/v1/policies?agent_code=0084213R").json()["total"] == 1
+    history = client.get("/api/v1/policies/000000001/history").json()["items"][0]
+    assert history["after"]["agent_code"] == "0084213R"
+    if existing:
+        assert history["before"]["agent_code"] == "OLD"
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_missing_or_legacy_header_keeps_saved_agent_code(client, postgres_engine, legacy):
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from app.models import Import, ImportRow
+
+    client.post("/api/v1/policies", json=example(agent_code="001234R"))
+    file = commission_upload(client)
+    if legacy:
+        with Session(postgres_engine) as session:
+            session.get(Import, file["import_id"]).parser_version = "agency-commission-v3"
+            raw = session.scalar(select(ImportRow).where(ImportRow.import_id == file["import_id"]))
+            raw.source_details = {key: value for key, value in raw.source_details.items() if key != "agent_code_headers"}
+            raw.warnings = []
+            session.commit()
+    row = preview(client, file)["rows"][0]
+    assert row["values"]["agent_code"] == "001234R"
+    assert "agent_code" not in row["changes"]
+    assert any("gent code" in warning for warning in row["warnings"])
+    assert commit(client, file, [apply(row)]).status_code == 200
+    assert client.get("/api/v1/policies/000000001").json()["values"]["agent_code"] == "001234R"
+
+
+@pytest.mark.parametrize("already_committed", [False, True])
+def test_reupload_v3_bill_reads_header_into_fresh_review(client, postgres_engine, already_committed):
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from app.models import Import, ImportRow
+
+    data = make_commission_pdf([commission_row()], agent_code="LIC0084213R")
+    old = commission_upload(client, data=data)
+    with Session(postgres_engine) as session:
+        session.get(Import, old["import_id"]).parser_version = "agency-commission-v3"
+        raw = session.scalar(select(ImportRow).where(ImportRow.import_id == old["import_id"]))
+        raw.values = {**raw.values, "agent_code": ""}
+        raw.source_details = {key: value for key, value in raw.source_details.items() if key != "agent_code_headers"}
+        session.commit()
+    if already_committed:
+        assert commit(client, old).status_code == 200
+        assert client.get("/api/v1/policies/000000001").json()["values"]["agent_code"] == ""
+    fresh = commission_upload(client, data=data)
+    assert fresh["import_id"] != old["import_id"]
+    row = preview(client, fresh)["rows"][0]
+    assert row["values"]["agent_code"] == "0084213R"
+    assert not row["conflicting_import_ids"]
+    assert commit(client, fresh, [apply(row)] if already_committed else []).status_code == 200
+    assert client.get("/api/v1/policies/000000001").json()["values"]["agent_code"] == "0084213R"
