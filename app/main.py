@@ -23,6 +23,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.formparsers import MultiPartException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.agencies import agency_predicate
 from app.auth import current_user
 from app.config import Settings, get_settings
 from app.db import get_session, make_engine, make_session_factory
@@ -353,6 +354,13 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
     def clear_policies(body: DeleteAllPoliciesRequest, session: SessionDep, actor: UserDep):
         return delete_all_policies(session, body)
 
+    @application.get("/api/v1/agent-codes", tags=["policies"])
+    def list_agent_codes(session: SessionDep, actor: UserDep):
+        # Include archived records so the selector also works with Include archived.
+        codes = session.scalars(select(Policy.agent_code).distinct().order_by(Policy.agent_code)).all()
+        return {"items": [code for code in codes if code.strip(" \t\r\n")],
+                "has_unassigned": any(not code.strip(" \t\r\n") for code in codes)}
+
     @application.get("/api/v1/policies", tags=["policies"])
     def list_policies(
         session: SessionDep,
@@ -362,12 +370,15 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         search: str = Query("", max_length=200),
         mode: str | None = None,
         fup_date: str | None = None,
+        agent_code: str | None = Query(None, max_length=10000),
+        without_agent_code: bool = False,
         include_archived: bool = False,
         commission_source: Literal["created", "updated", "any"] | None = None,
         sort_by: Literal["policy_number", "policy_holder"] = "policy_number",
         descending: bool = False,
     ):
         query = select(Policy, PolicyMetadata).join(PolicyMetadata)
+        query = query.where(agency_predicate(agent_code, without_agent_code))
         if not include_archived:
             query = query.where(PolicyMetadata.deleted_at.is_(None))
         if commission_source == "created":
@@ -420,9 +431,12 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         include_archived: bool = False,
         offset: int = Query(0, ge=0),
         limit: int = Query(10, ge=1, le=50),
+        agent_code: str | None = Query(None, max_length=10000),
+        without_agent_code: bool = False,
     ):
         return family_search(
-            session, search=search, include_archived=include_archived, offset=offset, limit=limit
+            session, search=search, include_archived=include_archived, offset=offset, limit=limit,
+            agent_code=agent_code, without_agent_code=without_agent_code,
         )
 
     @application.get("/api/v1/fcode-transfers/candidates", tags=["families"])

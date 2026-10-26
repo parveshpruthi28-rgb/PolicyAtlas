@@ -28,6 +28,7 @@ beforeEach(() => {
       if (url.searchParams.get('f_code')) items = items.filter(p => p.values.f_code === url.searchParams.get('f_code'))
       return response({ total: url.searchParams.get('name') || url.searchParams.get('f_code') || url.searchParams.get('without_fcode') === 'true' ? items.length : 26, items })
     }
+    if (url.pathname.endsWith('/agent-codes')) return response({ items: [], has_unassigned: true })
     if (url.pathname.endsWith('/policies')) return response({ total: 3, items: [source, blank, target] })
     if (url.pathname.endsWith('/uploaded-files')) return response({ total: 0, items: [] })
     throw new Error(`Unexpected request: ${url.pathname}`)

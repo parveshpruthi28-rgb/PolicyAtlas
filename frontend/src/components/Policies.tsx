@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef, type VisibilityState } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Columns3, FileSearch, FolderUp, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useAuth } from '../auth'
@@ -8,9 +8,11 @@ import { fields, type Field, type Page, type Policy } from '../types'
 import { Badge, Empty, ErrorNotice, Loading, Pagination } from './ui'
 import PolicyModal from './PolicyModal'
 import CommissionFlags from './CommissionFlags'
+import { agencyParams } from '../agency'
 
 const initialColumns = new Set(['policy_number', 'policy_holder', 'plan', 'fup_date', 'total_premium', 'mode', 'mobile'])
-export default function Policies({ creating, onCreatingChange, onUpload, notify }: {
+export default function Policies({ agency, creating, onCreatingChange, onUpload, notify }: {
+  agency: string
   creating: boolean; onCreatingChange: (value: boolean) => void; onUpload: () => void; notify: (value: string) => void
 }) {
   const { token } = useAuth()
@@ -29,11 +31,13 @@ export default function Policies({ creating, onCreatingChange, onUpload, notify 
   const [selected, setSelected] = useState<Policy | null>(null)
   const [visibility, setVisibility] = useState<VisibilityState>(Object.fromEntries(fields.map(([key]) => [key, initialColumns.has(key)])))
   useEffect(() => { const timer = setTimeout(() => { setQuery(search); setOffset(0) }, 300); return () => clearTimeout(timer) }, [search])
+  useEffect(() => { setOffset(0); setSelected(null) }, [agency])
   const params = new URLSearchParams({ search: query, offset: String(offset), limit: String(limit), sort_by: sort, descending: String(descending), include_archived: String(archived) })
+  agencyParams(agency).forEach((value, key) => params.set(key, value))
   if (mode) params.set('mode', mode)
   if (date) params.set('fup_date', date)
   if (commissionSource) params.set('commission_source', commissionSource)
-  const policies = useQuery({ queryKey: ['policies', params.toString()], queryFn: ({ signal }) => request<Page<Policy>>(`/api/v1/policies?${params}`, token, { signal }), placeholderData: keepPreviousData })
+  const policies = useQuery({ queryKey: ['policies', agency, params.toString()], queryFn: ({ signal }) => request<Page<Policy>>(`/api/v1/policies?${params}`, token, { signal }), placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === agency ? previous : undefined })
   // Reset an out-of-range page when the last record on it is archived.
   useEffect(() => { if (policies.data && !policies.isPlaceholderData && offset > 0 && offset >= policies.data.total) setOffset(Math.max(0, Math.ceil(policies.data.total / limit - 1) * limit)) }, [policies.data, policies.isPlaceholderData, offset, limit])
   function changeSort(key: 'policy_number' | 'policy_holder') { setDescending(sort === key ? !descending : false); setSort(key); setOffset(0) }

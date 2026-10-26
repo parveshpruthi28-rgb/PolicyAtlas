@@ -21,6 +21,7 @@ beforeEach(() => {
   fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
     const url = new URL(input, 'http://localhost')
     const response = custom(url, init); if (response) return response
+    if (url.pathname.endsWith('/agent-codes')) return jsonResponse({ items: ['0007', 'B02'], has_unassigned: true })
     if (url.pathname.endsWith('/policies') && !init.method) return jsonResponse({ total: 1, items: [record] })
     if (url.pathname.endsWith('/policies/000123')) return jsonResponse(record)
     if (url.pathname.endsWith('/uploaded-files')) return jsonResponse({ total: 1, items: [uploaded] })
@@ -53,6 +54,41 @@ describe('Policy workspace', () => {
       const p = new URL(url, 'http://localhost').searchParams
       return p.get('mode') === 'YLY' && p.get('fup_date') === '01/02/2027' && p.get('limit') === '50' && p.get('offset') === '0'
     })).toBe(true))
+  })
+  it('shares the agency selection across policy search, family totals, and overview while leaving files unfiltered', async () => {
+    custom = url => {
+      if (url.pathname.endsWith('/policies')) return jsonResponse({ total: 30, items: [record] })
+      if (url.pathname.endsWith('/families')) return jsonResponse({ total: 12, items: [{ id: 'family:F001', f_code: 'F001', policy_count: 1, matching_policy_count: 1, total_premium: url.searchParams.has('without_agent_code') ? '45.00' : '123.00', premium_unavailable_count: 0, policies: [{ ...record, matches_search: true, matched_fields: ['policy_holder'] }] }] })
+    }
+    const user = await openWorkspace()
+    const selector = screen.getByRole('combobox', { name: 'Agency / Agent code' })
+    await waitFor(() => expect(selector).toBeEnabled())
+    expect(selector).toHaveValue('all')
+    await user.type(screen.getByLabelText('Search policies'), 'Asha')
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => new URL(url, 'http://localhost').searchParams.get('search') === 'Asha')).toBe(true))
+    await user.click(screen.getByRole('button', { name: 'Filters' }))
+    await user.type(screen.getByLabelText('Payment mode filter'), 'YLY')
+    await user.click(screen.getByRole('button', { name: 'Next page' }))
+    await user.selectOptions(selector, 'code:0007')
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => {
+      const u = new URL(url, 'http://localhost'); return u.pathname.endsWith('/policies') && u.searchParams.get('agent_code') === '0007' && u.searchParams.get('offset') === '0' && u.searchParams.get('search') === 'Asha' && u.searchParams.get('mode') === 'YLY'
+    })).toBe(true))
+    expect(fetchMock.mock.calls.some(([url]) => { const u = new URL(url, 'http://localhost'); return u.searchParams.get('agent_code') === '0007' && u.searchParams.get('include_archived') === 'true' && u.searchParams.get('limit') === '1' })).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Family View' }))
+    expect(await screen.findByText('123.00')).toBeVisible()
+    await user.type(screen.getByLabelText('Search families'), 'Asha')
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => { const u = new URL(url, 'http://localhost'); return u.pathname.endsWith('/families') && u.searchParams.get('search') === 'Asha' && u.searchParams.get('agent_code') === '0007' })).toBe(true))
+    await user.click(screen.getByRole('button', { name: 'Next page' }))
+    await user.selectOptions(selector, 'unassigned')
+    expect(await screen.findByText('45.00')).toBeVisible()
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => { const u = new URL(url, 'http://localhost'); return u.pathname.endsWith('/families') && u.searchParams.get('without_agent_code') === 'true' && !u.searchParams.has('agent_code') && u.searchParams.get('offset') === '0' && u.searchParams.get('search') === 'Asha' })).toBe(true))
+    await user.click(screen.getByRole('button', { name: /Uploaded files/ }))
+    expect(await screen.findByText('statement.pdf')).toBeVisible()
+    expect(screen.getByText('Uploaded files include all agencies.')).toBeVisible()
+    expect(fetchMock.mock.calls.filter(([url]) => new URL(url, 'http://localhost').pathname.endsWith('/uploaded-files')).every(([url]) => { const u = new URL(url, 'http://localhost'); return !u.searchParams.has('agent_code') && !u.searchParams.has('without_agent_code') })).toBe(true)
+    await user.selectOptions(selector, 'all')
+    await user.click(screen.getByRole('button', { name: 'Family View' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => { const u = new URL(url, 'http://localhost'); return u.pathname.endsWith('/families') && !u.searchParams.has('agent_code') && !u.searchParams.has('without_agent_code') })).toBe(true))
   })
   it('creates policies with string values including leading zeros', async () => {
     let created: unknown
@@ -247,7 +283,8 @@ describe('Policy workspace', () => {
   it('restores an archived policy with confirmation and its current version', async () => {
     let restored: unknown
     custom = (url, init) => {
-      if (url.pathname.endsWith('/policies') && !init.method) return jsonResponse({ total: 1, items: [{ ...record, metadata: { ...record.metadata, deleted_at: '2026-10-02T10:00:00Z' } }] })
+      if (url.pathname.endsWith('/agent-codes')) return jsonResponse({ items: ['0007', 'B02'], has_unassigned: true })
+    if (url.pathname.endsWith('/policies') && !init.method) return jsonResponse({ total: 1, items: [{ ...record, metadata: { ...record.metadata, deleted_at: '2026-10-02T10:00:00Z' } }] })
       if (url.pathname.endsWith('/restore')) { restored = JSON.parse(init.body as string); return jsonResponse(record) }
     }
     const user = await openWorkspace()

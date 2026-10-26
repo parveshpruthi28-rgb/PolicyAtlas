@@ -162,3 +162,5 @@ References: [Vite environments](https://vite.dev/guide/env-and-mode),
 [Render Static Sites](https://render.com/docs/static-sites),
 [Supabase password auth](https://supabase.com/docs/guides/auth/passwords),
 [Supabase redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls).
+
+The shared **Agency / Agent code** selector defaults to **All agencies** and scopes policy counts, policy searches, Family View, and family premium totals. **No agent code** selects blank codes. Uploaded files remain workspace-wide. See [Family View](family-view.md#agency-selection) for exact matching and API behavior.

@@ -33,6 +33,22 @@ other policies are labelled **Family policy**. An empty search browses all group
 - Open any policy to use the existing detail, edit, history, archive, and restore
   controls. Saved edits refresh the family results, including F Code changes.
 
+## Agency selection
+
+The **Agency / Agent code** selector above the workspace overview defaults to
+**All agencies**. Options come from distinct stored codes, including archived
+policies. **No agent code** groups empty and whitespace-only agent codes.
+Nonblank codes are matched exactly, preserving leading zeros, case, and spaces.
+
+Selecting an agency scopes policy counts, the policy list, family search,
+family expansion, and family premium totals. A relative under another agency
+is excluded even if its F Code matches. Search and other filters still apply
+within that agency; changing agency resets pagination and retains search filters.
+The selection stays while switching workspace pages and resets to All agencies
+on a fresh app load. Uploaded files and upload/import/transfer actions remain
+workspace-wide. Selecting an agency does not change any stored policy values or
+automatically assign the code to new or imported policies.
+
 ## API
 
 `GET /api/v1/families` requires the same bearer authentication as policy APIs.
@@ -40,6 +56,8 @@ other policies are labelled **Family policy**. An empty search browses all group
 | Query parameter | Default | Meaning |
 | --- | --- | --- |
 | `search` | empty | Search text, at most 200 characters; surrounding whitespace ignored |
+| `agent_code` | omitted | Exact stored code; cannot combine with `without_agent_code=true` |
+| `without_agent_code` | `false` | Only policies with empty/whitespace agent codes |
 | `include_archived` | `false` | Include archived policies when finding and expanding families |
 | `offset` | `0` | Number of matching groups to skip |
 | `limit` | `10` | Groups per page, between 1 and 50 |
@@ -58,6 +76,16 @@ The response contains `total`, `offset`, `limit`, and `items`. Each group has:
   to `policy_count` (the UI displays **—**).
 - `policies`: existing policy `values` and `metadata`, plus `matches_search` and
   `matched_fields` (source field keys). Details remain available in the policy API.
+
+`GET /api/v1/policies` accepts the same `agent_code` and `without_agent_code`
+parameters, combined with its existing filters. Both APIs reject codes longer
+than 10,000 characters or mutually exclusive agency parameters with 422.
+
+`GET /api/v1/agent-codes` requires bearer authentication and returns
+`{"items": ["0007", "B02"], "has_unassigned": true}`. Options are distinct,
+sorted, nonblank codes from all saved policies (including archived rows),
+independent of the current search, page, or selected agency. Deleted policies
+no longer contribute options.
 
 Example: `/api/v1/families?search=Green%20Lane&limit=10` finds policy rows whose
 fields contain `Green Lane`, then includes their families' other policies too.

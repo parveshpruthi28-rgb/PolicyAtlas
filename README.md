@@ -174,7 +174,8 @@ Numbers, booleans and null are rejected instead of coerced.
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| GET | `/api/v1/policies` | Search, exact mode/FUP-date filtering, pagination, text sorting |
+| GET | `/api/v1/policies` | Search, exact agency/mode/FUP-date filtering, pagination, text sorting |
+| GET | `/api/v1/agent-codes` | Distinct agency codes and whether unassigned policies exist |
 | GET | `/api/v1/families` | Search all policy fields and show all policies sharing each matching F Code |
 | GET | `/api/v1/fcode-transfers/candidates` | Filter active policies for transfer source/destination selection |
 | POST | `/api/v1/fcode-transfers` | Atomically assign selected policies to an existing or new F Code |
@@ -200,7 +201,8 @@ Example edit:
 }
 ```
 
-`GET /policies` accepts `search`, `mode`, `fup_date`, `offset`, `limit`,
+`GET /policies` accepts `search`, `mode`, `fup_date`, `agent_code`,
+`without_agent_code`, `offset`, `limit`,
 `sort_by=policy_number|policy_holder`, `descending`, and `include_archived`.
 `commission_source=created|updated|any` filters by persistent commission source
 flags in metadata. Upload history also accepts `document_type=nb_statement|commission_bill`.
@@ -212,6 +214,8 @@ PostgreSQL transactions. Advisory locks serialize overlapping edits and inserts.
 The separate [Family View](docs/family-view.md) searches all 21 source fields,
 expands results by exact F Code, and highlights the policies that matched.
 Archived policies are excluded by default, and blank F Codes remain separate.
+The shared agency selector defaults to All agencies and scopes policy counts,
+policy search, families, and their premium totals. See [agency filtering](docs/family-view.md#agency-selection).
 
 Use [Actions → Transfer F Code](docs/fcode-transfers.md) to select policies with
 checkboxes and move them to an existing or manually entered family code.

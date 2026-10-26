@@ -4,6 +4,7 @@ from decimal import Decimal, localcontext
 from sqlalchemy import case, func, literal, or_, select
 from sqlalchemy.orm import Session
 
+from app.agencies import agency_predicate
 from app.models import Policy, PolicyMetadata
 from app.schemas import POLICY_FIELDS
 from app.services import policy_response
@@ -33,7 +34,8 @@ def premium_summary(policies: list[dict]) -> dict:
 
 
 def family_search(
-    session: Session, *, search: str, include_archived: bool, offset: int, limit: int
+    session: Session, *, search: str, include_archived: bool, offset: int, limit: int,
+    agent_code: str | None = None, without_agent_code: bool = False,
 ) -> dict:
     search = search.strip()
     # Prefixes keep a real F Code distinct from a policy with no family code.
@@ -43,6 +45,7 @@ def family_search(
         else_=literal("policy:") + Policy.policy_number,
     )
     visible = literal(True) if include_archived else PolicyMetadata.deleted_at.is_(None)
+    agency = agency_predicate(agent_code, without_agent_code)
     predicates = {
         field: getattr(Policy, field).icontains(search, autoescape=True)
         for field in POLICY_FIELDS
@@ -53,7 +56,7 @@ def family_search(
             Policy.mobile, r"[\s()\-]", "", "g"
         ).icontains(phone_query, autoescape=True)
 
-    matching_groups = select(family_id.label("family_id")).join(PolicyMetadata).where(visible)
+    matching_groups = select(family_id.label("family_id")).join(PolicyMetadata).where(visible, agency)
     if predicates:
         matching_groups = matching_groups.where(or_(*predicates.values()))
     matching_groups = matching_groups.distinct().subquery()
@@ -74,7 +77,7 @@ def family_search(
         rows = session.execute(
             select(Policy, PolicyMetadata, family_id, *predicates.values())
             .join(PolicyMetadata)
-            .where(visible, family_id.in_(ids))
+            .where(visible, agency, family_id.in_(ids))
             .order_by(family_id, func.lower(Policy.policy_holder), Policy.policy_number)
         )
         for policy, metadata, key, *matched in rows:

@@ -6,6 +6,7 @@ import { request } from '../lib'
 import { fieldLabel, type Family, type FamilyPolicy, type Page, type Policy } from '../types'
 import { Badge, Empty, ErrorNotice, Loading, Pagination } from './ui'
 import PolicyModal from './PolicyModal'
+import { agencyParams } from '../agency'
 
 function policyholders(policies: FamilyPolicy[]) {
   const members = new Map<string, FamilyPolicy[]>()
@@ -25,7 +26,7 @@ function FamilyPremium({ family }: { family: Family }) {
   return <div className="family-premium"><span>Total premium</span><strong className="numeric-text">{!amount || unavailable === family.policy_count ? '—' : amount}</strong>{unavailable > 0 && <small>{unavailable} {unavailable === 1 ? 'policy' : 'policies'} without numeric premium · {unavailable === family.policy_count ? 'Total unavailable' : 'Partial total'}</small>}</div>
 }
 
-export default function Families({ notify }: { notify: (message: string) => void }) {
+export default function Families({ agency, notify }: { agency: string; notify: (message: string) => void }) {
   const { token } = useAuth()
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
@@ -37,7 +38,9 @@ export default function Families({ notify }: { notify: (message: string) => void
     const timer = setTimeout(() => { setQuery(search.trim()); setOffset(0) }, 300)
     return () => clearTimeout(timer)
   }, [search])
+  useEffect(() => { setOffset(0); setSelected(null) }, [agency])
   const params = new URLSearchParams({ search: query, include_archived: String(archived), offset: String(offset), limit: String(limit) })
+  agencyParams(agency).forEach((value, key) => params.set(key, value))
   const families = useQuery({ queryKey: ['families', params.toString()], queryFn: ({ signal }) => request<Page<Family>>(`/api/v1/families?${params}`, token, { signal }) })
   useEffect(() => {
     if (families.data && offset > 0 && offset >= families.data.total) setOffset(Math.max(0, Math.ceil(families.data.total / limit - 1) * limit))
@@ -45,7 +48,7 @@ export default function Families({ notify }: { notify: (message: string) => void
   return <section className="panel family-panel">
     <div className="panel-heading"><div><h2>Family view <span className="count-pill">{families.data?.total ?? '—'}</span></h2><p>Find a policy. See everyone sharing its F Code.</p></div><label className="archive-toggle"><input type="checkbox" checked={archived} onChange={e => { setArchived(e.target.checked); setOffset(0) }} />Include archived</label></div>
     <div className="table-toolbar"><div className="search-input family-search"><Search size={18} /><input aria-label="Search families" maxLength={200} placeholder="Search any policy detail: name, number, address, F Code…" value={search} onChange={e => setSearch(e.target.value)} />{search && <button className="icon-button" aria-label="Clear family search" onClick={() => setSearch('')}><X size={15} /></button>}</div></div>
-    <p className="family-guidance">Search across all policy fields. Each result includes the whole family; highlighted policies match your search. Records without an F Code appear separately.</p>
+    <p className="family-guidance">Search across all policy fields. {agency === 'all' ? 'Each result includes the whole family' : 'Each result includes family policies within the selected agency'}; highlighted policies match your search. Records without an F Code appear separately.</p>
     {families.error ? <ErrorNotice error={families.error} retry={() => void families.refetch()} /> : families.isPending ? <Loading label="Finding families and their policies…" /> : !families.data?.items.length ? <Empty icon={<UsersRound size={28} />} title={query ? 'No matching families' : 'No families to show yet'} description={query ? 'Try a name, policy number, mobile, email, address, or any other policy value.' : 'Add or import policies to see their families here.'} action={query ? <button className="button" onClick={() => setSearch('')}>Clear search</button> : undefined} /> : <div className="family-results" aria-busy={families.isFetching}>
       {families.data.items.map(family => <article className="family-card" key={family.id} aria-label={family.f_code === null ? `No F Code · ${family.policies[0]?.values.policy_number}` : `Family ${family.f_code}`}>
         <header className="family-heading"><div className="family-title"><span className="family-icon"><UsersRound size={21} /></span><div><h3>{family.f_code === null ? 'No F Code' : <>F Code <span className="numeric-text">{family.f_code}</span></>}</h3><p>{family.policy_count} {family.policy_count === 1 ? 'policy' : 'policies'}{query && <> · {family.matching_policy_count} matching {family.matching_policy_count === 1 ? 'policy' : 'policies'}</>}</p></div></div><div className="family-heading-summary">{family.f_code === null && <span className="family-unlinked">Individual record</span>}<FamilyPremium family={family} /></div></header>
