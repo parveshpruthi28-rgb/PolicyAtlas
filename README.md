@@ -360,6 +360,14 @@ guarantees as paid hosting.
 Connection reference: <https://supabase.com/docs/guides/database/connecting-to-postgres>.
 Auth reference: <https://supabase.com/docs/guides/auth/jwts>.
 
+## Policy register backups
+
+The [Google Drive backup guide](docs/register-backups.md) covers the CSV/ZIP
+exporter, empty-database restore, one-time Google authorization, GitHub secrets,
+manual verification, weekly scheduling, and optional retention. Scheduling stays
+disabled until explicitly enabled after verification. Original PDFs and import
+history need separate backups.
+
 ## Tests
 
 With the local PostgreSQL service running:

@@ -20,3 +20,8 @@ frontend/dist/
 frontend/coverage/
 frontend/test-results/
 frontend/playwright-report/
+.backup-secrets/
+backups/
+credentials.json
+token.json
+client_secret_*.json
