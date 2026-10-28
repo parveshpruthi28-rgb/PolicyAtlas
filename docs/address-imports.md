@@ -66,6 +66,15 @@ review. It does not replay an old commit automatically.
 
 ## Deployment
 
+The address parser releases each page's pdfplumber layout, character, geometry,
+and text-map caches as soon as the page is processed, including on rejection.
+The first/last pages used to check totals are also released immediately. Only
+extracted text and provenance are retained for review. This limits retained page
+data for long reports; simultaneous imports and live-server overhead still add
+to overall memory use. This optimization does not change extracted results or
+require a new parser version, migration, or environment setting. NB and commission
+parsers are unaffected.
+
 Deploy backend and frontend together. Migration **0003** expands the document-type
 constraints on uploads/imports; it does not change the policy table or existing
 policy values. Locally run `.venv/bin/alembic upgrade head` before starting the

@@ -44,6 +44,49 @@ def test_address_parser_checks_layout_totals_limits_and_conflicting_candidates()
         extract_addresses(make_address_pdf(rows), max_rows=1)
 
 
+@pytest.mark.parametrize('fail_second_page', [False, True])
+def test_address_page_caches_are_released_before_advancing_and_on_failure(monkeypatch, fail_second_page):
+    from pdfplumber.page import Page
+    from pdfplumber.pdf import PDF
+
+    extract_words = Page.extract_words
+    close_pdf = PDF.close
+    visited = []
+
+    def assert_released(page):
+        assert all(name not in page.__dict__ for name in Page.cached_properties)
+
+    def checked_words(page, *args, **kwargs):
+        # Check during parsing, before the outer PDF close can mask retained
+        # layouts. This includes first/last pages read to validate report totals.
+        for other in page.pdf.pages:
+            if other is not page:
+                assert_released(other)
+        visited.append(page.page_number)
+        words = extract_words(page, *args, **kwargs)
+        if fail_second_page and page.page_number == 2:
+            raise ValueError('Simulated failure after allocating page layout')
+        return words
+
+    def checked_close(pdf):
+        # The current page must already be released even when extraction raises.
+        for page in pdf.pages:
+            assert_released(page)
+        return close_pdf(pdf)
+
+    monkeypatch.setattr(Page, 'extract_words', checked_words)
+    monkeypatch.setattr(PDF, 'close', checked_close)
+    data = make_address_pdf([address_row(str(index)) for index in range(3)], per_page=1)
+    if fail_second_page:
+        with pytest.raises(ExtractionError):
+            extract_addresses(data)
+        assert visited == [1, 2]
+    else:
+        result = extract_addresses(data)
+        assert len(result.rows) == 3
+        assert visited == [1, 2, 3]
+
+
 @pytest.mark.integration
 def test_address_updates_are_only_for_matching_active_policies_and_preserve_every_other_field(client, postgres_engine):
     original = example('000001', address='Old Street')
