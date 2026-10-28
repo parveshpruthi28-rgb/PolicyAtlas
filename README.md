@@ -142,7 +142,10 @@ are not applied by retrying a committed import.
 The initial parser supports digital, landscape **N. B. Statement** reports matching
 the supplied sample. It uses `pdfplumber` word positions, joins contact lines across
 page boundaries, checks the header layout, and reconciles policy count and amount
-totals against the report footer. It does not guess a parser for other layouts.
+totals against the report footer. NB, commission, and address Policy List parsers
+release page layout/text caches after each page (including failures), retaining
+only extracted text and provenance. Live-server overhead and concurrent uploads
+still contribute to memory use. It does not guess a parser for other layouts.
 Unknown layouts, scans without a text layer, corrupt PDFs, and password-protected
 PDFs produce file-specific errors. Additional report types can get separate parsers
 and map their records into new tables keyed by `policy_number`.

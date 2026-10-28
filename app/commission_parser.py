@@ -29,7 +29,11 @@ HEADER = "S.No PH Name PolicyNo Pln/Tm DueDt Risk Date CBO Adj.Date Premium Comm
 
 def header_agent_codes(page) -> list[dict]:
     """Read only the labelled header field, never branch/leader codes or filenames."""
-    lines = (page.crop((0, 0, page.width, min(180, page.height))).extract_text() or "").splitlines()
+    header_page = page.crop((0, 0, page.width, min(180, page.height)))
+    try:
+        lines = (header_page.extract_text() or "").splitlines()
+    finally:
+        header_page.close()
     headers = []
     for line in lines:
         match = re.match(r"^\s*(?:Agent|Agency)\s+Code\s*:\s*(.*)$", line, re.IGNORECASE)
@@ -74,68 +78,72 @@ def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
         if not pdf.pages or len(pdf.pages) > max_pages:
             raise ExtractionError(f"PDF must contain between 1 and {max_pages} pages")
         for page in pdf.pages:
-            agent_headers.extend(header_agent_codes(page))
-            lines = (page.extract_text() or "").replace("(cid:10)", "").splitlines()
-            title = next((i for i, line in enumerate(lines) if line.strip().startswith(
-                "Agency Commission - Details"
-            )), None)
-            if title is None:
-                # Summary-only pages are not policy data. Never skip an annexure continuation.
-                if any(ROW.fullmatch(line.strip()) for line in lines):
-                    raise ExtractionError(f"Missing commission detail heading on page {page.page_number}")
-                continue
-            if abs(page.width - 595.28) > 5 or abs(page.height - 841.89) > 5:
-                raise ExtractionError("Unsupported page dimensions for the commission bill")
-            if title + 1 >= len(lines) or " ".join(lines[title + 1].split()) != HEADER:
-                raise ExtractionError(f"Unrecognized commission columns on page {page.page_number}")
-            page_premium = Decimal(0)
-            page_total = None
-            for raw in lines[title + 2:]:
-                line = raw.strip()
-                total = TOTAL.match(line)
-                if total:
-                    premium = Decimal(total["premium"].replace(",", ""))
-                    if total["kind"] == "Page":
-                        if page_total is not None:
-                            raise ExtractionError("Repeated commission page total")
-                        page_total = premium
-                    else:
-                        if grand_total is not None:
-                            raise ExtractionError("Repeated commission grand total")
-                        grand_total = premium
+            try:
+                agent_headers.extend(header_agent_codes(page))
+                lines = (page.extract_text() or "").replace("(cid:10)", "").splitlines()
+                title = next((i for i, line in enumerate(lines) if line.strip().startswith(
+                    "Agency Commission - Details"
+                )), None)
+                if title is None:
+                    # Summary-only pages are not policy data. Never skip an annexure continuation.
+                    if any(ROW.fullmatch(line.strip()) for line in lines):
+                        raise ExtractionError(f"Missing commission detail heading on page {page.page_number}")
                     continue
-                if line.startswith("( Page No") or not line:
-                    continue
-                match = ROW.fullmatch(line)
-                if not match or page_total is not None or grand_total is not None:
-                    raise ExtractionError(f"Unrecognized commission detail row on page {page.page_number}")
-                try:
-                    parse_date(match["due"])
-                    parse_date(match["risk"])
-                    adjustment = match["adjustment"] or ""
-                    if adjustment in {"-", "—"}:
-                        adjustment = ""
-                    if adjustment:
-                        parse_date(adjustment)
-                except ValueError as exc:
-                    raise ExtractionError(f"Invalid commission date on page {page.page_number}") from exc
-                values = dict.fromkeys(POLICY_FIELDS, "")
-                values.update({
-                    "policy_number": match["policy"], "policy_holder": match["name"],
-                    "plan": match["plan"], "ppt": match["term"], "fup_date": match["due"],
-                    "commencement_date": match["risk"], "base_premium": match["premium"],
-                    "total_premium": match["premium"],
-                })
-                source.append({
-                    "serial": int(match["serial"]), "page": page.page_number,
-                    "adjustment_date": adjustment,
-                    "values": values,
-                })
-                page_premium += Decimal(match["premium"].replace(",", ""))
-                if len(source) > max_rows:
-                    raise ExtractionError(f"PDF exceeds {max_rows} commission detail rows")
-            if page_total is None or page_premium != page_total:
-                raise ExtractionError(f"Commission premium page total mismatch on page {page.page_number}")
+                if abs(page.width - 595.28) > 5 or abs(page.height - 841.89) > 5:
+                    raise ExtractionError("Unsupported page dimensions for the commission bill")
+                if title + 1 >= len(lines) or " ".join(lines[title + 1].split()) != HEADER:
+                    raise ExtractionError(f"Unrecognized commission columns on page {page.page_number}")
+                page_premium = Decimal(0)
+                page_total = None
+                for raw in lines[title + 2:]:
+                    line = raw.strip()
+                    total = TOTAL.match(line)
+                    if total:
+                        premium = Decimal(total["premium"].replace(",", ""))
+                        if total["kind"] == "Page":
+                            if page_total is not None:
+                                raise ExtractionError("Repeated commission page total")
+                            page_total = premium
+                        else:
+                            if grand_total is not None:
+                                raise ExtractionError("Repeated commission grand total")
+                            grand_total = premium
+                        continue
+                    if line.startswith("( Page No") or not line:
+                        continue
+                    match = ROW.fullmatch(line)
+                    if not match or page_total is not None or grand_total is not None:
+                        raise ExtractionError(f"Unrecognized commission detail row on page {page.page_number}")
+                    try:
+                        parse_date(match["due"])
+                        parse_date(match["risk"])
+                        adjustment = match["adjustment"] or ""
+                        if adjustment in {"-", "—"}:
+                            adjustment = ""
+                        if adjustment:
+                            parse_date(adjustment)
+                    except ValueError as exc:
+                        raise ExtractionError(f"Invalid commission date on page {page.page_number}") from exc
+                    values = dict.fromkeys(POLICY_FIELDS, "")
+                    values.update({
+                        "policy_number": match["policy"], "policy_holder": match["name"],
+                        "plan": match["plan"], "ppt": match["term"], "fup_date": match["due"],
+                        "commencement_date": match["risk"], "base_premium": match["premium"],
+                        "total_premium": match["premium"],
+                    })
+                    source.append({
+                        "serial": int(match["serial"]), "page": page.page_number,
+                        "adjustment_date": adjustment,
+                        "values": values,
+                    })
+                    page_premium += Decimal(match["premium"].replace(",", ""))
+                    if len(source) > max_rows:
+                        raise ExtractionError(f"PDF exceeds {max_rows} commission detail rows")
+                if page_total is None or page_premium != page_total:
+                    raise ExtractionError(f"Commission premium page total mismatch on page {page.page_number}")
+            finally:
+                # Also release summary-only pages and pages that fail validation.
+                page.close()
     if not source or grand_total is None:
         raise ExtractionError(
             "Unsupported report: Agency Commission - Details and totals are required; scanned PDFs require OCR"

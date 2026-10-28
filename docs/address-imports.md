@@ -73,7 +73,7 @@ extracted text and provenance are retained for review. This limits retained page
 data for long reports; simultaneous imports and live-server overhead still add
 to overall memory use. This optimization does not change extracted results or
 require a new parser version, migration, or environment setting. NB and commission
-parsers are unaffected.
+parsers now use the same page-cache cleanup, including commission header crops.
 
 Deploy backend and frontend together. Migration **0003** expands the document-type
 constraints on uploads/imports; it does not change the policy table or existing

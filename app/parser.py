@@ -104,10 +104,13 @@ def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         if not pdf.pages or len(pdf.pages) > max_pages:
             raise ExtractionError(f"PDF must contain between 1 and {max_pages} pages")
-        control_match = re.search(
-            r"Total no\. of Policies\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)",
-            pdf.pages[-1].extract_text() or "",
-        )
+        try:
+            control_match = re.search(
+                r"Total no\. of Policies\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)",
+                pdf.pages[-1].extract_text() or "",
+            )
+        finally:
+            pdf.pages[-1].close()
         if not control_match:
             raise ExtractionError(
                 "Unsupported report: N. B. Statement totals not found; scanned PDFs require OCR"
@@ -120,61 +123,65 @@ def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
             )
         )
         for page in pdf.pages:
-            if abs(page.width - 841.92) > 5 or abs(page.height - 595.32) > 5:
-                raise ExtractionError("Unsupported page dimensions for this report parser")
-            words = page.extract_words(x_tolerance=2, y_tolerance=2)
-            header = next((w for w in words if w["text"] == "F.Code"), None)
-            if not header:
-                raise ExtractionError(f"Unsupported layout on page {page.page_number}")
-            required = {"D.O.B.", "Nominee", "NEFT", "B.Prem", "T.Prem"}
-            header_words = {w["text"] for w in words if abs(w["top"] - header["top"]) < 2}
-            if not required.issubset(header_words):
-                raise ExtractionError(f"Unrecognized columns on page {page.page_number}")
-            anchors = {
-                "F.Code": 15,
-                "D.O.B.": 169,
-                "B.Prem": 505,
-                "T.Prem": 554,
-                "Nominee": 604,
-                "NEFT": 663,
-            }
-            for label, expected_x in anchors.items():
-                if not any(
-                    w["text"] == label
-                    and abs(w["x0"] - expected_x) < 4
-                    and abs(w["top"] - header["top"]) < 2
-                    for w in words
-                ):
-                    raise ExtractionError(
-                        f"Unsupported column positions on page {page.page_number}"
-                    )
-            starts = sorted(
-                [w for w in words if w["x0"] < 49 and re.fullmatch(r"F[A-Z0-9]+", w["text"])],
-                key=lambda w: w["top"],
-            )
-            footer_top = min(
-                (w["top"] for w in words if w["text"] in {"When", "Total"}), default=page.height
-            )
-            first_top = starts[0]["top"] if starts else footer_top
-            contacts = contact_words(words)
-            leading = line_text([w for w in contacts if header["top"] + 3 < w["top"] < first_top - 2])
-            if leading:
-                if not rows:
-                    raise ExtractionError("Unattached text before the first policy")
-                rows[-1]["_continuation"] = (rows[-1]["_continuation"] + " " + leading).strip()
-            for i, start in enumerate(starts):
-                y = start["top"]
-                end = starts[i + 1]["top"] - 2 if i + 1 < len(starts) else footer_top - 2
-                main = sorted([w for w in words if abs(w["top"] - y) < 2], key=lambda w: w["x0"])
-                row = {
-                    field: " ".join(w["text"] for w in main if lo <= w["x0"] < hi)
-                    for field, lo, hi in zip(TABLE_FIELDS, BOUNDS[:-1], BOUNDS[1:], strict=True)
+            try:
+                if abs(page.width - 841.92) > 5 or abs(page.height - 595.32) > 5:
+                    raise ExtractionError("Unsupported page dimensions for this report parser")
+                words = page.extract_words(x_tolerance=2, y_tolerance=2)
+                header = next((w for w in words if w["text"] == "F.Code"), None)
+                if not header:
+                    raise ExtractionError(f"Unsupported layout on page {page.page_number}")
+                required = {"D.O.B.", "Nominee", "NEFT", "B.Prem", "T.Prem"}
+                header_words = {w["text"] for w in words if abs(w["top"] - header["top"]) < 2}
+                if not required.issubset(header_words):
+                    raise ExtractionError(f"Unrecognized columns on page {page.page_number}")
+                anchors = {
+                    "F.Code": 15,
+                    "D.O.B.": 169,
+                    "B.Prem": 505,
+                    "T.Prem": 554,
+                    "Nominee": 604,
+                    "NEFT": 663,
                 }
-                row["_continuation"] = line_text([w for w in contacts if y + 2 < w["top"] < end])
-                row["source_page"] = str(page.page_number)
-                rows.append(row)
-                if len(rows) > max_rows:
-                    raise ExtractionError(f"PDF exceeds {max_rows} policy rows")
+                for label, expected_x in anchors.items():
+                    if not any(
+                        w["text"] == label
+                        and abs(w["x0"] - expected_x) < 4
+                        and abs(w["top"] - header["top"]) < 2
+                        for w in words
+                    ):
+                        raise ExtractionError(
+                            f"Unsupported column positions on page {page.page_number}"
+                        )
+                starts = sorted(
+                    [w for w in words if w["x0"] < 49 and re.fullmatch(r"F[A-Z0-9]+", w["text"])],
+                    key=lambda w: w["top"],
+                )
+                footer_top = min(
+                    (w["top"] for w in words if w["text"] in {"When", "Total"}), default=page.height
+                )
+                first_top = starts[0]["top"] if starts else footer_top
+                contacts = contact_words(words)
+                leading = line_text([w for w in contacts if header["top"] + 3 < w["top"] < first_top - 2])
+                if leading:
+                    if not rows:
+                        raise ExtractionError("Unattached text before the first policy")
+                    rows[-1]["_continuation"] = (rows[-1]["_continuation"] + " " + leading).strip()
+                for i, start in enumerate(starts):
+                    y = start["top"]
+                    end = starts[i + 1]["top"] - 2 if i + 1 < len(starts) else footer_top - 2
+                    main = sorted([w for w in words if abs(w["top"] - y) < 2], key=lambda w: w["x0"])
+                    row = {
+                        field: " ".join(w["text"] for w in main if lo <= w["x0"] < hi)
+                        for field, lo, hi in zip(TABLE_FIELDS, BOUNDS[:-1], BOUNDS[1:], strict=True)
+                    }
+                    row["_continuation"] = line_text([w for w in contacts if y + 2 < w["top"] < end])
+                    row["source_page"] = str(page.page_number)
+                    rows.append(row)
+                    if len(rows) > max_rows:
+                        raise ExtractionError(f"PDF exceeds {max_rows} policy rows")
+            finally:
+                # Continuation text has already been copied into rows.
+                page.close()
 
     for row in rows:
         continuation = row.pop("_continuation")

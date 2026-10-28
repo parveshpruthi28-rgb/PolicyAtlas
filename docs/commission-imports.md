@@ -218,3 +218,5 @@ rows remain unchanged. Re-upload a PDF to get fresh source metadata. Already
 saved policies are not changed automatically.
 
 Older pending imports without header provenance preserve saved agent codes and show a re-upload warning. Re-upload the same PDF to create a fresh v4 preview that reads its header, reusing the stored PDF. Already committed policies are updated only after you review and apply that preview. No database migration is required.
+
+Commission extraction releases each page’s layout/text caches after processing, including summary-only pages and failures. Temporary header crops used to read Agent Code are also closed immediately. Extracted rows, totals, and provenance are retained. No mapping, parser version, migration, dependency, or environment change is required for this memory optimization.
