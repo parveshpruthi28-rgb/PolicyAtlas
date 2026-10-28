@@ -90,6 +90,36 @@ describe('Policy workspace', () => {
     await user.click(screen.getByRole('button', { name: 'Family View' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => { const u = new URL(url, 'http://localhost'); return u.pathname.endsWith('/families') && !u.searchParams.has('agent_code') && !u.searchParams.has('without_agent_code') })).toBe(true))
   })
+  it('uploads policy lists through Actions and reviews address-only changes with automatic skips', async () => {
+    let submitted: unknown
+    let uploadedAddress = false
+    custom = (url, init) => {
+      if (url.pathname.endsWith('/address-imports') && init.method === 'POST') { uploadedAddress = true; return jsonResponse({ files: [{ ...uploaded, document_type: 'policy_list', status: 'processed' }] }) }
+      if (url.pathname.endsWith('/imports/import-1') && !init.method) return jsonResponse({ id: 'import-1', status: 'preview', document_type: 'policy_list', uploaded_file: uploaded, total_rows: 2, counts: { update: 1, skipped: 1 }, rows: [
+        { ...row, values: { ...record.values, address: 'New postal address' }, current_address: 'Old postal address', changes: { address: { current: 'Old postal address', incoming: 'New postal address' } } },
+        { ...row, row_id: 'unmatched', row_number: 2, values: { ...record.values, policy_number: '999999', address: 'Unmatched address' }, current_version: null, proposed_action: 'skipped', requires_decision: false, changes: {}, warnings: ['Policy number not found'] },
+      ] })
+      if (url.pathname.endsWith('/commit')) { submitted = JSON.parse(init.body as string); return jsonResponse({ id: 'import-1', status: 'committed', inserted: 0, updated: 1, unchanged: 0, skipped: 1 }) }
+    }
+    const user = await openWorkspace()
+    await user.selectOptions(screen.getByLabelText('Workspace actions'), 'update-addresses')
+    expect(screen.getByRole('dialog', { name: 'Update addresses from Policy List' })).toBeVisible()
+    await user.upload(screen.getByLabelText('Choose PDF files'), new File(['%PDF-test'], 'policy-list.pdf', { type: 'application/pdf' }))
+    await user.click(screen.getByRole('button', { name: 'Upload 1 PDF' }))
+    await user.click(await screen.findByRole('button', { name: 'Review address updates' }))
+    expect(uploadedAddress).toBe(true)
+    expect(await screen.findByRole('dialog', { name: 'Review address updates' })).toBeVisible()
+    expect(screen.getByText('Old postal address')).toBeVisible()
+    expect(screen.getByText('New postal address')).toBeVisible()
+    expect(screen.getByLabelText('Decision for row 2')).toHaveValue('skip')
+    expect(within(screen.getByLabelText('Decision for row 2')).queryByRole('option', { name: 'Apply' })).not.toBeInTheDocument()
+    expect(submitted).toBeUndefined()
+    await user.click(screen.getByRole('button', { name: 'Confirm import' }))
+    expect(screen.getByText('Only addresses will be updated. No policies will be created; all other fields stay unchanged.')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Save to policy register' }))
+    await waitFor(() => expect(submitted).toEqual({ decisions: [{ row_id: 'actual-row-id', action: 'apply', expected_version: 7 }] }))
+    expect(await screen.findByText('0 added · 1 updated · 0 unchanged · 1 skipped')).toBeVisible()
+  })
   it('creates policies with string values including leading zeros', async () => {
     let created: unknown
     custom = (url, init) => { if (url.pathname.endsWith('/policies') && init.method === 'POST') { created = JSON.parse(init.body as string); return jsonResponse(record, 201) } }

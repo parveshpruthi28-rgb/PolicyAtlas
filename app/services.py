@@ -6,6 +6,8 @@ from pydantic import ValidationError
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
+from app.address_parser import PARSER_VERSION as ADDRESS_PARSER_VERSION
+from app.address_parser import extract_addresses
 from app.commission_dates import commission_candidate, commission_values
 from app.commission_parser import (
     COMMISSION_FIELDS,
@@ -187,7 +189,8 @@ def receive_file(
     )
     session.add(upload)
     session.commit()  # Upload history survives extraction failures.
-    current_parser_version = COMMISSION_PARSER_VERSION if document_type == "commission_bill" else PARSER_VERSION
+    current_parser_version = {"commission_bill": COMMISSION_PARSER_VERSION,
+                              "policy_list": ADDRESS_PARSER_VERSION}.get(document_type, PARSER_VERSION)
     import_id = None
     lock_file_operations(session)
     upload = session.get(UploadedFile, upload.id, populate_existing=True)
@@ -238,7 +241,8 @@ def receive_file(
                 .limit(1)
             ) is not None
             outdated_parser = original_import.parser_version != current_parser_version
-            if original_import.status != "discarded" and not missing_policy and not outdated_parser:
+            address_recheck = document_type == "policy_list" and original_import.status == "committed"
+            if original_import.status != "discarded" and not missing_policy and not outdated_parser and not address_recheck:
                 upload.status = "duplicate"
                 import_id = original_import.id
         if import_id is None:
@@ -251,7 +255,8 @@ def receive_file(
                 upload.storage_path = key
             # Persist location before parsing so a failed extraction retains its original.
             session.flush()
-            parser = extract_commission if document_type == "commission_bill" else extract_nb
+            parser = {"commission_bill": extract_commission,
+                      "policy_list": extract_addresses}.get(document_type, extract_nb)
             extracted = parser(
                 data, max_pages=settings.max_pdf_pages, max_rows=settings.max_policy_rows
             )
@@ -393,6 +398,8 @@ def import_preview(session: Session, import_id: str, *, offset: int = 0, limit: 
             values, date_warnings, calculation = commission_values(values, details, policy)
             messages.extend(date_warnings)
             details = {**details, "fup_calculation": calculation}
+        elif draft.document_type == "policy_list":
+            values = {**(policy_values(policy) if policy else values), "address": row.values["address"]}
         else:
             values, preserved = nb_values(values, policy, metadata)
             if preserved:
@@ -413,6 +420,10 @@ def import_preview(session: Session, import_id: str, *, offset: int = 0, limit: 
             action = "conflict" if not row.errors else "invalid"
         if metadata and metadata.deleted_at and not row.errors:
             action = "archived"
+        if draft.document_type == "policy_list" and (not policy or not row.values["address"].strip()):
+            action = "skipped" if not row.errors else "invalid"
+            messages.append("Policy number not found; no policy will be created." if not policy
+                            else "Blank address; saved address will be kept.")
         counts[action] += 1
         result.append(
             {
@@ -426,6 +437,7 @@ def import_preview(session: Session, import_id: str, *, offset: int = 0, limit: 
                 "proposed_action": action,
                 "current_version": metadata.version if metadata else None,
                 "changes": changes,
+                **({"current_address": policy.address if policy else None} if draft.document_type == "policy_list" else {}),
                 "conflicting_import_ids": conflicts,
                 "requires_decision": action in {"update", "archived", "conflict", "invalid"},
             }
@@ -495,6 +507,11 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
     for row in selected:
         decision = decisions.get(row.id)
         overrides = decision.overrides if decision else {}
+        if draft.document_type == "policy_list":
+            if overrides:
+                raise HTTPException(422, "Address imports accept only addresses extracted from the Policy List PDF; overrides are not allowed")
+            if row.errors or not row.values.get("address", "").strip():
+                continue
         mutable = dict(overrides)
         if not row.policy_number:
             # A missing key can be supplied in staging; saved policy keys remain immutable.
@@ -520,20 +537,30 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
         ).items()
         if count > 1
     ]
-    if duplicates:
+    if duplicates and draft.document_type != "policy_list":
         raise HTTPException(409, "Select at most one row per policy number")
     # Stable lock order prevents deadlocks between imports that touch the same policies.
     numbers = sorted({values["policy_number"] for _, _, _, values in prepared})
     lock_policies(session, numbers)
     existing = existing_policies(session, numbers)
+    if draft.document_type == "policy_list":
+        prepared = [entry for entry in prepared if entry[3]["policy_number"] in existing
+                    and not existing[entry[3]["policy_number"]][1].deleted_at]
+        if len({entry[3]["policy_number"] for entry in prepared}) != len(prepared):
+            raise HTTPException(409, "Conflicting addresses: apply at most one row per policy number")
     pending = pending_rows(session, numbers, draft.id)
     plans = []
-    result = {"inserted": 0, "updated": 0, "unchanged": 0, "skipped": len(rows) - len(selected)}
+    result = {"inserted": 0, "updated": 0, "unchanged": 0, "skipped": len(rows) - len(prepared)}
     for row, decision, overrides, incoming in prepared:
         policy, metadata = existing.get(incoming["policy_number"], (None, None))
+        if draft.document_type == "policy_list":
+            if policy is None or metadata.deleted_at:
+                result["skipped"] += 1
+                continue  # Address imports can never create or restore policies.
+            incoming = {**policy_values(policy), "address": row.values["address"]}
         if draft.document_type == "commission_bill":
             incoming, _, _ = commission_values(incoming, row.source_details or {}, policy)
-        else:
+        elif draft.document_type != "policy_list":
             incoming, _ = nb_values(incoming, policy, metadata)
         if (row.source_details or {}).get("conflicting_fields") and decision is None:
             raise HTTPException(
@@ -597,7 +624,8 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
             metadata.last_import_id = draft.id
             if draft.document_type == "commission_bill":
                 metadata.updated_from_commission_bill = "yes"
-            audit(session, number, "commission_update" if draft.document_type == "commission_bill" else "import_update", actor, before, after, draft.id)
+            action = {"commission_bill": "commission_update", "policy_list": "address_update"}.get(draft.document_type, "import_update")
+            audit(session, number, action, actor, before, after, draft.id)
             result["updated"] += 1
         else:
             result["unchanged"] += 1

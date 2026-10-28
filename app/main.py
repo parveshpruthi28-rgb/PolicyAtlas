@@ -220,6 +220,13 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
     ):
         return receive_pdf_batch(request, files, actor, "commission_bill")
 
+    @application.post("/api/v1/address-imports", tags=["imports"], summary="Upload Policy Lists for address-only updates",
+                      description="Accepts the BLISS Policy Statement layout. Only existing active policies can have their address updated, after review and explicit version-checked confirmation. No policy creation or other field updates.")
+    def upload_address_pdfs(request: Request,
+                            files: Annotated[list[PDFUpload], File(description="Select Policy List PDFs for address updates only.")],
+                            actor: UserDep):
+        return receive_pdf_batch(request, files, actor, "policy_list")
+
     @application.get("/api/v1/imports", tags=["imports"])
     def list_imports(
         session: SessionDep,
@@ -297,7 +304,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         limit: int = Query(50, ge=1, le=200),
         search: str = Query("", max_length=200),
         status: Literal["pending", "processed", "committed", "duplicate", "failed", "discarded"] | None = None,
-        document_type: Literal["nb_statement", "commission_bill"] | None = None,
+        document_type: Literal["nb_statement", "commission_bill", "policy_list"] | None = None,
     ):
         query = select(UploadedFile)
         if search:

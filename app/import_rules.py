@@ -31,6 +31,8 @@ def nb_values(values: dict, policy: Policy | None, metadata: PolicyMetadata | No
 
 
 def import_write_fields(document_type: str, metadata: PolicyMetadata | None) -> set[str]:
+    if document_type == "policy_list":
+        return {"policy_number", "address"}
     if document_type == "commission_bill":
         return set(COMMISSION_FIELDS)
     if has_commission_source(metadata):

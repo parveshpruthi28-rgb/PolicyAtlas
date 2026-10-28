@@ -173,6 +173,12 @@ partial-content hash. Parsing is synchronous and bounded; this version has no jo
 queue or live progress updates. A process interruption may leave a `pending` history
 entry; upload the file again to retry.
 
+## Address updates from Policy Lists
+
+Use **Actions → Update addresses** to update only addresses of matching existing
+policies from BLISS Policy List PDFs. No policies are created. Review the current
+and new address before saving. See [address-import behavior and deployment](docs/address-imports.md).
+
 ## Policy API
 
 All policy fields in request bodies must be JSON strings, including amounts.
@@ -180,6 +186,7 @@ Numbers, booleans and null are rejected instead of coerced.
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
+| POST | `/api/v1/address-imports` | Stage address-only updates from Policy List PDFs; no new policies |
 | GET | `/api/v1/policies` | Search, exact agency/mode/FUP-date filtering, pagination, text sorting |
 | GET | `/api/v1/agent-codes` | Distinct agency codes and whether unassigned policies exist |
 | GET | `/api/v1/families` | Search all policy fields and show all policies sharing each matching F Code |
