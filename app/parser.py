@@ -9,7 +9,7 @@ from decimal import Decimal, InvalidOperation
 
 import pdfplumber
 
-PARSER_VERSION = "nb-statement-v1"
+PARSER_VERSION = "nb-statement-v2"
 TABLE_FIELDS = (
     "f_code",
     "policy_holder",
@@ -54,6 +54,24 @@ def line_text(words: list[dict]) -> str:
     return " ".join(
         " ".join(w["text"] for w in sorted(ws, key=lambda w: w["x0"])) for _, ws in lines
     )
+
+
+def contact_words(words: list[dict]) -> list[dict]:
+    """Exclude NEFT issue annotations without truncating long contact lines."""
+    excluded = set()
+    for index, word in enumerate(words):
+        if word["text"] != "ISSUED" or abs(word["x0"] - 627) > 4:
+            continue
+        on = next((i for i, candidate in enumerate(words)
+                   if candidate["text"] == "ON" and abs(candidate["x0"] - 661.6) < 4
+                   and abs(candidate["top"] - word["top"]) < 2), None)
+        date = next((i for i, candidate in enumerate(words)
+                     if re.fullmatch(r"-|\d{2}/\d{2}/\d{4}", candidate["text"])
+                     and abs(candidate["x0"] - 676.8) < 4
+                     and abs(candidate["top"] - word["top"]) < 2), None)
+        if on is not None and date is not None:
+            excluded.update((index, on, date))
+    return [word for index, word in enumerate(words) if index not in excluded]
 
 
 def value_warnings(row: dict[str, str]) -> list[str]:
@@ -138,7 +156,8 @@ def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
                 (w["top"] for w in words if w["text"] in {"When", "Total"}), default=page.height
             )
             first_top = starts[0]["top"] if starts else footer_top
-            leading = line_text([w for w in words if header["top"] + 3 < w["top"] < first_top - 2])
+            contacts = contact_words(words)
+            leading = line_text([w for w in contacts if header["top"] + 3 < w["top"] < first_top - 2])
             if leading:
                 if not rows:
                     raise ExtractionError("Unattached text before the first policy")
@@ -151,7 +170,7 @@ def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
                     field: " ".join(w["text"] for w in main if lo <= w["x0"] < hi)
                     for field, lo, hi in zip(TABLE_FIELDS, BOUNDS[:-1], BOUNDS[1:], strict=True)
                 }
-                row["_continuation"] = line_text([w for w in words if y + 2 < w["top"] < end])
+                row["_continuation"] = line_text([w for w in contacts if y + 2 < w["top"] < end])
                 row["source_page"] = str(page.page_number)
                 rows.append(row)
                 if len(rows) > max_rows:

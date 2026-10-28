@@ -237,8 +237,8 @@ def receive_file(
                 )
                 .limit(1)
             ) is not None
-            outdated_commission = document_type == "commission_bill" and original_import.parser_version != current_parser_version
-            if original_import.status != "discarded" and not missing_policy and not outdated_commission:
+            outdated_parser = original_import.parser_version != current_parser_version
+            if original_import.status != "discarded" and not missing_policy and not outdated_parser:
                 upload.status = "duplicate"
                 import_id = original_import.id
         if import_id is None:

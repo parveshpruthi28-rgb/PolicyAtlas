@@ -30,6 +30,35 @@ def clear(client, count):
     assert result.status_code == 200, result.text
 
 
+def test_outdated_nb_reupload_creates_fresh_review_for_corrected_contacts(client, postgres_engine):
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from app.models import Import, ImportRow
+    from app.parser import PARSER_VERSION
+
+    source = ('/api/v1/imports', make_pdf([example()], neft_issued='-'), 'nb_statement')
+    old = upload_source(client, source)
+    with Session(postgres_engine) as session:
+        session.get(Import, old['import_id']).parser_version = 'nb-statement-v1'
+        raw = session.scalar(select(ImportRow).where(ImportRow.import_id == old['import_id']))
+        raw.values = {**raw.values, 'mobile': example()['mobile'] + ' ISSUED ON -'}
+        session.commit()
+    assert client.post(f"/api/v1/imports/{old['import_id']}/commit", json={}).status_code == 200
+    fresh = upload_source(client, source)
+    assert fresh['import_id'] != old['import_id']
+    assert fresh['duplicate_of_id'] == old['id']
+    preview = client.get(f"/api/v1/imports/{fresh['import_id']}").json()
+    assert preview['parser_version'] == PARSER_VERSION
+    row = preview['rows'][0]
+    assert row['values']['mobile'] == example()['mobile']
+    assert row['requires_decision']
+    assert client.post(f"/api/v1/imports/{fresh['import_id']}/commit", json={'decisions': [{
+        'row_id': row['row_id'], 'action': 'apply', 'expected_version': row['current_version'],
+    }]}).status_code == 200
+    assert client.get('/api/v1/policies/000000001').json()['values']['mobile'] == example()['mobile']
+
+
 def test_same_pdf_can_restore_deleted_policies_without_replaying_old_commit(client, source):
     original = upload_source(client, source)
     endpoint = f"/api/v1/imports/{original['import_id']}/commit"

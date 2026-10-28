@@ -5,7 +5,8 @@ from reportlab.pdfgen.canvas import Canvas
 from app.parser import TABLE_FIELDS
 
 
-def make_pdf(records: list[dict[str, str]], *, totals_adjustment: int = 0) -> bytes:
+def make_pdf(records: list[dict[str, str]], *, totals_adjustment: int = 0,
+             neft_issued: str | None = None, wrap_contacts: bool = False) -> bytes:
     """A synthetic report in the supported layout, containing no personal data."""
     output = BytesIO()
     canvas = Canvas(output, pagesize=(841.92, 595.32), invariant=True)
@@ -38,8 +39,15 @@ def make_pdf(records: list[dict[str, str]], *, totals_adjustment: int = 0) -> by
         y = 530 - index * 32
         for field, x in zip(TABLE_FIELDS, positions, strict=True):
             canvas.drawString(x, y, values.get(field, ""))
-        continuation = f"{values.get('address', '')}, email-{values.get('email', '')}, Mobile-{values.get('mobile', '')}"
+        continuation = f"{values.get('address', '')}, email-{values.get('email', '')},"
+        if wrap_contacts:
+            canvas.drawString(54, y - 22, f"Mobile-{values.get('mobile', '')}")
+        else:
+            continuation += f" Mobile-{values.get('mobile', '')}"
         canvas.drawString(54, y - 12, continuation)
+        if neft_issued is not None:
+            for x, value in [(627, "ISSUED"), (661.6, "ON"), (676.8, neft_issued)]:
+                canvas.drawString(x, y - 12, value)
     totals = [
         sum(int(r.get(field, "0")) for r in records)
         for field in ("sum_assured", "base_premium", "total_premium")

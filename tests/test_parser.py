@@ -48,6 +48,36 @@ def test_unreadable_pdf():
         extract_nb(b"%PDF-invalid")
 
 
+@pytest.mark.parametrize("wrapped", [False, True])
+@pytest.mark.parametrize("issued", ["-", "01/02/2025"])
+def test_neft_annotations_do_not_break_or_pollute_contact_fields(wrapped, issued):
+    original = example(neft="N", email="sample@example.test", mobile="0000123456")
+    row = extract_nb(make_pdf([original], neft_issued=issued, wrap_contacts=wrapped)).rows[0]
+    for key in ("address", "email", "mobile", "neft"):
+        assert row[key] == original[key]
+
+
+def test_neft_annotation_text_in_real_contact_values_is_preserved():
+    original = example(address="ISSUED ON - Example Street", email="issued@example.test")
+    row = extract_nb(make_pdf([original], neft_issued="-")).rows[0]
+    assert row["address"] == original["address"]
+    assert row["email"] == original["email"]
+    assert row["mobile"] == original["mobile"]
+
+
+def test_new_private_sample_reconciles_contacts_and_cross_page_continuation():
+    sample = os.environ.get("NB_CONTACT_SAMPLE_PDF")
+    if not sample:
+        pytest.skip("Set NB_CONTACT_SAMPLE_PDF for the additional private NB sample")
+    result = extract_nb(Path(sample).read_bytes())
+    assert len(result.rows) == result.controls["policies"] == 251
+    assert all("ISSUED ON" not in row[key] for row in result.rows for key in ("address", "email", "mobile"))
+    assert all(isinstance(value, str) for row in result.rows for value in row.values())
+    last_on_seven = [row for row in result.rows if row["source_page"] == "7"][-1]
+    assert last_on_seven["address"]  # Its continuation starts on page 8.
+    assert last_on_seven["email"] == last_on_seven["mobile"] == ""
+
+
 def test_real_sample_matches_previous_csv():
     sample = os.environ.get("SAMPLE_PDF")
     if not sample:

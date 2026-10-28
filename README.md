@@ -147,6 +147,12 @@ Unknown layouts, scans without a text layer, corrupt PDFs, and password-protecte
 PDFs produce file-specific errors. Additional report types can get separate parsers
 and map their records into new tables keyed by `policy_number`.
 
+NB parser `nb-statement-v2` excludes positioned NEFT `ISSUED ON -`/date notes
+from contact continuations, including wrapped email/mobile lines. It preserves
+the NEFT flag and genuine contact text. Re-upload PDFs parsed by an older version
+to obtain a fresh review with corrected contacts; policies change only on commit.
+Failed uploads can also be retried normally. No schema migration is required.
+
 Dates, amounts, phone numbers, and codes are stored as extracted strings. There
 is no date conversion, monetary rounding, or leading-zero removal. Layout whitespace
 and line wrapping are normalized during extraction, and the contact labels
