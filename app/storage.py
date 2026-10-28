@@ -116,3 +116,28 @@ class FileStorage:
             return self._local_path(key).read_bytes()
         except OSError as exc:
             raise StorageError("Original PDF is unavailable") from exc
+
+    def delete_many(self, keys: list[str]) -> None:
+        """Remove only tracked objects, idempotently; never empty a shared bucket."""
+        keys = sorted(set(keys))
+        if self.settings.file_storage == "supabase":
+            base = self.settings.supabase_url.rstrip("/")
+            bucket = quote(self.settings.supabase_storage_bucket, safe="")
+            try:
+                for start in range(0, len(keys), 100):
+                    response = httpx.request(
+                        "DELETE", f"{base}/storage/v1/object/{bucket}",
+                        headers=self._remote_headers(), json={"prefixes": keys[start:start + 100]},
+                        timeout=30,
+                    )
+                    response.raise_for_status()
+            except httpx.HTTPError as exc:
+                raise StorageError("Private PDF deletion is unavailable") from exc
+        else:
+            # Validate every path before deleting any files.
+            paths = [self._local_path(key) for key in keys]
+            try:
+                for path in paths:
+                    path.unlink(missing_ok=True)
+            except OSError as exc:
+                raise StorageError("Local PDF deletion is unavailable") from exc

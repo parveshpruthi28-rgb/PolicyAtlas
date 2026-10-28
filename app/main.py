@@ -28,10 +28,14 @@ from app.auth import current_user
 from app.config import Settings, get_settings
 from app.db import get_session, make_engine, make_session_factory
 from app.families import family_search
+from app.file_locks import lock_file_operations
+from app.file_maintenance import delete_all_files
 from app.models import Import, Policy, PolicyChange, PolicyMetadata, UploadedFile, now
 from app.schemas import (
     CommitRequest,
     CommitResult,
+    DeleteAllFilesRequest,
+    DeleteAllFilesResult,
     DeleteAllPoliciesRequest,
     DeleteAllPoliciesResult,
     DiscardImportResult,
@@ -324,6 +328,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
 
     @application.get("/api/v1/uploaded-files/{file_id}/download", tags=["files"])
     def download(file_id: str, request: Request, session: SessionDep, actor: UserDep):
+        lock_file_operations(session)
         upload = session.get(UploadedFile, file_id)
         if not upload or not upload.storage_path:
             raise HTTPException(404, "Stored PDF not found")
@@ -337,6 +342,20 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
                 "X-Content-Type-Options": "nosniff",
             },
         )
+
+    @application.delete(
+        "/api/v1/maintenance/files", tags=["maintenance"], response_model=DeleteAllFilesResult,
+        summary="Permanently delete all uploaded PDFs and import records",
+        description=(
+            "Backend only, across all agencies. Deletes tracked PDF objects, upload history, "
+            "imports and extracted rows. Keeps policies and policy audit snapshots, clearing "
+            "their import links. Requires DELETE_ALL_FILES and the unfiltered uploaded-files total. "
+            "Storage and PostgreSQL are separate systems: a failed cleanup can remove some PDFs "
+            "while retaining database records for an idempotent retry."
+        ),
+    )
+    def clear_files(body: DeleteAllFilesRequest, request: Request, session: SessionDep, actor: UserDep):
+        return delete_all_files(session, request.app.state.storage, body)
 
     @application.delete(
         "/api/v1/maintenance/policies",

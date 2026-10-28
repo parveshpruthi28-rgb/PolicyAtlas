@@ -62,6 +62,21 @@ class DeleteAllPoliciesResult(BaseModel):
     deleted_changes: int
 
 
+class DeleteAllFilesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirmation: Literal["DELETE_ALL_FILES"]
+    expected_file_count: int = Field(ge=0, strict=True)
+
+
+class DeleteAllFilesResult(BaseModel):
+    deleted_files: int
+    cleared_storage_paths: int
+    deleted_imports: int
+    deleted_import_rows: int
+    detached_policy_metadata: int
+    detached_policy_changes: int
+
+
 class RowDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
     row_id: str

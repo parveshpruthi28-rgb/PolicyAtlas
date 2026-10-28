@@ -15,6 +15,7 @@ from app.commission_parser import (
     PARSER_VERSION as COMMISSION_PARSER_VERSION,
 )
 from app.config import Settings
+from app.file_locks import lock_file_operations
 from app.import_rules import import_write_fields, nb_values
 from app.models import (
     Import,
@@ -174,6 +175,7 @@ def receive_file(
     actual_size: int | None = None,
     document_type: str = "nb_statement",
 ) -> dict:
+    lock_file_operations(session)
     upload = UploadedFile(
         id=new_id(),
         original_filename=filename,
@@ -187,6 +189,10 @@ def receive_file(
     session.commit()  # Upload history survives extraction failures.
     current_parser_version = COMMISSION_PARSER_VERSION if document_type == "commission_bill" else PARSER_VERSION
     import_id = None
+    lock_file_operations(session)
+    upload = session.get(UploadedFile, upload.id, populate_existing=True)
+    if upload is None:
+        raise HTTPException(409, "Upload was removed during file cleanup; upload the PDF again")
     try:
         if rejection:
             raise ExtractionError(rejection)
@@ -442,6 +448,7 @@ def import_preview(session: Session, import_id: str, *, offset: int = 0, limit: 
 
 
 def discard_import(session: Session, import_id: str, actor: str) -> dict:
+    lock_file_operations(session)
     # The commit path takes the same row lock: the whole import is either
     # committed or discarded, never partially saved by racing requests.
     draft = session.scalar(select(Import).where(Import.id == import_id).with_for_update())
@@ -461,6 +468,7 @@ def discard_import(session: Session, import_id: str, actor: str) -> dict:
 
 
 def commit_import(session: Session, import_id: str, request: CommitRequest, actor: str) -> dict:
+    lock_file_operations(session)
     draft = session.scalar(select(Import).where(Import.id == import_id).with_for_update())
     if not draft:
         raise HTTPException(404, "Import not found")

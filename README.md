@@ -179,6 +179,7 @@ Numbers, booleans and null are rejected instead of coerced.
 | GET | `/api/v1/families` | Search all policy fields and show all policies sharing each matching F Code |
 | GET | `/api/v1/fcode-transfers/candidates` | Filter active policies for transfer source/destination selection |
 | POST | `/api/v1/fcode-transfers` | Atomically assign selected policies to an existing or new F Code |
+| DELETE | `/api/v1/maintenance/files` | Permanently remove tracked PDFs, upload history, and imports; keeps policies |
 | DELETE | `/api/v1/maintenance/policies` | Permanently clear all policy rows and dependent metadata/history; backend only |
 | POST | `/api/v1/policies` | Create a policy; `policy_number` is required |
 | GET | `/api/v1/policies/{policy_number}` | Read values and metadata |
@@ -219,6 +220,16 @@ policy search, families, and their premium totals. See [agency filtering](docs/f
 
 Use [Actions → Transfer F Code](docs/fcode-transfers.md) to select policies with
 checkboxes and move them to an existing or manually entered family code.
+
+## Clear all uploaded files (backend maintenance)
+
+Use `DELETE /api/v1/maintenance/files` with normal bearer authentication and
+`{"confirmation":"DELETE_ALL_FILES","expected_file_count":12}`, replacing `12`
+with the unfiltered total from `GET /api/v1/uploaded-files?limit=1`.
+This permanently removes tracked stored PDFs, upload history, and import rows
+across all agencies. Saved policies and audit snapshots stay; their import
+links are cleared. There is no UI button. See [cleanup instructions and retry
+behavior](docs/delete-all-files.md) before using it. No database migration is needed.
 
 ## Clear all policies (backend maintenance)
 
