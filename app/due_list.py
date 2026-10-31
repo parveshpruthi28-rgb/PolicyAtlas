@@ -21,8 +21,8 @@ def current_month() -> tuple[date, date]:
 
 
 def maximum_end_date(start: date) -> date:
-    """Six calendar months, with both selected dates included."""
-    year, month = divmod(start.year * 12 + start.month - 1 + 6, 12)
+    """Three calendar months, with both selected dates included."""
+    year, month = divmod(start.year * 12 + start.month - 1 + 3, 12)
     month += 1
     if year > date.max.year:
         return date.max
@@ -39,11 +39,11 @@ def due_range(start: date | None, end: date | None) -> tuple[date, date]:
     if end < start:
         raise HTTPException(422, "End date must be on or after start date")
     if end > maximum_end_date(start):
-        raise HTTPException(422, "Date range cannot exceed six calendar months")
+        raise HTTPException(422, "Date range cannot exceed three calendar months")
     return start, end
 
 
-def parse_fup(value: str) -> date | None:
+def parse_policy_date(value: str) -> date | None:
     value = value.strip()
     if match := re.fullmatch(r"([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})", value):
         day, month, year = map(int, match.groups())
@@ -99,6 +99,7 @@ def due_policies(
     without_agent_code: bool = False,
     sort_by: str = "fup_date",
     descending: bool = False,
+    date_field: Literal["fup_date", "commencement_date"] = "fup_date",
 ) -> dict:
     predicates = [agency_predicate(agent_code, without_agent_code)]
     if not include_archived:
@@ -125,12 +126,14 @@ def due_policies(
     # recognize valid dates safely; invalid PostgreSQL date casts would abort
     # the whole query. Full policy values are fetched only for the selected page.
     candidates = session.execute(
-        select(Policy.policy_number, Policy.fup_date).join(PolicyMetadata).where(*predicates)
+        select(Policy.policy_number, getattr(Policy, date_field))
+        .join(PolicyMetadata)
+        .where(*predicates)
     )
     matching = {}
     unavailable = 0
     for number, value in candidates:
-        parsed = parse_fup(value)
+        parsed = parse_policy_date(value)
         if parsed is None:
             unavailable += 1
         elif start <= parsed <= end:
@@ -139,7 +142,7 @@ def due_policies(
     items = []
     if matching:
         query = select(Policy, PolicyMetadata).join(PolicyMetadata).where(*predicates)
-        if sort_by == "fup_date":
+        if sort_by == date_field:
             # Stable policy-number tie-breaker, also for descending dates.
             ordered = sorted(sorted(matching), key=matching.__getitem__, reverse=descending)
             page = ordered[offset:] if limit is None else ordered[offset : offset + limit]
@@ -166,5 +169,7 @@ def due_policies(
         "offset": offset,
         "limit": limit,
         "items": items,
-        "unavailable_fup_count": unavailable,
+        "unavailable_fup_count"
+        if date_field == "fup_date"
+        else "unavailable_commencement_count": unavailable,
     }

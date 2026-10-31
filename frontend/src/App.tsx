@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, ArrowUpRight, CalendarDays, Check, FileStack, Files, FolderUp, LayoutList, LogOut, Plus, RefreshCw, ShieldCheck, UsersRound, X } from 'lucide-react'
+import { Archive, ArrowUpRight, BriefcaseBusiness, CalendarDays, Check, FileStack, Files, FolderUp, LayoutList, LogOut, Plus, RefreshCw, ShieldCheck, UsersRound, X } from 'lucide-react'
 import { AuthGate, Brand, useAuth } from './auth'
 import { ApiError, request, timestamp } from './lib'
 import { agencyParams } from './agency'
@@ -13,10 +13,12 @@ import ReviewModal from './components/ReviewModal'
 import Families from './components/Families'
 import TransferFCodeModal from './components/TransferFCodeModal'
 import DueList from './components/DueList'
+import NewBusiness from './components/NewBusiness'
 
 const pageDetails = {
   policies: { label: 'Policies', title: 'Your policy workspace', description: 'Every policy in place. Every detail within reach.' },
   due: { label: 'Due List', title: 'Your upcoming dues', description: 'See which policies have FUP dates in the period you choose.' },
+  business: { label: 'New Business', title: 'Your new business', description: 'See the policies that commenced in your selected year.' },
   families: { label: 'Family View', title: 'The whole family, together', description: 'One search brings every policy in the family into view.' },
   files: { label: 'Uploaded files', title: 'Your document library', description: 'Every upload, its original document, and what happened next.' },
 }
@@ -51,6 +53,7 @@ function Workspace() {
     <aside className="sidebar"><Brand /><div className="workspace-label"><span className="workspace-avatar">P</span><span>Family workspace<small>Private · Policy management</small></span><ShieldCheck size={15} /></div>
       <div className="nav-caption">WORKSPACE</div><nav aria-label="Main navigation"><button className={`nav-item ${page === 'policies' ? 'selected' : ''}`} onClick={() => setPage('policies')}><LayoutList size={19} />Policies<span className="nav-count">{overview.data?.active ?? '—'}</span></button>
         <button className={`nav-item ${page === 'due' ? 'selected' : ''}`} onClick={() => setPage('due')}><CalendarDays size={19} />Due List</button>
+        <button className={`nav-item ${page === 'business' ? 'selected' : ''}`} onClick={() => setPage('business')}><BriefcaseBusiness size={19} />New Business</button>
         <button className={`nav-item ${page === 'families' ? 'selected' : ''}`} onClick={() => setPage('families')}><UsersRound size={19} />Family View</button>
         <button className={`nav-item ${page === 'files' ? 'selected' : ''}`} onClick={() => setPage('files')}><Files size={19} />Uploaded files<span className="nav-count">{overview.data?.files ?? '—'}</span></button></nav>
       <div className="sidebar-tip"><div className="tip-icon"><FolderUp size={23} /></div><h3>Less typing.<br />More clarity.</h3><p>Bring your PDF statements.<br />We’ll organize the details.</p><button onClick={() => setUploading('nb_statement')}>Upload a statement<ArrowUpRight size={16} /></button></div>
@@ -69,7 +72,7 @@ function Workspace() {
         {!!signoutError && <ErrorNotice error={signoutError} />}
         {accessError ? <div className="panel access-panel"><ErrorNotice error={overview.error} /><p>Sign in with an approved account. A local development token works only with a local development backend.</p><button className="button" onClick={() => void signOut().catch(setSignoutError)}>Return to sign in</button></div> : <>
           {overview.error && <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />}
-          {page === 'policies' ? <Policies key="register" agency={agency} creating={creating} onCreatingChange={setCreating} onUpload={() => setUploading('nb_statement')} notify={notify} /> : page === 'due' ? <DueList agency={agency} notify={notify} /> : page === 'families' ? <Families agency={agency} notify={notify} /> : <FileLibrary onReview={setReview} onUpload={() => setUploading('nb_statement')} notify={notify} />}
+          {page === 'policies' ? <Policies key="register" agency={agency} creating={creating} onCreatingChange={setCreating} onUpload={() => setUploading('nb_statement')} notify={notify} /> : page === 'due' ? <DueList agency={agency} notify={notify} /> : page === 'business' ? <NewBusiness agency={agency} notify={notify} /> : page === 'families' ? <Families agency={agency} notify={notify} /> : <FileLibrary onReview={setReview} onUpload={() => setUploading('nb_statement')} notify={notify} />}
         </>}
         <footer className="page-footer"><span><ShieldCheck size={14} />Your original policy values are preserved.</span><span>{overview.dataUpdatedAt ? `Updated ${timestamp(new Date(overview.dataUpdatedAt).toISOString())}` : 'PolicyAtlas · Your policy workspace'}</span></footer>
       </main>

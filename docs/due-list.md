@@ -10,9 +10,9 @@ future installments from the payment mode or change any policy values.
 - **Current month** returns to the current month at the time the button is used.
 - **Custom dates** opens From/To fields. Both selected dates are included. Click
   **Apply range** to use the dates; editing the draft does not change the results.
-- Custom ranges are limited to six calendar months in both the UI and API. For
-  example, 1 January through 30 June is allowed; extending it to 1 July is rejected.
-  The last allowed day is the day before the start date plus six calendar months,
+- Custom ranges are limited to three calendar months in both the UI and API. For
+  example, 1 January through 31 March is allowed; extending it to 1 April is rejected.
+  The last allowed day is the day before the start date plus three calendar months,
   with the day clamped to the destination month's final day where necessary.
 
 The view follows the shared **Agency / Agent code** selector. Archived policies
@@ -68,7 +68,7 @@ Parameters:
 
 The response includes `date_from`, `date_to`, `total`, `offset`, `limit`, `items`,
 and `unavailable_fup_count`. It rejects invalid dates, reversed ranges, and ranges
-over six months with HTTP 422, even if the request bypasses the frontend controls.
+over three months with HTTP 422, even if the request bypasses the frontend controls.
 
 For the current text-based schema, the backend reads only policy IDs and FUP
 values within the selected filters to interpret dates safely, then retrieves full
@@ -103,5 +103,5 @@ npm test -- src/test/due-list.test.tsx
 ```
 
 Tests cover inclusive boundaries, invalid source dates, leap years, India-time
-defaults, six-month limits, chronological pagination, agency and other filters,
+defaults, three-month limits, chronological pagination, agency and other filters,
 authentication, custom-date drafts, and the existing policy detail view.

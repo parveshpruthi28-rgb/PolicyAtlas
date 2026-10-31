@@ -28,7 +28,7 @@ export function monthRange(offset = 0, now = new Date()): DueRange {
 export function maximumEndDate(from: string) {
   const start = parseDate(from)
   if (!start) return ''
-  const first = utcDate(start.getUTCFullYear(), start.getUTCMonth() + 6, 1)
+  const first = utcDate(start.getUTCFullYear(), start.getUTCMonth() + 3, 1)
   if (first.getUTCFullYear() > 9999) return '9999-12-31'
   const lastDay = utcDate(first.getUTCFullYear(), first.getUTCMonth() + 1, 0).getUTCDate()
   const end = utcDate(first.getUTCFullYear(), first.getUTCMonth(), Math.min(start.getUTCDate(), lastDay))
@@ -39,7 +39,7 @@ export function maximumEndDate(from: string) {
 export function rangeError(range: DueRange) {
   if (!parseDate(range.from) || !parseDate(range.to)) return 'Choose a valid start date and end date.'
   if (range.to < range.from) return 'End date must be on or after start date.'
-  if (range.to > maximumEndDate(range.from)) return 'Date range cannot exceed six calendar months.'
+  if (range.to > maximumEndDate(range.from)) return 'Date range cannot exceed three calendar months.'
   return ''
 }
 

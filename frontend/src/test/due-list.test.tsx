@@ -143,26 +143,26 @@ describe('Due List', () => {
     await waitFor(() => expect(latestParams().get('date_from')).toBe('2026-10-01'))
   })
 
-  it('applies valid custom dates explicitly and prevents ranges over six calendar months', async () => {
+  it('applies valid custom dates explicitly and prevents ranges over three calendar months', async () => {
     const user = await openDueList()
     await user.click(screen.getByRole('button', { name: 'Custom dates' }))
     const count = requests().length
-    fireEvent.change(screen.getByLabelText('FUP start date'), { target: { value: '2026-05-01' } })
+    fireEvent.change(screen.getByLabelText('FUP start date'), { target: { value: '2026-08-01' } })
     fireEvent.change(screen.getByLabelText('FUP end date'), { target: { value: '2026-11-01' } })
-    expect(screen.getByRole('alert')).toHaveTextContent('Date range cannot exceed six calendar months.')
+    expect(screen.getByRole('alert')).toHaveTextContent('Date range cannot exceed three calendar months.')
     expect(screen.getByRole('button', { name: 'Apply range' })).toBeDisabled()
     expect(requests()).toHaveLength(count)
     fireEvent.change(screen.getByLabelText('FUP end date'), { target: { value: '2026-10-31' } })
     await user.click(screen.getByRole('button', { name: 'Apply range' }))
     await waitFor(() => {
-      expect(latestParams().get('date_from')).toBe('2026-05-01')
+      expect(latestParams().get('date_from')).toBe('2026-08-01')
       expect(latestParams().get('date_to')).toBe('2026-10-31')
     })
-    expect(screen.getByText('1 May 2026 – 31 Oct 2026')).toBeVisible()
+    expect(screen.getByText('1 Aug 2026 – 31 Oct 2026')).toBeVisible()
     fireEvent.change(screen.getByLabelText('FUP start date'), { target: { value: '2026-11-01' } })
     expect(screen.getByRole('alert')).toHaveTextContent('End date must be on or after start date.')
     expect(screen.getByRole('button', { name: 'Apply range' })).toBeDisabled()
-    expect(latestParams().get('date_from')).toBe('2026-05-01')
+    expect(latestParams().get('date_from')).toBe('2026-08-01')
   })
 
   it('combines dates with agency, search, archive, and chronological sorting', async () => {
@@ -215,12 +215,12 @@ describe('Due date calendar boundaries', () => {
     expect(monthRange(-1, new Date('2027-01-02T00:00:00Z'))).toEqual({ from: '2026-12-01', to: '2026-12-31' })
     expect(monthRange(-1, new Date('2024-03-02T00:00:00Z'))).toEqual({ from: '2024-02-01', to: '2024-02-29' })
   })
-  it('uses the same six-month boundary as the API and rejects missing or invalid dates', () => {
-    expect(maximumEndDate('2026-01-01')).toBe('2026-06-30')
-    expect(maximumEndDate('2026-10-31')).toBe('2027-04-29')
-    expect(rangeError({ from: '2026-01-01', to: '2026-06-30' })).toBe('')
-    expect(rangeError({ from: '2026-01-01', to: '2026-07-01' })).toContain('six calendar months')
-    expect(rangeError({ from: '', to: '2026-06-30' })).toContain('valid start date')
+  it('uses the same three-month boundary as the API and rejects missing or invalid dates', () => {
+    expect(maximumEndDate('2026-01-01')).toBe('2026-03-31')
+    expect(maximumEndDate('2026-10-31')).toBe('2027-01-30')
+    expect(rangeError({ from: '2026-01-01', to: '2026-03-31' })).toBe('')
+    expect(rangeError({ from: '2026-01-01', to: '2026-04-01' })).toContain('three calendar months')
+    expect(rangeError({ from: '', to: '2026-03-31' })).toContain('valid start date')
     expect(rangeError({ from: '2026-02-30', to: '2026-03-31' })).toContain('valid start date')
   })
 })

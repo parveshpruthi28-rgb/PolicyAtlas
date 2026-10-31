@@ -4,7 +4,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.due_list import current_month, due_range, maximum_end_date, parse_fup
+from app.due_list import current_month, due_range, maximum_end_date, parse_policy_date
 from app.models import PolicyMetadata
 
 ENDPOINT = "/api/v1/due-list"
@@ -29,7 +29,7 @@ ENDPOINT = "/api/v1/due-list"
     ],
 )
 def test_fup_dates_are_interpreted_without_rolling_invalid_dates_forward(text, expected):
-    assert parse_fup(text) == expected
+    assert parse_policy_date(text) == expected
 
 
 @pytest.mark.parametrize(
@@ -54,16 +54,16 @@ def test_default_month_uses_indian_time_and_real_calendar_boundaries(
     assert due_range(None, None) == expected
 
 
-def test_six_calendar_month_limit_is_inclusive_and_bounded_at_end_of_month():
-    assert maximum_end_date(date(2026, 1, 1)) == date(2026, 6, 30)
-    assert maximum_end_date(date(2026, 10, 31)) == date(2027, 4, 29)
+def test_three_calendar_month_limit_is_inclusive_and_bounded_at_end_of_month():
+    assert maximum_end_date(date(2026, 1, 1)) == date(2026, 3, 31)
+    assert maximum_end_date(date(2026, 10, 31)) == date(2027, 1, 30)
     assert maximum_end_date(date(9999, 10, 1)) == date.max
-    assert due_range(date(2026, 1, 1), date(2026, 6, 30)) == (date(2026, 1, 1), date(2026, 6, 30))
+    assert due_range(date(2026, 1, 1), date(2026, 3, 31)) == (date(2026, 1, 1), date(2026, 3, 31))
     for start, end in [
         (date(2026, 1, 1), None),
         (None, date(2026, 1, 1)),
         (date(2026, 2, 1), date(2026, 1, 31)),
-        (date(2026, 1, 1), date(2026, 7, 1)),
+        (date(2026, 1, 1), date(2026, 4, 1)),
     ]:
         with pytest.raises(HTTPException) as error:
             due_range(start, end)
@@ -203,7 +203,7 @@ def test_default_endpoint_and_changes_to_fup_are_reflected(client, monkeypatch):
         {"date_from": "2026-01-01"},
         {"date_to": "2026-01-31"},
         {"date_from": "2026-02-01", "date_to": "2026-01-31"},
-        {"date_from": "2026-01-01", "date_to": "2026-07-01"},
+        {"date_from": "2026-01-01", "date_to": "2026-04-01"},
         {"date_from": "2026-02-30", "date_to": "2026-03-01"},
         {"limit": 201},
         {"limit": 0},

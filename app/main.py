@@ -33,6 +33,7 @@ from app.families import family_search
 from app.file_locks import lock_file_operations
 from app.file_maintenance import delete_all_files
 from app.models import Import, Policy, PolicyChange, PolicyMetadata, UploadedFile, now
+from app.new_business import new_business_policies
 from app.schemas import (
     CommitRequest,
     CommitResult,
@@ -392,7 +393,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
 
     @application.get(
         "/api/v1/due-list", tags=["policies"],
-        summary="Policies with FUP dates in an inclusive range of up to six calendar months",
+        summary="Policies with FUP dates in an inclusive range of up to three calendar months",
         description="Defaults to the current month in Asia/Kolkata. Recognizes day/month/year and ISO dates without rewriting source values. Blank and invalid dates are excluded and counted within the selected agency and other filters.",
     )
     def list_due_policies(
@@ -428,6 +429,33 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
             media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             headers={"Content-Disposition": f'attachment; filename="{filename}"',
                      "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        )
+
+    @application.get(
+        "/api/v1/new-business", tags=["policies"],
+        summary="Policies with commencement dates in a selected calendar year",
+        description="Defaults to the current calendar year in Asia/Kolkata. Uses saved commencement dates, not FUP, upload, or record-creation dates. Blank and invalid commencement dates are excluded and counted within the selected filters.",
+    )
+    def list_new_business(
+        session: SessionDep,
+        actor: UserDep,
+        year: int | None = Query(None, ge=1, le=9999),
+        offset: int = Query(0, ge=0),
+        limit: int = Query(50, ge=1, le=200),
+        search: str = Query("", max_length=200),
+        mode: str | None = None,
+        agent_code: str | None = Query(None, max_length=10000),
+        without_agent_code: bool = False,
+        include_archived: bool = False,
+        commission_source: Literal["created", "updated", "any"] | None = None,
+        sort_by: Literal["commencement_date", "policy_number", "policy_holder"] = "commencement_date",
+        descending: bool = False,
+    ):
+        return new_business_policies(
+            session, year=year, offset=offset, limit=limit, search=search, mode=mode,
+            agent_code=agent_code, without_agent_code=without_agent_code,
+            include_archived=include_archived, commission_source=commission_source,
+            sort_by=sort_by, descending=descending,
         )
 
     @application.get("/api/v1/policies", tags=["policies"])

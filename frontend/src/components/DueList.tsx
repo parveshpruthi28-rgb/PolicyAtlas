@@ -29,7 +29,7 @@ export default function DueList({ agency, notify }: { agency: string; notify: (m
       <label className="field">From<input aria-label="FUP start date" type="date" required min="0001-01-01" max="9999-12-31" value={draft.from} onChange={event => setDraft(current => ({ ...current, from: event.target.value }))} aria-describedby="due-range-help" /></label>
       <label className="field">To<input aria-label="FUP end date" type="date" required min={draft.from || '0001-01-01'} max={maximumEndDate(draft.from) || '9999-12-31'} value={draft.to} onChange={event => setDraft(current => ({ ...current, to: event.target.value }))} aria-describedby="due-range-help" /></label>
       <button type="submit" className="button button-primary button-small" disabled={!!error}>Apply range</button>
-      <p className="due-range-help" id="due-range-help">Both dates included · Maximum six calendar months</p>
+      <p className="due-range-help" id="due-range-help">Both dates included · Maximum three calendar months</p>
       {error && <p className="due-range-error" role="alert">{error}</p>}
     </form>}
   </div>

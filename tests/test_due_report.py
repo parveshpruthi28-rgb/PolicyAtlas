@@ -178,7 +178,7 @@ def test_many_visible_columns_are_complete_and_grouped_into_readable_tables(clie
 @pytest.mark.parametrize(
     "params",
     [
-        {"date_from": "2026-01-01", "date_to": "2026-07-01"},
+        {"date_from": "2026-01-01", "date_to": "2026-04-01"},
         {"date_from": "2026-10-31", "date_to": "2026-10-01"},
         {"columns": "password"},
         {"columns": "policy_number,policy_number"},
