@@ -14,7 +14,7 @@ import Families from './components/Families'
 import TransferFCodeModal from './components/TransferFCodeModal'
 import DueList from './components/DueList'
 import NewBusiness from './components/NewBusiness'
-import { WorkspaceGate, WorkspaceSelector, useWorkspace } from './workspaces'
+import { WorkspaceGate, useWorkspace } from './workspaces'
 
 const pageDetails = {
   policies: { label: 'Policies', title: 'Your policy workspace', description: 'Every policy in place. Every detail within reach.' },
@@ -27,7 +27,7 @@ const pageDetails = {
 export default function App() { return <AuthGate><WorkspaceGate><Workspace /></WorkspaceGate></AuthGate> }
 function Workspace() {
   const { token, email, signOut } = useAuth()
-  const { canWrite, workspace } = useWorkspace()
+  const { canWrite } = useWorkspace()
   const cache = useQueryClient()
   const [page, setPage] = useState<keyof typeof pageDetails>('policies')
   const [uploading, setUploading] = useState<DocumentType | null>(null)
@@ -52,15 +52,14 @@ function Workspace() {
   const accessError = overview.error instanceof ApiError && [401, 403].includes(overview.error.status)
   const name = email.includes('@') ? email.split('@')[0] : email
   return <div className="app-shell">
-    <aside className="sidebar"><Brand /><div className="workspace-label"><span className="workspace-avatar">P</span><span>{workspace?.name}<small>Private · Policy management</small></span><ShieldCheck size={15} /></div>
-      <WorkspaceSelector />
+    <aside className="sidebar"><Brand /><div className="workspace-label"><span className="workspace-avatar">P</span><span>Your policy register<small>Private · Policy management</small></span><ShieldCheck size={15} /></div>
       <div className="nav-caption">WORKSPACE</div><nav aria-label="Main navigation"><button className={`nav-item ${page === 'policies' ? 'selected' : ''}`} onClick={() => setPage('policies')}><LayoutList size={19} />Policies<span className="nav-count">{overview.data?.active ?? '—'}</span></button>
         <button className={`nav-item ${page === 'due' ? 'selected' : ''}`} onClick={() => setPage('due')}><CalendarDays size={19} />Due List</button>
         <button className={`nav-item ${page === 'business' ? 'selected' : ''}`} onClick={() => setPage('business')}><BriefcaseBusiness size={19} />New Business</button>
         <button className={`nav-item ${page === 'families' ? 'selected' : ''}`} onClick={() => setPage('families')}><UsersRound size={19} />Family View</button>
         <button className={`nav-item ${page === 'files' ? 'selected' : ''}`} onClick={() => setPage('files')}><Files size={19} />Uploaded files<span className="nav-count">{overview.data?.files ?? '—'}</span></button></nav>
       <div className="sidebar-tip"><div className="tip-icon"><FolderUp size={23} /></div><h3>Less typing.<br />More clarity.</h3><p>Bring your PDF statements.<br />We’ll organize the details.</p><button disabled={!canWrite} onClick={() => setUploading('nb_statement')}>Upload a statement<ArrowUpRight size={16} /></button></div>
-      <div className="sidebar-bottom"><div className="private-label"><span />Private workspace</div><div className="user-block"><span className="user-avatar">{(name || 'P').slice(0, 2).toUpperCase()}</span><span><strong title={email}>{name || 'Your account'}</strong><small>Workspace member</small></span><button className="icon-button" aria-label="Sign out" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button></div></div>
+      <div className="sidebar-bottom"><div className="private-label"><span />Private workspace</div><div className="user-block"><span className="user-avatar">{(name || 'P').slice(0, 2).toUpperCase()}</span><span><strong title={email}>{name || 'Your account'}</strong><small>Your account</small></span><button className="icon-button" aria-label="Sign out" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button></div></div>
     </aside>
     <div className="workspace-main"><header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="breadcrumb-slash">/</span><strong>{pageDetails[page].label}</strong></div><div className="topbar-right"><span className="secure-label"><ShieldCheck size={15} />Private & secure</span><button className="icon-button" aria-label="Refresh workspace" onClick={() => void cache.invalidateQueries()}><RefreshCw size={17} className={overview.isFetching ? 'spin' : ''} /></button><button className="icon-button mobile-signout" aria-label="Sign out of workspace" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button><span className="topbar-avatar">{(name || 'P').slice(0, 1).toUpperCase()}</span></div></header>
       <main className="page-content"><div className="page-heading"><div><span className="eyebrow">A CLEARER PICTURE</span><h1>{pageDetails[page].title}<span className="title-dot">.</span></h1><p>{pageDetails[page].description}</p></div><div className="page-actions">{canWrite && <><select className="workspace-actions" aria-label="Workspace actions" value="" onChange={e => { if (e.target.value === 'transfer-fcode') setTransferring(true); if (e.target.value === 'update-addresses') setUploading('policy_list') }}><option value="">Actions</option><option value="transfer-fcode">Transfer F Code</option><option value="update-addresses">Update addresses</option></select>{page === 'policies' && <button className="button" onClick={() => setCreating(true)}><Plus size={17} />Add policy</button>}<button className="button button-primary" onClick={() => setUploading('nb_statement')}><FolderUp size={17} />Upload NB Statement</button><button className="button button-primary" onClick={() => setUploading('commission_bill')}><FolderUp size={17} />Upload Commission Bill</button></>}</div></div>

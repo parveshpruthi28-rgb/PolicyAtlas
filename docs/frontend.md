@@ -42,8 +42,8 @@ Accounts must be confirmed and their UUIDs must be in the backend allowlist.
 ## Included workflows
 
 Each approved account automatically opens its own register. The existing owner's
-account keeps the original register. The sidebar supports workspace switching,
-creating an empty register, and explicit member access for owners. Deploy migration
+account keeps the original register. Each user opens a single private register
+directly; there are no workspace switching, creation, or member controls. Deploy migration
 `0004` and configure the backend's `LEGACY_REGISTER_OWNER_ID` before deploying this
 frontend; see [workspace setup](../README.md#separate-user-workspaces).
 

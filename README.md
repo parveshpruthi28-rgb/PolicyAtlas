@@ -82,8 +82,8 @@ Stop the API with Ctrl+C, and stop PostgreSQL with
 
 Each approved Supabase account receives its own empty workspace automatically on
 its first authenticated API request. Repeated logins open the same register. Policies,
-uploads, imports, history, reports, and maintenance actions are restricted to the
-selected workspace. The same policy number or PDF can exist independently in different
+uploads, imports, history, reports, and maintenance actions are restricted to that
+user's register. The same policy number or PDF can exist independently in different
 workspaces. Local development has one identity and continues using its local register.
 
 The existing register belongs to the account configured in `LEGACY_REGISTER_OWNER_ID`.
@@ -93,19 +93,25 @@ it can be inferred; multiple accounts require an explicit owner. Migration `0004
 preserves all existing records in the **Existing register** workspace and grants
 initial access only to that owner. Other accounts receive no access automatically.
 
-Use the sidebar workspace selector to switch registers or create another one.
-Owners can explicitly share a workspace with approved accounts as owners, editors,
-or viewers through **Members**. Viewer access is read-only. Sharing does not replace
-a user's own register. The last owner cannot be removed or demoted.
+Each account opens exactly one register directly. Workspace switching, additional
+workspace creation, and member management are unavailable in both the app and its
+API. The database structure is retained for future sharing support. Extra workspaces
+and memberships created before this simplification remain stored, with their data
+intact, but cannot be selected or used to access another register through the app.
+Existing users keep their original personal register; this change requires no new
+schema migration and does not merge or delete records.
 
 Run `.venv/bin/alembic upgrade head` with the intended database configuration and
 deploy both backend and frontend together. On Render, set `LEGACY_REGISTER_OWNER_ID`
 in the backend environment; changing the local `.env.production` does not update
 Render's environment. Migrations are also run by `app.deployment serve` on deployment.
 
-API clients can list accessible workspaces with `GET /api/v1/workspaces` and select
-one using `X-Workspace-ID`. Without the header, the user's own register is selected.
-Membership is checked by the backend on every request, including file downloads.
+API clients can retrieve their single register with `GET /api/v1/workspaces`; the
+existing response shape is retained as an `items` array containing one entry.
+Every data request automatically uses that register. An optional `X-Workspace-ID`
+header is accepted only when it matches the user's own register; any other UUID
+returns HTTP 403, even if an older membership exists. Access is checked by the
+backend on every request, including file downloads.
 New accounts must still be created/confirmed in Supabase and added to the allowlist.
 
 ## Import PDFs

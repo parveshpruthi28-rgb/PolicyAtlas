@@ -151,12 +151,12 @@ It never deletes existing records. Stop the test app before discarding the
 disposable database.
 
 Restore targets the workspace recorded in the archive, which must already exist.
-For a different target, create an empty workspace through the app and pass
+For a different target, use the target account's automatically created empty register and pass
 `--workspace-id TARGET_UUID` to both restore and the verification export. For a
 disposable database created with migrations, the existing-register workspace ID
 is `00000000-0000-0000-0000-000000000001`. Emptiness checks apply to the target
-workspace; records in other workspaces are preserved. Memberships are managed
-separately and are not granted by restoring an archive.
+workspace; records in other workspaces are preserved. Restore does not grant
+account access or make additional workspaces available in the app.
 
 For a local export, set `BACKUP_DATABASE_URL` through your local shell or secret
 manager, then run:
