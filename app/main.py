@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import (
@@ -27,6 +28,7 @@ from app.agencies import agency_predicate
 from app.auth import current_user
 from app.config import Settings, get_settings
 from app.db import get_session, make_engine, make_session_factory
+from app.due_list import due_policies, due_range
 from app.families import family_search
 from app.file_locks import lock_file_operations
 from app.file_maintenance import delete_all_files
@@ -386,6 +388,35 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         codes = session.scalars(select(Policy.agent_code).distinct().order_by(Policy.agent_code)).all()
         return {"items": [code for code in codes if code.strip(" \t\r\n")],
                 "has_unassigned": any(not code.strip(" \t\r\n") for code in codes)}
+
+    @application.get(
+        "/api/v1/due-list", tags=["policies"],
+        summary="Policies with FUP dates in an inclusive range of up to six calendar months",
+        description="Defaults to the current month in Asia/Kolkata. Recognizes day/month/year and ISO dates without rewriting source values. Blank and invalid dates are excluded and counted within the selected agency and other filters.",
+    )
+    def list_due_policies(
+        session: SessionDep,
+        actor: UserDep,
+        date_from: date | None = None,
+        date_to: date | None = None,
+        offset: int = Query(0, ge=0),
+        limit: int = Query(50, ge=1, le=200),
+        search: str = Query("", max_length=200),
+        mode: str | None = None,
+        agent_code: str | None = Query(None, max_length=10000),
+        without_agent_code: bool = False,
+        include_archived: bool = False,
+        commission_source: Literal["created", "updated", "any"] | None = None,
+        sort_by: Literal["fup_date", "policy_number", "policy_holder"] = "fup_date",
+        descending: bool = False,
+    ):
+        start, end = due_range(date_from, date_to)
+        return due_policies(
+            session, start=start, end=end, offset=offset, limit=limit,
+            search=search, mode=mode, agent_code=agent_code,
+            without_agent_code=without_agent_code, include_archived=include_archived,
+            commission_source=commission_source, sort_by=sort_by, descending=descending,
+        )
 
     @application.get("/api/v1/policies", tags=["policies"])
     def list_policies(

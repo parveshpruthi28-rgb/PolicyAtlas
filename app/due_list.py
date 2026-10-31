@@ -1,0 +1,142 @@
+"""Read-only due-list filtering while retaining original FUP text."""
+
+import re
+from calendar import monthrange
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.agencies import agency_predicate
+from app.models import Policy, PolicyMetadata
+from app.services import policy_response
+
+
+def current_month() -> tuple[date, date]:
+    today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    return today.replace(day=1), today.replace(day=monthrange(today.year, today.month)[1])
+
+
+def maximum_end_date(start: date) -> date:
+    """Six calendar months, with both selected dates included."""
+    year, month = divmod(start.year * 12 + start.month - 1 + 6, 12)
+    month += 1
+    if year > date.max.year:
+        return date.max
+    return start.replace(
+        year=year, month=month, day=min(start.day, monthrange(year, month)[1])
+    ) - timedelta(days=1)
+
+
+def due_range(start: date | None, end: date | None) -> tuple[date, date]:
+    if start is None and end is None:
+        return current_month()
+    if start is None or end is None:
+        raise HTTPException(422, "Choose both a start date and an end date")
+    if end < start:
+        raise HTTPException(422, "End date must be on or after start date")
+    if end > maximum_end_date(start):
+        raise HTTPException(422, "Date range cannot exceed six calendar months")
+    return start, end
+
+
+def parse_fup(value: str) -> date | None:
+    value = value.strip()
+    if match := re.fullmatch(r"([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})", value):
+        day, month, year = map(int, match.groups())
+    elif match := re.fullmatch(r"([0-9]{4})-([0-9]{2})-([0-9]{2})", value):
+        year, month, day = map(int, match.groups())
+    else:
+        return None
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
+def due_policies(
+    session: Session,
+    *,
+    start: date,
+    end: date,
+    offset: int,
+    limit: int,
+    search: str = "",
+    mode: str | None = None,
+    include_archived: bool = False,
+    commission_source: str | None = None,
+    agent_code: str | None = None,
+    without_agent_code: bool = False,
+    sort_by: str = "fup_date",
+    descending: bool = False,
+) -> dict:
+    predicates = [agency_predicate(agent_code, without_agent_code)]
+    if not include_archived:
+        predicates.append(PolicyMetadata.deleted_at.is_(None))
+    if search:
+        predicates.append(
+            Policy.policy_number.icontains(search, autoescape=True)
+            | Policy.policy_holder.icontains(search, autoescape=True)
+            | Policy.mobile.contains(search, autoescape=True)
+        )
+    if mode is not None:
+        predicates.append(Policy.mode == mode)
+    if commission_source == "created":
+        predicates.append(PolicyMetadata.created_from_commission_bill == "yes")
+    elif commission_source == "updated":
+        predicates.append(PolicyMetadata.updated_from_commission_bill == "yes")
+    elif commission_source == "any":
+        predicates.append(
+            (PolicyMetadata.created_from_commission_bill == "yes")
+            | (PolicyMetadata.updated_from_commission_bill == "yes")
+        )
+
+    # Existing date fields are arbitrary source text. Read only IDs/dates to
+    # recognize valid dates safely; invalid PostgreSQL date casts would abort
+    # the whole query. Full policy values are fetched only for the selected page.
+    candidates = session.execute(
+        select(Policy.policy_number, Policy.fup_date).join(PolicyMetadata).where(*predicates)
+    )
+    matching = {}
+    unavailable = 0
+    for number, value in candidates:
+        parsed = parse_fup(value)
+        if parsed is None:
+            unavailable += 1
+        elif start <= parsed <= end:
+            matching[number] = parsed
+
+    items = []
+    if matching:
+        query = select(Policy, PolicyMetadata).join(PolicyMetadata).where(*predicates)
+        if sort_by == "fup_date":
+            # Stable policy-number tie-breaker, also for descending dates.
+            ordered = sorted(sorted(matching), key=matching.__getitem__, reverse=descending)
+            page = ordered[offset : offset + limit]
+            rows = (
+                session.execute(query.where(Policy.policy_number.in_(page))).all() if page else []
+            )
+            by_number = {
+                policy.policy_number: policy_response(policy, metadata) for policy, metadata in rows
+            }
+            items = [by_number[number] for number in page if number in by_number]
+        else:
+            column = getattr(Policy, sort_by)
+            rows = session.execute(
+                query.where(Policy.policy_number.in_(matching))
+                .order_by(column.desc() if descending else column.asc(), Policy.policy_number)
+                .offset(offset)
+                .limit(limit)
+            )
+            items = [policy_response(policy, metadata) for policy, metadata in rows]
+    return {
+        "date_from": start.isoformat(),
+        "date_to": end.isoformat(),
+        "total": len(matching),
+        "offset": offset,
+        "limit": limit,
+        "items": items,
+        "unavailable_fup_count": unavailable,
+    }

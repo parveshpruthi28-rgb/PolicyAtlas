@@ -52,6 +52,10 @@ Apply migration `0002` locally before using the new frontend; see
 
 - Policy search by name, number, or mobile; exact payment-mode and FUP filters;
   sorting by holder or number; server pagination and optional archived records.
+- [Due List](due-list.md) filters policies by saved FUP date, defaulting to the
+  current month in India. It includes a Last month shortcut, custom inclusive
+  ranges of up to six calendar months, and chronological FUP sorting. Agency
+  selection, search, columns, and existing policy detail/edit controls apply.
 - A separate [Family View](family-view.md) searches all policy fields, brings
   together policies with the same F Code, and highlights matching rows. Blank
   codes appear separately. Family pagination keeps each group together, and

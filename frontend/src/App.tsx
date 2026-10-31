@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, ArrowUpRight, Check, FileStack, Files, FolderUp, LayoutList, LogOut, Plus, RefreshCw, ShieldCheck, UsersRound, X } from 'lucide-react'
+import { Archive, ArrowUpRight, CalendarDays, Check, FileStack, Files, FolderUp, LayoutList, LogOut, Plus, RefreshCw, ShieldCheck, UsersRound, X } from 'lucide-react'
 import { AuthGate, Brand, useAuth } from './auth'
 import { ApiError, request, timestamp } from './lib'
 import { agencyParams } from './agency'
@@ -12,12 +12,20 @@ import UploadModal from './components/UploadModal'
 import ReviewModal from './components/ReviewModal'
 import Families from './components/Families'
 import TransferFCodeModal from './components/TransferFCodeModal'
+import DueList from './components/DueList'
+
+const pageDetails = {
+  policies: { label: 'Policies', title: 'Your policy workspace', description: 'Every policy in place. Every detail within reach.' },
+  due: { label: 'Due List', title: 'Your upcoming dues', description: 'See which policies have FUP dates in the period you choose.' },
+  families: { label: 'Family View', title: 'The whole family, together', description: 'One search brings every policy in the family into view.' },
+  files: { label: 'Uploaded files', title: 'Your document library', description: 'Every upload, its original document, and what happened next.' },
+}
 
 export default function App() { return <AuthGate><Workspace /></AuthGate> }
 function Workspace() {
   const { token, email, signOut } = useAuth()
   const cache = useQueryClient()
-  const [page, setPage] = useState<'policies' | 'families' | 'files'>('policies')
+  const [page, setPage] = useState<keyof typeof pageDetails>('policies')
   const [uploading, setUploading] = useState<DocumentType | null>(null)
   const [review, setReview] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
@@ -42,13 +50,14 @@ function Workspace() {
   return <div className="app-shell">
     <aside className="sidebar"><Brand /><div className="workspace-label"><span className="workspace-avatar">P</span><span>Family workspace<small>Private · Policy management</small></span><ShieldCheck size={15} /></div>
       <div className="nav-caption">WORKSPACE</div><nav aria-label="Main navigation"><button className={`nav-item ${page === 'policies' ? 'selected' : ''}`} onClick={() => setPage('policies')}><LayoutList size={19} />Policies<span className="nav-count">{overview.data?.active ?? '—'}</span></button>
+        <button className={`nav-item ${page === 'due' ? 'selected' : ''}`} onClick={() => setPage('due')}><CalendarDays size={19} />Due List</button>
         <button className={`nav-item ${page === 'families' ? 'selected' : ''}`} onClick={() => setPage('families')}><UsersRound size={19} />Family View</button>
         <button className={`nav-item ${page === 'files' ? 'selected' : ''}`} onClick={() => setPage('files')}><Files size={19} />Uploaded files<span className="nav-count">{overview.data?.files ?? '—'}</span></button></nav>
       <div className="sidebar-tip"><div className="tip-icon"><FolderUp size={23} /></div><h3>Less typing.<br />More clarity.</h3><p>Bring your PDF statements.<br />We’ll organize the details.</p><button onClick={() => setUploading('nb_statement')}>Upload a statement<ArrowUpRight size={16} /></button></div>
       <div className="sidebar-bottom"><div className="private-label"><span />Private workspace</div><div className="user-block"><span className="user-avatar">{(name || 'P').slice(0, 2).toUpperCase()}</span><span><strong title={email}>{name || 'Your account'}</strong><small>Workspace member</small></span><button className="icon-button" aria-label="Sign out" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button></div></div>
     </aside>
-    <div className="workspace-main"><header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="breadcrumb-slash">/</span><strong>{page === 'policies' ? 'Policies' : page === 'families' ? 'Family View' : 'Uploaded files'}</strong></div><div className="topbar-right"><span className="secure-label"><ShieldCheck size={15} />Private & secure</span><button className="icon-button" aria-label="Refresh workspace" onClick={() => void cache.invalidateQueries()}><RefreshCw size={17} className={overview.isFetching ? 'spin' : ''} /></button><button className="icon-button mobile-signout" aria-label="Sign out of workspace" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button><span className="topbar-avatar">{(name || 'P').slice(0, 1).toUpperCase()}</span></div></header>
-      <main className="page-content"><div className="page-heading"><div><span className="eyebrow">A CLEARER PICTURE</span><h1>{page === 'policies' ? 'Your policy workspace' : page === 'families' ? 'The whole family, together' : 'Your document library'}<span className="title-dot">.</span></h1><p>{page === 'policies' ? 'Every policy in place. Every detail within reach.' : page === 'families' ? 'One search brings every policy in the family into view.' : 'Every upload, its original document, and what happened next.'}</p></div><div className="page-actions"><select className="workspace-actions" aria-label="Workspace actions" value="" onChange={e => { if (e.target.value === 'transfer-fcode') setTransferring(true); if (e.target.value === 'update-addresses') setUploading('policy_list') }}><option value="">Actions</option><option value="transfer-fcode">Transfer F Code</option><option value="update-addresses">Update addresses</option></select>{page === 'policies' && <button className="button" onClick={() => setCreating(true)}><Plus size={17} />Add policy</button>}<button className="button button-primary" onClick={() => setUploading('nb_statement')}><FolderUp size={17} />Upload NB Statement</button><button className="button button-primary" onClick={() => setUploading('commission_bill')}><FolderUp size={17} />Upload Commission Bill</button></div></div>
+    <div className="workspace-main"><header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="breadcrumb-slash">/</span><strong>{pageDetails[page].label}</strong></div><div className="topbar-right"><span className="secure-label"><ShieldCheck size={15} />Private & secure</span><button className="icon-button" aria-label="Refresh workspace" onClick={() => void cache.invalidateQueries()}><RefreshCw size={17} className={overview.isFetching ? 'spin' : ''} /></button><button className="icon-button mobile-signout" aria-label="Sign out of workspace" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button><span className="topbar-avatar">{(name || 'P').slice(0, 1).toUpperCase()}</span></div></header>
+      <main className="page-content"><div className="page-heading"><div><span className="eyebrow">A CLEARER PICTURE</span><h1>{pageDetails[page].title}<span className="title-dot">.</span></h1><p>{pageDetails[page].description}</p></div><div className="page-actions"><select className="workspace-actions" aria-label="Workspace actions" value="" onChange={e => { if (e.target.value === 'transfer-fcode') setTransferring(true); if (e.target.value === 'update-addresses') setUploading('policy_list') }}><option value="">Actions</option><option value="transfer-fcode">Transfer F Code</option><option value="update-addresses">Update addresses</option></select>{page === 'policies' && <button className="button" onClick={() => setCreating(true)}><Plus size={17} />Add policy</button>}<button className="button button-primary" onClick={() => setUploading('nb_statement')}><FolderUp size={17} />Upload NB Statement</button><button className="button button-primary" onClick={() => setUploading('commission_bill')}><FolderUp size={17} />Upload Commission Bill</button></div></div>
         <section className="agency-bar" aria-label="Agency selection"><div className="agency-caption"><ShieldCheck size={20} /><div><strong>Agency workspace</strong><p>{page === 'files' ? 'Uploaded files include all agencies.' : 'Policy records and family totals follow your selection.'}</p></div></div><label className="agency-select">Agency / Agent code<select aria-label="Agency / Agent code" value={agency} onChange={e => setAgency(e.target.value)} disabled={agents.isPending}><option value="all">All agencies</option>{agents.data?.has_unassigned || agency === 'unassigned' ? <option value="unassigned">No agent code</option> : null}{agents.data?.items.map(code => <option key={code} value={`code:${code}`}>{code}</option>)}{agency.startsWith('code:') && !agents.data?.items.includes(agency.slice(5)) && <option value={agency}>{agency.slice(5)} (no records)</option>}</select></label></section>
         {agents.error && <ErrorNotice error={agents.error} retry={() => void agents.refetch()} />}
         <section className="metrics" aria-label="Workspace overview">{[
@@ -60,7 +69,7 @@ function Workspace() {
         {!!signoutError && <ErrorNotice error={signoutError} />}
         {accessError ? <div className="panel access-panel"><ErrorNotice error={overview.error} /><p>Sign in with an approved account. A local development token works only with a local development backend.</p><button className="button" onClick={() => void signOut().catch(setSignoutError)}>Return to sign in</button></div> : <>
           {overview.error && <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />}
-          {page === 'policies' ? <Policies agency={agency} creating={creating} onCreatingChange={setCreating} onUpload={() => setUploading('nb_statement')} notify={notify} /> : page === 'families' ? <Families agency={agency} notify={notify} /> : <FileLibrary onReview={setReview} onUpload={() => setUploading('nb_statement')} notify={notify} />}
+          {page === 'policies' ? <Policies key="register" agency={agency} creating={creating} onCreatingChange={setCreating} onUpload={() => setUploading('nb_statement')} notify={notify} /> : page === 'due' ? <DueList agency={agency} notify={notify} /> : page === 'families' ? <Families agency={agency} notify={notify} /> : <FileLibrary onReview={setReview} onUpload={() => setUploading('nb_statement')} notify={notify} />}
         </>}
         <footer className="page-footer"><span><ShieldCheck size={14} />Your original policy values are preserved.</span><span>{overview.dataUpdatedAt ? `Updated ${timestamp(new Date(overview.dataUpdatedAt).toISOString())}` : 'PolicyAtlas · Your policy workspace'}</span></footer>
       </main>

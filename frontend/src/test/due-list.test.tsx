@@ -1,0 +1,162 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from '../App'
+import { maximumEndDate, monthRange, rangeError } from '../dueDates'
+import { emptyValues, type Policy } from '../types'
+
+const record: Policy = {
+  values: { ...emptyValues(), policy_number: '000123', policy_holder: 'Asha Sample', fup_date: '03/10/2026', total_premium: '00123.00' },
+  metadata: { version: 1, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', deleted_at: null, last_import_id: null },
+}
+const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+let fetchMock: ReturnType<typeof vi.fn>
+let dueResponse: (url: URL) => Response
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-10-15T09:00:00Z'))
+  dueResponse = () => response({ total: 60, unavailable_fup_count: 2, items: [record] })
+  fetchMock = vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://localhost')
+    if (url.pathname.endsWith('/due-list')) return dueResponse(url)
+    if (url.pathname.endsWith('/agent-codes')) return response({ items: ['0007', 'B02'], has_unassigned: true })
+    if (url.pathname.endsWith('/policies')) return response({ total: 1, items: [record] })
+    if (url.pathname.endsWith('/policies/000123')) return response(record)
+    if (url.pathname.endsWith('/history')) return response({ items: [] })
+    if (url.pathname.endsWith('/uploaded-files')) return response({ total: 0, items: [] })
+    throw new Error(`Unexpected API path: ${url.pathname}`)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+})
+afterEach(() => vi.useRealTimers())
+
+function requests() {
+  return fetchMock.mock.calls.map(([url]) => new URL(url, 'http://localhost')).filter(url => url.pathname.endsWith('/due-list'))
+}
+function latestParams() { return requests().at(-1)!.searchParams }
+
+async function openDueList() {
+  const user = userEvent.setup()
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } } })
+  render(<QueryClientProvider client={client}><App /></QueryClientProvider>)
+  await user.type(screen.getByLabelText('Local development token'), 'test-token')
+  await user.click(screen.getByRole('button', { name: 'Sign in to workspace' }))
+  await screen.findByRole('button', { name: '000123' })
+  await user.click(screen.getByRole('button', { name: 'Due List' }))
+  await screen.findByRole('heading', { name: /Due list/ })
+  await screen.findByRole('button', { name: '000123' })
+  return user
+}
+
+describe('Due List', () => {
+  it('opens the current month, preserves policy text, and opens policy details', async () => {
+    const user = await openDueList()
+    expect(latestParams().get('date_from')).toBe('2026-10-01')
+    expect(latestParams().get('date_to')).toBe('2026-10-31')
+    expect(latestParams().get('sort_by')).toBe('fup_date')
+    expect(latestParams().get('include_archived')).toBe('false')
+    expect(screen.getByRole('button', { name: 'Current month' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('00123.00')).toBeVisible()
+    expect(screen.getByText(/2 policies with blank or unrecognized FUP dates/)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '000123' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('03/10/2026')).toBeVisible()
+  })
+
+  it('switches to last month and returns pagination to the first page', async () => {
+    const user = await openDueList()
+    await user.click(screen.getByRole('button', { name: 'Next page' }))
+    await waitFor(() => expect(latestParams().get('offset')).toBe('25'))
+    await user.click(screen.getByRole('button', { name: 'Last month' }))
+    await waitFor(() => {
+      expect(latestParams().get('date_from')).toBe('2026-09-01')
+      expect(latestParams().get('date_to')).toBe('2026-09-30')
+      expect(latestParams().get('offset')).toBe('0')
+    })
+    expect(screen.getByRole('button', { name: 'Last month' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'Current month' }))
+    await waitFor(() => expect(latestParams().get('date_from')).toBe('2026-10-01'))
+  })
+
+  it('applies valid custom dates explicitly and prevents ranges over six calendar months', async () => {
+    const user = await openDueList()
+    await user.click(screen.getByRole('button', { name: 'Custom dates' }))
+    const count = requests().length
+    fireEvent.change(screen.getByLabelText('FUP start date'), { target: { value: '2026-05-01' } })
+    fireEvent.change(screen.getByLabelText('FUP end date'), { target: { value: '2026-11-01' } })
+    expect(screen.getByRole('alert')).toHaveTextContent('Date range cannot exceed six calendar months.')
+    expect(screen.getByRole('button', { name: 'Apply range' })).toBeDisabled()
+    expect(requests()).toHaveLength(count)
+    fireEvent.change(screen.getByLabelText('FUP end date'), { target: { value: '2026-10-31' } })
+    await user.click(screen.getByRole('button', { name: 'Apply range' }))
+    await waitFor(() => {
+      expect(latestParams().get('date_from')).toBe('2026-05-01')
+      expect(latestParams().get('date_to')).toBe('2026-10-31')
+    })
+    expect(screen.getByText('1 May 2026 – 31 Oct 2026')).toBeVisible()
+    fireEvent.change(screen.getByLabelText('FUP start date'), { target: { value: '2026-11-01' } })
+    expect(screen.getByRole('alert')).toHaveTextContent('End date must be on or after start date.')
+    expect(screen.getByRole('button', { name: 'Apply range' })).toBeDisabled()
+    expect(latestParams().get('date_from')).toBe('2026-05-01')
+  })
+
+  it('combines dates with agency, search, archive, and chronological sorting', async () => {
+    const user = await openDueList()
+    await user.selectOptions(screen.getByLabelText('Agency / Agent code'), 'code:0007')
+    await user.type(screen.getByLabelText('Search policies'), 'Asha')
+    await user.click(screen.getByLabelText('Include archived'))
+    await user.click(screen.getByRole('button', { name: 'FUP date' }))
+    await waitFor(() => {
+      const params = latestParams()
+      expect(params.get('agent_code')).toBe('0007')
+      expect(params.get('search')).toBe('Asha')
+      expect(params.get('include_archived')).toBe('true')
+      expect(params.get('sort_by')).toBe('fup_date')
+      expect(params.get('descending')).toBe('true')
+      expect(params.get('date_from')).toBe('2026-10-01')
+    })
+    await user.click(screen.getByRole('button', { name: 'Filters' }))
+    expect(screen.queryByLabelText('FUP date filter')).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText('Payment mode filter'), 'YLY')
+    await waitFor(() => expect(latestParams().get('mode')).toBe('YLY'))
+  })
+
+  it('shows an empty period with usable controls and displays server failures', async () => {
+    dueResponse = () => response({ total: 0, unavailable_fup_count: 0, items: [] })
+    const user = await openDueListWithoutRecords()
+    expect(await screen.findByText('No policies due in this period')).toBeVisible()
+    dueResponse = () => response({ detail: 'Unable to load the due list.' }, 503)
+    await user.click(screen.getByRole('button', { name: 'Last month' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load the due list.')
+    expect(screen.getByRole('button', { name: 'Current month' })).toBeEnabled()
+  })
+})
+
+async function openDueListWithoutRecords() {
+  const user = userEvent.setup()
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+  render(<QueryClientProvider client={client}><App /></QueryClientProvider>)
+  await user.type(screen.getByLabelText('Local development token'), 'test-token')
+  await user.click(screen.getByRole('button', { name: 'Sign in to workspace' }))
+  await screen.findByRole('button', { name: '000123' })
+  await user.click(screen.getByRole('button', { name: 'Due List' }))
+  return user
+}
+
+describe('Due date calendar boundaries', () => {
+  it('uses India time, including month/year changes and leap years', () => {
+    expect(monthRange(0, new Date('2026-10-31T19:00:00Z'))).toEqual({ from: '2026-11-01', to: '2026-11-30' })
+    expect(monthRange(-1, new Date('2027-01-02T00:00:00Z'))).toEqual({ from: '2026-12-01', to: '2026-12-31' })
+    expect(monthRange(-1, new Date('2024-03-02T00:00:00Z'))).toEqual({ from: '2024-02-01', to: '2024-02-29' })
+  })
+  it('uses the same six-month boundary as the API and rejects missing or invalid dates', () => {
+    expect(maximumEndDate('2026-01-01')).toBe('2026-06-30')
+    expect(maximumEndDate('2026-10-31')).toBe('2027-04-29')
+    expect(rangeError({ from: '2026-01-01', to: '2026-06-30' })).toBe('')
+    expect(rangeError({ from: '2026-01-01', to: '2026-07-01' })).toContain('six calendar months')
+    expect(rangeError({ from: '', to: '2026-06-30' })).toContain('valid start date')
+    expect(rangeError({ from: '2026-02-30', to: '2026-03-31' })).toContain('valid start date')
+  })
+})
