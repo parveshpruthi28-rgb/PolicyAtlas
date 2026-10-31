@@ -1,14 +1,18 @@
 # New Business
 
 Open **New Business** in the workspace navigation to see policies whose saved
-commencement date falls in a selected calendar year. This is a view of the
+commencement date falls in a selected financial year. This is a view of the
 existing register; it requires no new table or migration.
 
-- Defaults to the current year in **Asia/Kolkata**, from 1 January to 31 December.
-- **Last year** selects the complete previous calendar year.
-- **Current year** returns to the current calendar year.
-- Enter a **Custom year** and click **Apply year**. Draft edits do not change the
-  results until applied. Whole years from 1 to 9999 are supported.
+- Financial years run from **1 April through 31 March**, inclusive. For example,
+  **FY 2025–26** covers 1 April 2025 to 31 March 2026.
+- Defaults to the current financial year in **Asia/Kolkata**. January through
+  March belong to the financial year that started in the previous calendar year.
+- **Last FY** selects the complete previous financial year.
+- **Current FY** returns to the current financial year.
+- Enter a **Custom FY · starting year** and click **Apply FY**. For FY 2025–26,
+  enter `2025`. Draft edits do not change the results until applied. Whole
+  starting years from 1 to 9998 are supported, so the closing year is valid.
 - There is no download option.
 
 The shared agency selector, search, payment-mode and commission-source filters,
@@ -25,8 +29,10 @@ excluded, with a count shown for the selected agency and other filters.
 
 Authenticated `GET /api/v1/new-business?year=2026&limit=25&offset=0` returns
 `year`, `date_from`, `date_to`, `total`, `offset`, `limit`, `items`, and
-`unavailable_commencement_count`. Omitting `year` uses the current Indian calendar
-year. Invalid years return HTTP 422. Additional parameters match the register's
+`unavailable_commencement_count`. `year` is the financial year's starting year:
+`year=2025` selects 1 April 2025 through 31 March 2026. Omitting `year` uses the
+current Indian financial year. Invalid starting years return HTTP 422.
+Additional parameters match the register's
 agency, search, mode, archive, and commission filters. `sort_by` accepts
 `commencement_date` (default), `policy_number`, or `policy_holder`; `descending`
 defaults to false. Pagination defaults to 0/50, with a maximum limit of 200.

@@ -3,11 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
-import { currentBusinessYear, yearError } from '../newBusinessYear'
+import { currentBusinessYear, financialYearLabel, yearError } from '../newBusinessYear'
 import { emptyValues, type Policy } from '../types'
 
 const record: Policy = {
-  values: { ...emptyValues(), policy_number: '000123', policy_holder: 'Asha Sample', commencement_date: '03/01/2026', fup_date: '03/10/2027', total_premium: '00123.00' },
+  values: { ...emptyValues(), policy_number: '000123', policy_holder: 'Asha Sample', commencement_date: '03/05/2026', fup_date: '03/10/2027', total_premium: '00123.00' },
   metadata: { version: 1, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', deleted_at: null, last_import_id: null },
 }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -50,22 +50,22 @@ async function openBusiness() {
 }
 
 describe('New Business', () => {
-  it('defaults to this calendar year with commencement sorting and no download', async () => {
+  it('defaults to this financial year with commencement sorting and no download', async () => {
     const user = await openBusiness()
     await screen.findByRole('button', { name: '000123' })
     expect(latestParams().get('year')).toBe('2026')
     expect(latestParams().get('sort_by')).toBe('commencement_date')
     expect(latestParams().get('include_archived')).toBe('false')
     expect(latestParams().has('date_from')).toBe(false)
-    expect(screen.getByRole('button', { name: 'Current year' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByText('1 Jan 2026 – 31 Dec 2026')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Current FY' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText(/1 Apr 2026 – 31 Mar 2027/)).toBeVisible()
     expect(screen.getByText('00123.00')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Commencement date' })).toBeVisible()
     expect(screen.queryByRole('columnheader', { name: /FUP date/ })).not.toBeInTheDocument()
     expect(screen.getByText(/1 policies with blank or unrecognized commencement dates/)).toBeVisible()
     expect(screen.queryByRole('button', { name: /download/i })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '000123' }))
-    expect(within(await screen.findByRole('dialog')).getByText('03/01/2026')).toBeVisible()
+    expect(within(await screen.findByRole('dialog')).getByText('03/05/2026')).toBeVisible()
   })
 
   it('selects last year and returns to this year, resetting pagination', async () => {
@@ -73,31 +73,40 @@ describe('New Business', () => {
     await screen.findByRole('button', { name: '000123' })
     await user.click(screen.getByRole('button', { name: 'Next page' }))
     await waitFor(() => expect(latestParams().get('offset')).toBe('25'))
-    await user.click(screen.getByRole('button', { name: 'Last year' }))
+    await user.click(screen.getByRole('button', { name: 'Last FY' }))
     await waitFor(() => {
       expect(latestParams().get('year')).toBe('2025')
       expect(latestParams().get('offset')).toBe('0')
     })
-    expect(screen.getByRole('button', { name: 'Last year' })).toHaveAttribute('aria-pressed', 'true')
-    await user.click(screen.getByRole('button', { name: 'Current year' }))
+    expect(screen.getByRole('button', { name: 'Last FY' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'Current FY' }))
     await waitFor(() => expect(latestParams().get('year')).toBe('2026'))
+  })
+
+  it('defaults January to the financial year that began the previous April', async () => {
+    vi.setSystemTime(new Date('2026-01-15T09:00:00Z'))
+    await openBusiness()
+    await screen.findByRole('button', { name: '000123' })
+    expect(latestParams().get('year')).toBe('2025')
+    expect(screen.getByText('FY 2025–26')).toBeVisible()
+    expect(screen.getByText(/1 Apr 2025 – 31 Mar 2026/)).toBeVisible()
   })
 
   it('applies a custom year explicitly and blocks invalid years', async () => {
     const user = await openBusiness()
     await screen.findByRole('button', { name: '000123' })
-    const input = screen.getByRole('spinbutton', { name: 'Custom commencement year' })
+    const input = screen.getByRole('spinbutton', { name: 'Financial year starting year' })
     const count = requests().length
-    for (const value of ['', '0', '10000', '2026.5']) {
+    for (const value of ['', '0', '9999', '10000', '2026.5']) {
       fireEvent.change(input, { target: { value } })
-      expect(screen.getByRole('button', { name: 'Apply year' })).toBeDisabled()
-      expect(screen.getByRole('alert')).toHaveTextContent('Enter a whole year between 1 and 9999.')
+      expect(screen.getByRole('button', { name: 'Apply FY' })).toBeDisabled()
+      expect(screen.getByRole('alert')).toHaveTextContent('Enter a financial year starting year between 1 and 9998.')
     }
     fireEvent.change(input, { target: { value: '2024' } })
     expect(requests()).toHaveLength(count)
-    await user.click(screen.getByRole('button', { name: 'Apply year' }))
+    await user.click(screen.getByRole('button', { name: 'Apply FY' }))
     await waitFor(() => expect(latestParams().get('year')).toBe('2024'))
-    expect(screen.getByText('1 Jan 2024 – 31 Dec 2024')).toBeVisible()
+    expect(screen.getByText(/1 Apr 2024 – 31 Mar 2025/)).toBeVisible()
   })
 
   it('combines the year with agency, search, mode, commission, archive, and sort filters', async () => {
@@ -128,17 +137,22 @@ describe('New Business', () => {
   it('keeps year controls usable for empty years and server errors', async () => {
     businessResponse = () => response({ total: 0, unavailable_commencement_count: 0, items: [] })
     const user = await openBusiness()
-    expect(await screen.findByText('No policies commenced in this year')).toBeVisible()
+    expect(await screen.findByText('No policies commenced in this financial year')).toBeVisible()
     businessResponse = () => response({ detail: 'Unable to load new business.' }, 503)
-    await user.click(screen.getByRole('button', { name: 'Last year' }))
+    await user.click(screen.getByRole('button', { name: 'Last FY' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load new business.')
-    expect(screen.getByRole('button', { name: 'Current year' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Current FY' })).toBeEnabled()
   })
 })
 
-it('uses the Indian calendar year and validates whole supported years', () => {
+it('uses April boundaries in India, formats FY labels, and validates starting years', () => {
   expect(currentBusinessYear(new Date('2026-12-31T18:29:00Z'))).toBe(2026)
-  expect(currentBusinessYear(new Date('2026-12-31T18:30:00Z'))).toBe(2027)
-  for (const year of ['1', '2024', '9999']) expect(yearError(year)).toBe('')
-  for (const year of ['', '0', '-1', '10000', '2026.5', '2e3']) expect(yearError(year)).not.toBe('')
+  expect(currentBusinessYear(new Date('2026-12-31T18:30:00Z'))).toBe(2026)
+  expect(currentBusinessYear(new Date('2026-03-31T18:29:00Z'))).toBe(2025)
+  expect(currentBusinessYear(new Date('2026-03-31T18:30:00Z'))).toBe(2026)
+  expect(currentBusinessYear(new Date('2026-01-01T00:00:00Z'))).toBe(2025)
+  expect(financialYearLabel(2025)).toBe('FY 2025–26')
+  expect(financialYearLabel(2099)).toBe('FY 2099–00')
+  for (const year of ['1', '2024', '9998']) expect(yearError(year)).toBe('')
+  for (const year of ['', '0', '-1', '9999', '10000', '2026.5', '2e3']) expect(yearError(year)).not.toBe('')
 })

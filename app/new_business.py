@@ -1,4 +1,4 @@
-"""Policies grouped by their saved commencement calendar year."""
+"""Policies grouped by their saved commencement financial year (April–March)."""
 
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
@@ -9,7 +9,8 @@ from app.due_list import due_policies
 
 
 def current_year() -> int:
-    return datetime.now(ZoneInfo("Asia/Kolkata")).year
+    today = datetime.now(ZoneInfo("Asia/Kolkata"))
+    return today.year if today.month >= 4 else today.year - 1
 
 
 def new_business_policies(
@@ -22,8 +23,8 @@ def new_business_policies(
     selected = current_year() if year is None else year
     result = due_policies(
         session,
-        start=date(selected, 1, 1),
-        end=date(selected, 12, 31),
+        start=date(selected, 4, 1),
+        end=date(selected + 1, 3, 31),
         date_field="commencement_date",
         sort_by=sort_by,
         **filters,

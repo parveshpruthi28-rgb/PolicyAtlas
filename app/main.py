@@ -433,13 +433,13 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
 
     @application.get(
         "/api/v1/new-business", tags=["policies"],
-        summary="Policies with commencement dates in a selected calendar year",
-        description="Defaults to the current calendar year in Asia/Kolkata. Uses saved commencement dates, not FUP, upload, or record-creation dates. Blank and invalid commencement dates are excluded and counted within the selected filters.",
+        summary="Policies with commencement dates in a selected financial year",
+        description="Financial years run from 1 April through 31 March. Defaults to the current financial year in Asia/Kolkata. Uses saved commencement dates, not FUP, upload, or record-creation dates. Blank and invalid commencement dates are excluded and counted within the selected filters.",
     )
     def list_new_business(
         session: SessionDep,
         actor: UserDep,
-        year: int | None = Query(None, ge=1, le=9999),
+        year: int | None = Query(None, ge=1, le=9998, description="Financial year starting year: 2025 selects FY 2025–26 (1 April 2025 to 31 March 2026)"),
         offset: int = Query(0, ge=0),
         limit: int = Query(50, ge=1, le=200),
         search: str = Query("", max_length=200),

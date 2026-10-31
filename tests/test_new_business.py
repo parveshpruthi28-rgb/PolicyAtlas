@@ -34,9 +34,14 @@ def numbers(result):
 
 @pytest.mark.parametrize(
     "instant, expected",
-    [("2026-12-31T18:29:00+00:00", 2026), ("2026-12-31T18:30:00+00:00", 2027)],
+    [
+        ("2026-03-31T18:29:00+00:00", 2025),
+        ("2026-03-31T18:30:00+00:00", 2026),
+        ("2026-12-31T18:30:00+00:00", 2026),
+        ("2026-01-01T00:00:00+00:00", 2025),
+    ],
 )
-def test_current_calendar_year_uses_indian_time(monkeypatch, instant, expected):
+def test_current_financial_year_uses_indian_time(monkeypatch, instant, expected):
     class FrozenDateTime(datetime):
         @classmethod
         def now(cls, tz=UTC):
@@ -50,11 +55,11 @@ def test_current_calendar_year_uses_indian_time(monkeypatch, instant, expected):
 def test_full_year_uses_commencement_not_fup_or_creation_date(client, monkeypatch):
     monkeypatch.setattr("app.new_business.current_year", lambda: 2026)
     for number, value in [
-        ("001", " 1/1/2026 "),
-        ("002", "31/12/2026"),
+        ("001", " 1/4/2026 "),
+        ("002", "31/03/2027"),
         ("003", "2026-06-15"),
-        ("004", "31/12/2025"),
-        ("005", "01/01/2027"),
+        ("004", "31/03/2026"),
+        ("005", "01/04/2027"),
         ("006", ""),
         ("007", "29/02/2026"),
         ("008", "N/A"),
@@ -63,12 +68,12 @@ def test_full_year_uses_commencement_not_fup_or_creation_date(client, monkeypatc
         create(client, number, value)
     result = client.get(ENDPOINT).json()
     assert result["year"] == 2026
-    assert (result["date_from"], result["date_to"]) == ("2026-01-01", "2026-12-31")
+    assert (result["date_from"], result["date_to"]) == ("2026-04-01", "2027-03-31")
     assert numbers(result) == ["001", "003", "002"]
     assert result["total"] == 3
     assert result["unavailable_commencement_count"] == 3
-    assert result["items"][0]["values"]["commencement_date"] == " 1/1/2026 "
-    assert numbers(business(client, year=2024)) == ["009"]
+    assert result["items"][0]["values"]["commencement_date"] == " 1/4/2026 "
+    assert numbers(business(client, year=2023)) == ["009"]
     assert numbers(business(client, year=2025)) == ["004"]
     assert numbers(business(client, year=2027)) == ["005"]
     assert (
@@ -83,7 +88,7 @@ def test_full_year_uses_commencement_not_fup_or_creation_date(client, monkeypatc
 
 @pytest.mark.integration
 def test_chronological_sort_pagination_and_archives(client):
-    for number, value in [("001", "01/12/2026"), ("002", "02/01/2026"), ("003", "02/01/2026")]:
+    for number, value in [("001", "01/12/2026"), ("002", "02/05/2026"), ("003", "02/05/2026")]:
         create(client, number, value, policy_holder="Name " + number)
     assert numbers(business(client)) == ["002", "003", "001"]
     assert numbers(business(client, descending=True)) == ["001", "002", "003"]
@@ -104,12 +109,12 @@ def test_chronological_sort_pagination_and_archives(client):
 
 @pytest.mark.integration
 def test_agency_search_mode_commission_and_unavailable_count(client, postgres_engine):
-    create(client, "001", "01/01/2026", agent_code="0007", policy_holder="Asha", mode="YLY")
-    create(client, "002", "02/01/2026", agent_code="B02", policy_holder="Asha", mode="YLY")
-    create(client, "003", "03/01/2026", agent_code="", mobile="001234", mode="MLY")
+    create(client, "001", "01/05/2026", agent_code="0007", policy_holder="Asha", mode="YLY")
+    create(client, "002", "02/05/2026", agent_code="B02", policy_holder="Asha", mode="YLY")
+    create(client, "003", "03/05/2026", agent_code="", mobile="001234", mode="MLY")
     create(client, "004", "", agent_code="0007")
     create(client, "005", "bad", agent_code="B02")
-    create(client, "006", "04/01/2026", agent_code="0007 ", policy_holder="100%_literal")
+    create(client, "006", "04/05/2026", agent_code="0007 ", policy_holder="100%_literal")
     with Session(postgres_engine) as session:
         session.get(PolicyMetadata, "001").created_from_commission_bill = "yes"
         session.get(PolicyMetadata, "002").updated_from_commission_bill = "yes"
@@ -133,6 +138,7 @@ def test_agency_search_mode_commission_and_unavailable_count(client, postgres_en
     "params",
     [
         {"year": 0},
+        {"year": 9999},
         {"year": 10000},
         {"year": "2026.5"},
         {"year": "invalid"},
@@ -155,4 +161,4 @@ def test_authentication_required_and_no_download_endpoint(client):
     assert client.get(ENDPOINT, headers={"Authorization": "Bearer invalid"}).status_code == 401
     assert client.get(ENDPOINT + "/download").status_code == 404
     assert business(client, year=1)["total"] == 0
-    assert business(client, year=9999)["total"] == 0
+    assert business(client, year=9998)["total"] == 0

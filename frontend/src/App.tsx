@@ -18,7 +18,7 @@ import NewBusiness from './components/NewBusiness'
 const pageDetails = {
   policies: { label: 'Policies', title: 'Your policy workspace', description: 'Every policy in place. Every detail within reach.' },
   due: { label: 'Due List', title: 'Your upcoming dues', description: 'See which policies have FUP dates in the period you choose.' },
-  business: { label: 'New Business', title: 'Your new business', description: 'See the policies that commenced in your selected year.' },
+  business: { label: 'New Business', title: 'Your new business', description: 'See the policies that commenced in your selected financial year.' },
   families: { label: 'Family View', title: 'The whole family, together', description: 'One search brings every policy in the family into view.' },
   files: { label: 'Uploaded files', title: 'Your document library', description: 'Every upload, its original document, and what happened next.' },
 }
