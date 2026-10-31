@@ -21,6 +21,7 @@ beforeEach(() => {
   fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
     const url = new URL(input, 'http://localhost')
     const response = custom(url, init); if (response) return response
+    if (url.pathname.endsWith('/workspaces')) return jsonResponse({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
     if (url.pathname.endsWith('/agent-codes')) return jsonResponse({ items: ['0007', 'B02'], has_unassigned: true })
     if (url.pathname.endsWith('/policies') && !init.method) return jsonResponse({ total: 1, items: [record] })
     if (url.pathname.endsWith('/policies/000123')) return jsonResponse(record)
@@ -41,6 +42,53 @@ async function openWorkspace() {
   return user
 }
 describe('Policy workspace', () => {
+  it('switches registers with separate requests, filters, and cached records', async () => {
+    custom = (url, init) => {
+      if (url.pathname.endsWith('/workspaces')) return jsonResponse({ items: [
+        { id: 'workspace-a', name: 'My workspace', role: 'owner' },
+        { id: 'workspace-b', name: 'Second register', role: 'owner' },
+      ] })
+      if (new Headers(init.headers).get('X-Workspace-ID') === 'workspace-b') {
+        if (url.pathname.endsWith('/agent-codes')) return jsonResponse({ items: [], has_unassigned: false })
+        if (url.pathname.endsWith('/policies') || url.pathname.endsWith('/uploaded-files')) return jsonResponse({ total: 0, items: [] })
+      }
+    }
+    const user = await openWorkspace()
+    await user.type(screen.getByLabelText('Search policies'), 'Asha')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Workspace' }), 'workspace-b')
+    await waitFor(() => expect(screen.queryByRole('button', { name: '000123' })).not.toBeInTheDocument())
+    expect(screen.getByLabelText('Search policies')).toHaveValue('')
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url.includes('/policies?') && new Headers(init.headers).get('X-Workspace-ID') === 'workspace-b')).toBe(true))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Workspace' }), 'workspace-a')
+    expect(await screen.findByRole('button', { name: '000123' })).toBeVisible()
+    expect(screen.getByLabelText('Search policies')).toHaveValue('')
+  })
+  it('creates and opens an empty register without copying the current records', async () => {
+    custom = (url, init) => {
+      if (url.pathname.endsWith('/workspaces') && init.method === 'POST') return jsonResponse({ id: 'new-workspace', name: JSON.parse(init.body as string).name, role: 'owner' }, 201)
+      if (new Headers(init.headers).get('X-Workspace-ID') === 'new-workspace') {
+        if (url.pathname.endsWith('/agent-codes')) return jsonResponse({ items: [], has_unassigned: false })
+        if (url.pathname.endsWith('/policies') || url.pathname.endsWith('/uploaded-files')) return jsonResponse({ total: 0, items: [] })
+      }
+    }
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: 'New workspace' }))
+    await user.type(screen.getByLabelText('Workspace name'), 'Another register')
+    await user.click(screen.getByRole('button', { name: 'Create workspace' }))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Workspace' })).toHaveValue('new-workspace'))
+    expect(screen.queryByRole('button', { name: '000123' })).not.toBeInTheDocument()
+  })
+  it('shows a shared viewer register without editing controls', async () => {
+    custom = url => url.pathname.endsWith('/workspaces') ? jsonResponse({ items: [{ id: 'workspace-a', name: 'Shared register', role: 'viewer' }] }) : undefined
+    const user = await openWorkspace()
+    expect(screen.getByText('Read-only access')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Add policy' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Upload NB Statement' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '000123' }))
+    expect(await screen.findByRole('dialog')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Archive policy' })).not.toBeInTheDocument()
+  })
   it('sends server-side search, filters, and pagination while preserving displayed text', async () => {
     const user = await openWorkspace()
     expect(screen.getByText('00123.00')).toBeVisible()

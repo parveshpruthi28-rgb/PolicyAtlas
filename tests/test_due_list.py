@@ -157,8 +157,8 @@ def test_due_list_scopes_agency_search_payment_mode_commission_and_invalid_count
     create(client, "005", "bad", agent_code="B02")
     create(client, "006", "06/10/2026", agent_code="0007 ", policy_holder="100%_literal")
     with Session(postgres_engine) as session:
-        session.get(PolicyMetadata, "001").created_from_commission_bill = "yes"
-        session.get(PolicyMetadata, "002").updated_from_commission_bill = "yes"
+        session.get(PolicyMetadata, ("00000000-0000-0000-0000-000000000001", "001")).created_from_commission_bill = "yes"
+        session.get(PolicyMetadata, ("00000000-0000-0000-0000-000000000001", "002")).updated_from_commission_bill = "yes"
         session.commit()
     result = due(client, agent_code="0007")
     assert numbers(result) == ["001"]

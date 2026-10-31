@@ -8,9 +8,10 @@ Monthly commission bills have a separate upload flow; see
 
 ## Backend
 
-FastAPI backend for two users to upload policy reports, review extracted records,
-and manage policies in PostgreSQL. The `policies` table contains exactly the 21
-CSV fields, all stored as PostgreSQL `TEXT`. Policy numbers are text primary keys.
+FastAPI backend for approved users to upload policy reports, review extracted records,
+and manage separate policy registers in PostgreSQL. Each policy stores the 21 source
+CSV fields as PostgreSQL `TEXT`, with workspace ownership. Policy numbers are unique
+within each workspace.
 
 ## Run locally
 
@@ -70,12 +71,42 @@ Open <http://127.0.0.1:8000/docs>. Click **Authorize** and enter the local token
 `local-development-token` (or your configured `DEV_AUTH_TOKEN`). Protected requests
 use `Authorization: Bearer TOKEN`. `/health` and `/ready` do not require login.
 The local token is for development on your computer; production requires Supabase
-authentication and an allowlist of at most two accounts.
+authentication and an allowlist of approved accounts.
 
 PostgreSQL stores its data in the local service's data directory, independently
 of `.venv`. No tables are created at API startup: run Alembic migrations first.
 Stop the API with Ctrl+C, and stop PostgreSQL with
 `brew services stop postgresql@17`. Stopping the service preserves its data.
+
+## Separate user workspaces
+
+Each approved Supabase account receives its own empty workspace automatically on
+its first authenticated API request. Repeated logins open the same register. Policies,
+uploads, imports, history, reports, and maintenance actions are restricted to the
+selected workspace. The same policy number or PDF can exist independently in different
+workspaces. Local development has one identity and continues using its local register.
+
+The existing register belongs to the account configured in `LEGACY_REGISTER_OWNER_ID`.
+Set this to the existing owner's Supabase Auth UUID before deploying, and keep it
+fixed when adding accounts to `ALLOWED_USER_IDS`. If only one account is approved,
+it can be inferred; multiple accounts require an explicit owner. Migration `0004`
+preserves all existing records in the **Existing register** workspace and grants
+initial access only to that owner. Other accounts receive no access automatically.
+
+Use the sidebar workspace selector to switch registers or create another one.
+Owners can explicitly share a workspace with approved accounts as owners, editors,
+or viewers through **Members**. Viewer access is read-only. Sharing does not replace
+a user's own register. The last owner cannot be removed or demoted.
+
+Run `.venv/bin/alembic upgrade head` with the intended database configuration and
+deploy both backend and frontend together. On Render, set `LEGACY_REGISTER_OWNER_ID`
+in the backend environment; changing the local `.env.production` does not update
+Render's environment. Migrations are also run by `app.deployment serve` on deployment.
+
+API clients can list accessible workspaces with `GET /api/v1/workspaces` and select
+one using `X-Workspace-ID`. Without the header, the user's own register is selected.
+Membership is checked by the backend on every request, including file downloads.
+New accounts must still be created/confirmed in Supabase and added to the allowlist.
 
 ## Import PDFs
 
@@ -290,7 +321,8 @@ No database migration is required for this endpoint.
 
 | Table | Purpose |
 | --- | --- |
-| `policies` | All 21 source fields as `TEXT`; `policy_number` primary key |
+| `workspaces`, `user_profiles`, `workspace_memberships` | Workspace identities and explicit account roles |
+| `policies` | All 21 source fields as `TEXT`; primary key is `(workspace_id, policy_number)` |
 | `policy_metadata` | Typed timestamps, version, archive status, latest applied import |
 | `uploaded_files` | Every accepted upload attempt, original filename, hash, storage key, actor, status |
 | `imports` | Parser version, source control totals, commit summary and decisions |
@@ -332,7 +364,8 @@ read-only verification commands and a password-prompt login helper for API testi
    pooler on port 6543. Set `APP_ENV=production` explicitly.
 4. Keep the database password and `SUPABASE_SECRET_KEY` on the backend. The legacy
    `SUPABASE_SERVICE_ROLE_KEY` is accepted for older configurations. Configure
-   the two UUIDs in `ALLOWED_USER_IDS` and the actual frontend origin in `CORS_ORIGINS`.
+   approved UUIDs in `ALLOWED_USER_IDS`, the existing owner's UUID in
+   `LEGACY_REGISTER_OWNER_ID`, and the actual frontend origin in `CORS_ORIGINS`.
 5. Run `.venv/bin/alembic upgrade head` using the production connection. An optional
    `MIGRATION_DATABASE_URL` can supply a distinct migration-owner connection.
 6. Use `python -m app.deployment serve` on the hosting service. This runs setup

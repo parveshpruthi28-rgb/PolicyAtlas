@@ -68,7 +68,7 @@ def test_complete_register_round_trip_preserves_text_flags_archive_and_versions(
     client.post("/api/v1/policies", json=example("000002", f_code="", agent_code="OTHER"))
     client.delete("/api/v1/policies/000002?expected_version=1")
     with Session(postgres_engine) as session:
-        metadata = session.get(PolicyMetadata, "000001")
+        metadata = session.get(PolicyMetadata, ("00000000-0000-0000-0000-000000000001", "000001"))
         metadata.version = 7
         metadata.created_from_commission_bill = metadata.updated_from_commission_bill = "yes"
         session.commit()

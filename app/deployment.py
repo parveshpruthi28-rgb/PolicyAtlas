@@ -75,10 +75,10 @@ def check_database(settings: Settings) -> dict:
             ).all()
             from app.schemas import POLICY_FIELDS
 
-            if {name for name, _ in columns} != set(POLICY_FIELDS) or any(
-                kind != "text" for _, kind in columns
+            if {name for name, _ in columns} != (set(POLICY_FIELDS) | {"workspace_id"}) or any(
+                kind != "text" for name, kind in columns if name != "workspace_id"
             ):
-                raise RuntimeError("Policies table must contain exactly the 21 TEXT source fields")
+                raise RuntimeError("Policies table must contain the 21 TEXT source fields and workspace ownership")
         return {"database": "ready", "migration_heads": sorted(expected)}
     finally:
         engine.dispose()

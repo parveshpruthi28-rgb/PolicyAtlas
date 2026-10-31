@@ -26,6 +26,7 @@ beforeEach(() => {
   })
   fetchMock = vi.fn(async (input: string, _init: RequestInit = {}) => {
     const url = new URL(input, 'http://localhost')
+    if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
     if (url.pathname.endsWith('/due-list/download')) return downloadResponse(url)
     if (url.pathname.endsWith('/due-list')) return dueResponse(url)
     if (url.pathname.endsWith('/agent-codes')) return response({ items: ['0007', 'B02'], has_unassigned: true })

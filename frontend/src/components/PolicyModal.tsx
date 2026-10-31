@@ -6,9 +6,11 @@ import { ApiError, json, request, timestamp } from '../lib'
 import { emptyValues, fields, fieldLabel, type Change, type Policy, type Values } from '../types'
 import { Badge, Empty, ErrorNotice, Loading, Modal } from './ui'
 import CommissionFlags from './CommissionFlags'
+import { useWorkspace } from '../workspaces'
 
 export default function PolicyModal({ policy, onClose, notify }: { policy: Policy | null; onClose: () => void; notify: (value: string) => void }) {
   const { token } = useAuth()
+  const { canWrite } = useWorkspace()
   const cache = useQueryClient()
   const [current, setCurrent] = useState(policy)
   const [values, setValues] = useState<Values>(policy?.values ?? emptyValues())
@@ -45,7 +47,7 @@ export default function PolicyModal({ policy, onClose, notify }: { policy: Polic
         {current && <p className="record-meta">Created {timestamp(current.metadata.created_at)} · Updated {timestamp(current.metadata.updated_at)}</p>}
       </div>
       <div className="modal-footer-stack">{save.error && <ErrorNotice error={save.error} />}{!!refreshError && <ErrorNotice error={refreshError} />}{conflict && <div className="conflict-recovery"><p>This record may have changed. Refresh to load the latest values before trying again. Unsaved edits will be replaced.</p><button type="button" className="button" disabled={refreshing} onClick={() => void refresh()}>{refreshing ? 'Refreshing…' : 'Refresh latest record'}</button></div>}
-        <div className="modal-footer"><div>{current && <button type="button" className={`button ${archived ? '' : 'button-danger-subtle'}`} onClick={() => { archive.reset(); setConfirm(archived ? 'restore' : 'archive') }} disabled={save.isPending}>{archived ? <RotateCcw size={16} /> : <Archive size={16} />}{archived ? 'Restore policy' : 'Archive policy'}</button>}</div><div><button type="button" className="button" onClick={close} disabled={save.isPending}>Close</button>{!archived && (editing ? <button className="button button-primary" disabled={save.isPending || (!!current && !dirty)}><Save size={16} />{save.isPending ? 'Saving…' : current ? 'Save changes' : 'Create policy'}</button> : <button type="button" className="button button-primary" onClick={() => setEditing(true)}><Pencil size={16} />Edit policy</button>)}</div></div>
+        <div className="modal-footer"><div>{canWrite && current && <button type="button" className={`button ${archived ? '' : 'button-danger-subtle'}`} onClick={() => { archive.reset(); setConfirm(archived ? 'restore' : 'archive') }} disabled={save.isPending}>{archived ? <RotateCcw size={16} /> : <Archive size={16} />}{archived ? 'Restore policy' : 'Archive policy'}</button>}</div><div><button type="button" className="button" onClick={close} disabled={save.isPending}>Close</button>{canWrite && !archived && (editing ? <button className="button button-primary" disabled={save.isPending || (!!current && !dirty)}><Save size={16} />{save.isPending ? 'Saving…' : current ? 'Save changes' : 'Create policy'}</button> : <button type="button" className="button button-primary" onClick={() => setEditing(true)}><Pencil size={16} />Edit policy</button>)}</div></div>
       </div>
     </form>}
     {confirm && <Modal title={confirm === 'discard' ? 'Discard unsaved changes?' : confirm === 'restore' ? 'Restore this policy?' : 'Archive this policy?'} description={confirm === 'discard' ? 'Your unsaved edits will be lost.' : confirm === 'restore' ? 'The policy will return to the active register.' : 'The record and its history are kept. You can restore it at any time.'} onClose={() => { if (!archive.isPending) setConfirm(null) }}>

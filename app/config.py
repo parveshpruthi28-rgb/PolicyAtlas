@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     supabase_storage_bucket: str = "policy-pdfs"
     supabase_jwt_secret: SecretStr = SecretStr("")
     allowed_user_ids: list[str] = []
+    legacy_register_owner_id: str = ""
     cors_origins: list[str] = ["http://localhost:5173"]
     max_files: int = 10
     max_file_bytes: int = 10 * 1024 * 1024
@@ -66,10 +67,12 @@ class Settings(BaseSettings):
         ]
         if min(limits) < 1:
             raise ValueError("Upload and connection limits must be positive")
-        if len(self.allowed_user_ids) > 2 or len(set(self.allowed_user_ids)) != len(
+        if len(set(self.allowed_user_ids)) != len(
             self.allowed_user_ids
         ):
-            raise ValueError("Configure at most two distinct ALLOWED_USER_IDS")
+            raise ValueError("ALLOWED_USER_IDS must be distinct")
+        if self.legacy_register_owner_id and self.legacy_register_owner_id not in self.allowed_user_ids:
+            raise ValueError("LEGACY_REGISTER_OWNER_ID must be an approved user ID")
         if self.auth_mode == "development" and not self.dev_auth_token.get_secret_value():
             raise ValueError("DEV_AUTH_TOKEN cannot be empty")
         if self.auth_mode == "supabase":

@@ -18,15 +18,26 @@ import httpx
 from sqlalchemy import create_engine, func, insert, inspect, select, text
 from sqlalchemy.engine import make_url
 
-from app.models import Import, ImportRow, Policy, PolicyChange, PolicyMetadata, UploadedFile
+from app.models import (
+    DEFAULT_WORKSPACE_ID,
+    Import,
+    ImportRow,
+    Policy,
+    PolicyChange,
+    PolicyMetadata,
+    UploadedFile,
+    Workspace,
+)
 from app.schemas import PolicyValues
 
 FORMAT = "policyatlas-register-v1"
 DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file"
 TABLES = {
-    "policies": list(Policy.__table__.columns),
+    "policies": [column for column in Policy.__table__.columns if column.name != "workspace_id"],
     "policy_metadata": [
-        column for column in PolicyMetadata.__table__.columns if column.name != "last_import_id"
+        column
+        for column in PolicyMetadata.__table__.columns
+        if column.name not in {"last_import_id", "workspace_id"}
     ],
 }
 MAX_UNCOMPRESSED = 512 * 1024 * 1024
@@ -61,7 +72,7 @@ def schema_heads(connection):
     return sorted(connection.execute(text("SELECT version_num FROM alembic_version")).scalars())
 
 
-def export_register(engine, output: Path):
+def export_register(engine, output: Path, *, workspace_id=DEFAULT_WORKSPACE_ID):
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     # Exclusive creation prevents accidentally replacing a previous good backup.
@@ -84,6 +95,12 @@ def export_register(engine, output: Path):
                         # Fail if RLS would hide rows instead of producing an incomplete backup.
                         connection.execute(text("SET LOCAL row_security = off"))
                         connection.execute(text("SET LOCAL statement_timeout = '120s'"))
+                        workspace = connection.execute(
+                            select(Workspace.id, Workspace.name).where(Workspace.id == workspace_id)
+                        ).first()
+                        if workspace is None:
+                            raise BackupError("Backup workspace does not exist")
+                        manifest["workspace"] = {"id": workspace.id, "name": workspace.name}
                         manifest["migration_heads"] = schema_heads(connection)
                         for name, columns in TABLES.items():
                             model = Policy if name == "policies" else PolicyMetadata
@@ -99,7 +116,11 @@ def export_register(engine, output: Path):
                             with path.open("w", encoding="utf-8", newline="") as stream:
                                 writer = csv.writer(stream)
                                 writer.writerow([column.name for column in columns])
-                                query = select(*columns).order_by(columns[0])
+                                query = (
+                                    select(*columns)
+                                    .where(model.workspace_id == workspace_id)
+                                    .order_by(columns[0])
+                                )
                                 result = connection.execution_options(stream_results=True).execute(
                                     query
                                 )
@@ -204,10 +225,11 @@ def archive_rows(archive, name):
             yield row
 
 
-def restore_register(engine, path, confirmation):
+def restore_register(engine, path, confirmation, *, workspace_id=None):
     if confirmation != "RESTORE_EMPTY_REGISTER":
         raise BackupError("Restore requires --confirm RESTORE_EMPTY_REGISTER")
     manifest = validate_archive(path)
+    workspace_id = workspace_id or manifest.get("workspace", {}).get("id", DEFAULT_WORKSPACE_ID)
     with zipfile.ZipFile(path) as archive, engine.begin() as connection:
         # RLS must never hide existing data from the empty-database check.
         connection.execute(text("SET LOCAL row_security = off"))
@@ -220,18 +242,25 @@ def restore_register(engine, path, confirmation):
                 "LOCK TABLE policies, policy_metadata, policy_changes, uploaded_files, imports, import_rows IN SHARE ROW EXCLUSIVE MODE"
             )
         )
-        if schema_heads(connection) != manifest["migration_heads"]:
+        if schema_heads(connection) != manifest["migration_heads"] and not (
+            schema_heads(connection) == ["0004"] and manifest["migration_heads"] == ["0003"]
+        ):
             raise BackupError(
                 "Schema versions differ; use the matching app migrations before restoring"
             )
+        if not connection.scalar(select(Workspace.id).where(Workspace.id == workspace_id)):
+            raise BackupError("Restore workspace does not exist; create it first")
         for model in (Policy, PolicyMetadata, PolicyChange, UploadedFile, Import, ImportRow):
-            if connection.scalar(select(func.count()).select_from(model)):
+            if connection.scalar(
+                select(func.count()).select_from(model).where(model.workspace_id == workspace_id)
+            ):
                 raise BackupError(
-                    "Restore requires an empty application database; existing data was not changed"
+                    "Restore requires an empty application database within the target workspace; existing data was not changed"
                 )
         for name, model in [("policies", Policy), ("policy_metadata", PolicyMetadata)]:
             batch = []
             for row in archive_rows(archive, name):
+                row["workspace_id"] = workspace_id
                 batch.append(row)
                 if len(batch) == 500:
                     connection.execute(insert(model), batch)
@@ -260,7 +289,7 @@ def google_access_token(token):
 
 
 def upload_to_drive(path, token, folder_id):
-    validate_archive(path)
+    manifest = validate_archive(path)
     if not re.fullmatch(r"[A-Za-z0-9_-]+", folder_id):
         raise BackupError("Invalid Drive folder ID")
     headers = {"Authorization": f"Bearer {google_access_token(token)}"}
@@ -289,7 +318,10 @@ def upload_to_drive(path, token, folder_id):
         json={
             "name": name,
             "parents": [folder_id],
-            "appProperties": {"policyatlas_backup": FORMAT},
+            "appProperties": {
+                "policyatlas_backup": FORMAT,
+                "workspace_id": manifest.get("workspace", {}).get("id", DEFAULT_WORKSPACE_ID),
+            },
         },
         timeout=30,
     )
@@ -336,10 +368,20 @@ def environment_engine(key):
     )
 
 
-def retention_candidates(files, *, now=None, keep_weekly=4, keep_monthly=3, protected_id=None):
+def retention_candidates(
+    files,
+    *,
+    now=None,
+    keep_weekly=4,
+    keep_monthly=3,
+    protected_id=None,
+    workspace_id=DEFAULT_WORKSPACE_ID,
+):
     now = now or datetime.now(UTC)
     managed = []
     for item in files:
+        if item.get("appProperties", {}).get("workspace_id", DEFAULT_WORKSPACE_ID) != workspace_id:
+            continue
         if item.get("appProperties", {}).get("policyatlas_backup") != FORMAT:
             continue
         if not re.fullmatch(
@@ -360,7 +402,7 @@ def retention_candidates(files, *, now=None, keep_weekly=4, keep_monthly=3, prot
     return [identity for _, identity in managed if identity not in keep]
 
 
-def prune_drive_backups(token, folder_id, protected_id):
+def prune_drive_backups(token, folder_id, protected_id, *, workspace_id=DEFAULT_WORKSPACE_ID):
     headers = {"Authorization": f"Bearer {google_access_token(token)}"}
     files, page_token = [], None
     while True:
@@ -381,7 +423,7 @@ def prune_drive_backups(token, folder_id, protected_id):
         page_token = payload.get("nextPageToken")
         if not page_token:
             break
-    candidates = retention_candidates(files, protected_id=protected_id)
+    candidates = retention_candidates(files, protected_id=protected_id, workspace_id=workspace_id)
     for identity in candidates:
         if not re.fullmatch(r"[A-Za-z0-9_-]+", identity):
             raise BackupError("Unexpected Drive file ID during retention")
@@ -400,11 +442,18 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     export = sub.add_parser("export")
     export.add_argument("--output", type=Path, required=True)
+    export.add_argument(
+        "--workspace-id", default=(os.environ.get("BACKUP_WORKSPACE_ID") or DEFAULT_WORKSPACE_ID)
+    )
     check = sub.add_parser("check")
     check.add_argument("--archive", type=Path, required=True)
     restore = sub.add_parser("restore")
     restore.add_argument("--archive", type=Path, required=True)
     restore.add_argument("--confirm", required=True)
+    restore.add_argument(
+        "--workspace-id",
+        help="Explicit target workspace; defaults to the workspace recorded in the archive",
+    )
     sub.add_parser("run", help="Export and upload to Drive; used by the scheduled job")
     args = parser.parse_args()
     engine = None
@@ -413,10 +462,12 @@ def main():
             manifest = validate_archive(args.archive)
         elif args.command == "restore":
             engine = environment_engine("RESTORE_DATABASE_URL")
-            manifest = restore_register(engine, args.archive, args.confirm)
+            manifest = restore_register(
+                engine, args.archive, args.confirm, workspace_id=args.workspace_id
+            )
         elif args.command == "export":
             engine = environment_engine("BACKUP_DATABASE_URL")
-            manifest = export_register(engine, args.output)
+            manifest = export_register(engine, args.output, workspace_id=args.workspace_id)
         else:
             # Validate credentials before opening the database or creating a backup.
             token = json.loads(os.environ.get("GOOGLE_DRIVE_TOKEN_JSON", "{}"))
@@ -428,13 +479,14 @@ def main():
             engine = environment_engine("BACKUP_DATABASE_URL")
             with tempfile.TemporaryDirectory(prefix="policyatlas-backup-run-") as directory:
                 path = Path(directory) / "register.zip"
-                manifest = export_register(engine, path)
+                workspace_id = os.environ.get("BACKUP_WORKSPACE_ID") or DEFAULT_WORKSPACE_ID
+                manifest = export_register(engine, path, workspace_id=workspace_id)
                 result = upload_to_drive(path, token, folder)
                 print("Verified Drive upload:", result["id"])
                 if os.environ.get("BACKUP_RETENTION_ENABLED", "").lower() == "true":
                     print(
                         "Old backups moved to Drive Trash:",
-                        prune_drive_backups(token, folder, result["id"]),
+                        prune_drive_backups(token, folder, result["id"], workspace_id=workspace_id),
                     )
         print("Register records:", manifest["tables"]["policies"]["rows"])
         return 0

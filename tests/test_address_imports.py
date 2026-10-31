@@ -96,7 +96,7 @@ def test_address_updates_are_only_for_matching_active_policies_and_preserve_ever
     client.delete('/api/v1/policies/000003?expected_version=1')
     with Session(postgres_engine) as session:
         from app.models import PolicyMetadata
-        metadata = session.get(PolicyMetadata, '000001')
+        metadata = session.get(PolicyMetadata, ("00000000-0000-0000-0000-000000000001", '000001'))
         metadata.created_from_commission_bill = metadata.updated_from_commission_bill = 'yes'
         session.commit()
     before = client.get('/api/v1/policies/000001').json()

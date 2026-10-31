@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
+from app.workspaces import WorkspaceAccess, get_workspace
 
 
 def test_upload_schema_marks_each_array_item_as_a_binary_file():
@@ -25,7 +26,8 @@ def test_upload_schema_marks_each_array_item_as_a_binary_file():
 
 def test_multipart_upload_still_receives_multiple_binary_files(monkeypatch):
     application = create_app(Settings(_env_file=None, dev_auth_token="test-upload-token"))
-    application.state.session_factory = lambda: nullcontext(object())
+    application.dependency_overrides[get_workspace] = lambda: WorkspaceAccess("test", "Test", "owner")
+    monkeypatch.setattr("app.main.WorkspaceSession", lambda **kwargs: nullcontext(object()))
     received = []
 
     def receive_file(session, settings, storage, **kwargs):

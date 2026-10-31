@@ -1,7 +1,19 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -18,8 +30,49 @@ class Base(DeclarativeBase):
     pass
 
 
-class Policy(Base):
+DEFAULT_WORKSPACE_ID = "00000000-0000-0000-0000-000000000001"
+
+
+class Workspace(Base):
+    __tablename__ = "workspaces"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    initialized: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+
+
+class UserProfile(Base):
+    __tablename__ = "user_profiles"
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Membership(Base):
+    __tablename__ = "workspace_memberships"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("user_profiles.id"), primary_key=True)
+    role: Mapped[str] = mapped_column(Text)
+
+
+class WorkspaceOwned:
+    workspace_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("workspaces.id"),
+        default=DEFAULT_WORKSPACE_ID,
+        server_default=DEFAULT_WORKSPACE_ID,
+        nullable=False,
+    )
+
+
+class Policy(WorkspaceOwned, Base):
     __tablename__ = "policies"
+    workspace_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("workspaces.id"),
+        primary_key=True,
+        default=DEFAULT_WORKSPACE_ID,
+        server_default=DEFAULT_WORKSPACE_ID,
+    )
 
     policy_number: Mapped[str] = mapped_column(Text, primary_key=True)
     f_code: Mapped[str] = mapped_column(Text, default="")
@@ -44,12 +97,22 @@ class Policy(Base):
     source_page: Mapped[str] = mapped_column(Text, default="")
 
 
-class UploadedFile(Base):
+class UploadedFile(WorkspaceOwned, Base):
     __tablename__ = "uploaded_files"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "id", name="uq_uploaded_files_workspace_id"),
+        ForeignKeyConstraint(
+            ["workspace_id", "duplicate_of_id"],
+            ["uploaded_files.workspace_id", "uploaded_files.id"],
+            name="fk_uploaded_files_duplicate_workspace",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     original_filename: Mapped[str] = mapped_column(Text)
-    document_type: Mapped[str] = mapped_column(Text, default="nb_statement", server_default="nb_statement")
+    document_type: Mapped[str] = mapped_column(
+        Text, default="nb_statement", server_default="nb_statement"
+    )
     storage_path: Mapped[str | None] = mapped_column(Text)
     file_hash: Mapped[str | None] = mapped_column(String(64), index=True)
     byte_size: Mapped[int] = mapped_column(Integer)
@@ -57,16 +120,26 @@ class UploadedFile(Base):
     uploaded_by: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, default="pending")
     error_message: Mapped[str | None] = mapped_column(Text)
-    duplicate_of_id: Mapped[str | None] = mapped_column(ForeignKey("uploaded_files.id"))
+    duplicate_of_id: Mapped[str | None] = mapped_column(String(36))
 
 
-class Import(Base):
+class Import(WorkspaceOwned, Base):
     __tablename__ = "imports"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "id", name="uq_imports_workspace_id"),
+        ForeignKeyConstraint(
+            ["workspace_id", "uploaded_file_id"],
+            ["uploaded_files.workspace_id", "uploaded_files.id"],
+            name="fk_imports_upload_workspace",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    uploaded_file_id: Mapped[str] = mapped_column(ForeignKey("uploaded_files.id"), unique=True)
+    uploaded_file_id: Mapped[str] = mapped_column(String(36), unique=True)
     parser_version: Mapped[str] = mapped_column(Text)
-    document_type: Mapped[str] = mapped_column(Text, default="nb_statement", server_default="nb_statement")
+    document_type: Mapped[str] = mapped_column(
+        Text, default="nb_statement", server_default="nb_statement"
+    )
     status: Mapped[str] = mapped_column(Text, default="preview")
     row_count: Mapped[int] = mapped_column(Integer, default=0)
     summary: Mapped[dict] = mapped_column(JSON().with_variant(JSONB, "postgresql"), default=dict)
@@ -75,12 +148,19 @@ class Import(Base):
     committed_by: Mapped[str | None] = mapped_column(Text)
 
 
-class ImportRow(Base):
+class ImportRow(WorkspaceOwned, Base):
     __tablename__ = "import_rows"
-    __table_args__ = (Index("ix_import_rows_import_row", "import_id", "row_number", unique=True),)
+    __table_args__ = (
+        Index("ix_import_rows_import_row", "import_id", "row_number", unique=True),
+        ForeignKeyConstraint(
+            ["workspace_id", "import_id"],
+            ["imports.workspace_id", "imports.id"],
+            name="fk_import_rows_import_workspace",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    import_id: Mapped[str] = mapped_column(ForeignKey("imports.id"))
+    import_id: Mapped[str] = mapped_column(String(36))
     row_number: Mapped[int] = mapped_column(Integer)
     # Draft rows may name policies that do not exist yet, so no FK until committed.
     policy_number: Mapped[str] = mapped_column(Text, index=True)
@@ -92,27 +172,60 @@ class ImportRow(Base):
     )
 
 
-class PolicyMetadata(Base):
+class PolicyMetadata(WorkspaceOwned, Base):
     __tablename__ = "policy_metadata"
-
-    policy_number: Mapped[str] = mapped_column(
-        ForeignKey("policies.policy_number"), primary_key=True
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "policy_number"],
+            ["policies.workspace_id", "policies.policy_number"],
+            name="fk_metadata_policy_workspace",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "last_import_id"],
+            ["imports.workspace_id", "imports.id"],
+            name="fk_metadata_import_workspace",
+        ),
     )
-    last_import_id: Mapped[str | None] = mapped_column(ForeignKey("imports.id"))
+    workspace_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("workspaces.id"),
+        primary_key=True,
+        default=DEFAULT_WORKSPACE_ID,
+        server_default=DEFAULT_WORKSPACE_ID,
+    )
+
+    policy_number: Mapped[str] = mapped_column(Text, primary_key=True)
+    last_import_id: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     version: Mapped[int] = mapped_column(Integer, default=1)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    created_from_commission_bill: Mapped[str] = mapped_column(Text, default="no", server_default="no")
-    updated_from_commission_bill: Mapped[str] = mapped_column(Text, default="no", server_default="no")
+    created_from_commission_bill: Mapped[str] = mapped_column(
+        Text, default="no", server_default="no"
+    )
+    updated_from_commission_bill: Mapped[str] = mapped_column(
+        Text, default="no", server_default="no"
+    )
 
 
-class PolicyChange(Base):
+class PolicyChange(WorkspaceOwned, Base):
     __tablename__ = "policy_changes"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "policy_number"],
+            ["policies.workspace_id", "policies.policy_number"],
+            name="fk_changes_policy_workspace",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "import_id"],
+            ["imports.workspace_id", "imports.id"],
+            name="fk_changes_import_workspace",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    policy_number: Mapped[str] = mapped_column(ForeignKey("policies.policy_number"), index=True)
-    import_id: Mapped[str | None] = mapped_column(ForeignKey("imports.id"))
+    policy_number: Mapped[str] = mapped_column(Text, index=True)
+    import_id: Mapped[str | None] = mapped_column(String(36))
     action: Mapped[str] = mapped_column(Text)
     before: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB, "postgresql"))
     after: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB, "postgresql"))

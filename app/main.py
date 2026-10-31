@@ -26,7 +26,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.agencies import agency_predicate
 from app.auth import current_user
 from app.config import Settings, get_settings
-from app.db import get_session, make_engine, make_session_factory
+from app.db import get_health_session, get_session, make_engine, make_session_factory
 from app.due_list import due_list_options, due_policies
 from app.due_report import DEFAULT_COLUMNS, due_document, report_columns
 from app.families import family_search
@@ -64,6 +64,8 @@ from app.services import (
 )
 from app.storage import FileStorage, StorageError
 from app.transfers import transfer_candidates, transfer_fcode
+from app.workspace_session import WorkspaceSession
+from app.workspaces import WorkspaceDep, register_workspace_routes
 
 SessionDep = Annotated[Session, Depends(get_session)]
 UserDep = Annotated[str, Depends(current_user)]
@@ -138,7 +140,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", "X-Workspace-ID"],
         allow_credentials=False,
     )
 
@@ -160,12 +162,14 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
             return JSONResponse({"detail": exc.detail}, status_code=413)
         return await http_exception_handler(request, exc)
 
+    register_workspace_routes(application)
+
     @application.get("/health", tags=["health"])
     def health():
         return {"status": "ok"}
 
     @application.get("/ready", tags=["health"])
-    def ready(session: SessionDep):
+    def ready(session: Annotated[Session, Depends(get_health_session)]):
         session.execute(text("SELECT 1 FROM alembic_version"))
         return {"status": "ready"}
 
@@ -174,6 +178,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         files: list[UploadFile],
         actor: str,
         document_type: str,
+        workspace,
     ):
         if not files or len(files) > settings.max_files:
             raise HTTPException(422, f"Upload between 1 and {settings.max_files} files")
@@ -186,7 +191,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
                 rejection = None
                 if len(data) > settings.max_file_bytes:
                     rejection = f"PDF exceeds the per-file limit of {settings.max_file_bytes} bytes"
-                with request.app.state.session_factory() as session:
+                with WorkspaceSession(bind=request.app.state.session_factory.kw["bind"], expire_on_commit=False, workspace_id=workspace.id) as session:
                     results.append(
                         receive_file(
                             session,
@@ -210,8 +215,9 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         request: Request,
         files: Annotated[list[PDFUpload], File(description="Select one or more NB statement PDFs.")],
         actor: UserDep,
+        workspace: WorkspaceDep,
     ):
-        return receive_pdf_batch(request, files, actor, "nb_statement")
+        return receive_pdf_batch(request, files, actor, "nb_statement", workspace)
 
     @application.post(
         "/api/v1/commission-imports", tags=["imports"], summary="Upload monthly commission bills",
@@ -221,15 +227,16 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         request: Request,
         files: Annotated[list[PDFUpload], File(description="Select one or more monthly commission bill PDFs.")],
         actor: UserDep,
+        workspace: WorkspaceDep,
     ):
-        return receive_pdf_batch(request, files, actor, "commission_bill")
+        return receive_pdf_batch(request, files, actor, "commission_bill", workspace)
 
     @application.post("/api/v1/address-imports", tags=["imports"], summary="Upload Policy Lists for address-only updates",
                       description="Accepts the BLISS Policy Statement layout. Only existing active policies can have their address updated, after review and explicit version-checked confirmation. No policy creation or other field updates.")
     def upload_address_pdfs(request: Request,
                             files: Annotated[list[PDFUpload], File(description="Select Policy List PDFs for address updates only.")],
-                            actor: UserDep):
-        return receive_pdf_batch(request, files, actor, "policy_list")
+                            actor: UserDep, workspace: WorkspaceDep):
+        return receive_pdf_batch(request, files, actor, "policy_list", workspace)
 
     @application.get("/api/v1/imports", tags=["imports"])
     def list_imports(
@@ -559,7 +566,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
     @application.post("/api/v1/policies", status_code=201, tags=["policies"])
     def create_policy(body: PolicyValues, session: SessionDep, actor: UserDep):
         lock_policy(session, body.policy_number)
-        if session.get(Policy, body.policy_number):
+        if session.scalar(select(Policy).where(Policy.policy_number == body.policy_number)):
             raise HTTPException(409, "Policy number already exists, possibly archived")
         policy = Policy(**body.model_dump())
         metadata = PolicyMetadata(policy_number=body.policy_number)

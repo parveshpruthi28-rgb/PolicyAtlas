@@ -102,9 +102,10 @@ def test_future_policy_reference_rolls_back_every_deletion(client, postgres_engi
     before = counts(postgres_engine)
     with postgres_engine.begin() as connection:
         connection.execute(text(
-            "CREATE TABLE future_policy_reference (policy_number TEXT REFERENCES policies(policy_number))"
+            "CREATE TABLE future_policy_reference (workspace_id VARCHAR(36), policy_number TEXT, "
+            "FOREIGN KEY (workspace_id, policy_number) REFERENCES policies(workspace_id, policy_number))"
         ))
-        connection.execute(text("INSERT INTO future_policy_reference VALUES ('KEEP')"))
+        connection.execute(text("INSERT INTO future_policy_reference VALUES ('00000000-0000-0000-0000-000000000001', 'KEEP')"))
     try:
         result = client.request("DELETE", ENDPOINT, json=delete_body(1))
         assert result.status_code == 409

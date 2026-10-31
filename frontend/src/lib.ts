@@ -21,11 +21,17 @@ function detailMessage(detail: unknown): string {
   if (detail && typeof detail === 'object' && 'message' in detail) return String(detail.message)
   return 'The request could not be completed. Please try again.'
 }
+let activeWorkspaceId: string | null = null
+export function setActiveWorkspaceId(value: string | null) { activeWorkspaceId = value }
+
 export async function request<T>(path: string, token: string, options: RequestInit = {}): Promise<T> {
+  // Capture scope before awaiting auth: a switch cannot retarget an in-flight request.
+  const workspaceId = activeWorkspaceId
   // Fetch the current session for every request so refreshed tokens take effect.
   const accessToken = localAuth ? token : (await supabase?.auth.getSession())?.data.session?.access_token ?? token
   const headers = new Headers(options.headers)
   headers.set('Authorization', `Bearer ${accessToken}`)
+  if (workspaceId) headers.set('X-Workspace-ID', workspaceId)
   if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   let response: Response
   try { response = await fetch(`${API_URL}${path}`, { ...options, headers, cache: 'no-store', signal: options.signal ?? AbortSignal.timeout(180_000) }) }

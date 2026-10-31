@@ -16,6 +16,7 @@ beforeEach(() => {
   submitted = undefined; fail = false
   fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
     const url = new URL(input, 'http://localhost')
+    if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
     if (url.pathname.endsWith('/fcode-transfers') && init.method === 'POST') {
       submitted = JSON.parse(init.body as string)
       return fail ? response({ detail: 'A selected policy has changed; refresh and review the transfer' }, 409) : response({ destination_f_code: (submitted as { destination_f_code: string }).destination_f_code, updated: 2, unchanged: 0, policies: [] })

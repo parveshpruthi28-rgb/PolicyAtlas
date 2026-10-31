@@ -20,7 +20,7 @@ def upload(client, records=None, *, content=None, name="report.pdf"):
 
 
 def test_policy_table_is_text_only_and_rls_enabled(client, postgres_engine):
-    columns = inspect(postgres_engine).get_columns("policies")
+    columns = [column for column in inspect(postgres_engine).get_columns("policies") if column["name"] != "workspace_id"]
     assert len(columns) == 21
     assert {str(column["type"]) for column in columns} == {"TEXT"}
     with postgres_engine.connect() as connection:
@@ -363,4 +363,4 @@ def test_deployment_migrations_and_preflight_use_the_configured_database(client,
     monkeypatch.setattr(deployment, "get_settings", lambda: settings)
     deployment.apply_migrations()
     deployment.apply_migrations()  # A repeat deploy is a no-op at the current head.
-    assert deployment.check_database(settings) == {"database": "ready", "migration_heads": ["0003"]}
+    assert deployment.check_database(settings) == {"database": "ready", "migration_heads": ["0004"]}

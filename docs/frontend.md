@@ -41,6 +41,12 @@ Accounts must be confirmed and their UUIDs must be in the backend allowlist.
 
 ## Included workflows
 
+Each approved account automatically opens its own register. The existing owner's
+account keeps the original register. The sidebar supports workspace switching,
+creating an empty register, and explicit member access for owners. Deploy migration
+`0004` and configure the backend's `LEGACY_REGISTER_OWNER_ID` before deploying this
+frontend; see [workspace setup](../README.md#separate-user-workspaces).
+
 Commission bills now have a separate upload button and document-type history
 filter. Policies display persistent commission creation/update flags and a source
 filter. Review shows grouped installments, the selected latest DueDt, and older

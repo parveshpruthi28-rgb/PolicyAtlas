@@ -250,7 +250,7 @@ def receive_file(
             # since been removed, extract a fresh preview against the current
             # register, retaining history and reusing the original PDF storage.
             if not upload.storage_path:
-                key = f"{upload.id}/original.pdf"
+                key = f"{session.workspace_id}/{upload.id}/original.pdf"
                 storage.put(key, data)
                 upload.storage_path = key
             # Persist location before parsing so a failed extraction retains its original.
@@ -306,8 +306,8 @@ def receive_file(
 
 
 def get_policy(session: Session, number: str, *, include_archived: bool = False):
-    policy = session.get(Policy, number)
-    metadata = session.get(PolicyMetadata, number)
+    policy = session.scalar(select(Policy).where(Policy.policy_number == number))
+    metadata = session.scalar(select(PolicyMetadata).where(PolicyMetadata.policy_number == number))
     if not policy or not metadata or (metadata.deleted_at is not None and not include_archived):
         raise HTTPException(404, "Policy not found")
     return policy, metadata

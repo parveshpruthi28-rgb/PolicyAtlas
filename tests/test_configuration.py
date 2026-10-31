@@ -16,7 +16,7 @@ def test_production_cannot_fall_back_to_local():
         Settings(_env_file=None, app_env="production")
 
 
-def test_production_requires_encryption_and_two_account_limit():
+def test_production_requires_encryption_and_distinct_approved_accounts():
     fields = {
         "app_env": "production",
         "database_url": "postgresql+psycopg://owner:password@db.example.test/postgres",
@@ -31,7 +31,9 @@ def test_production_requires_encryption_and_two_account_limit():
     fields["database_url"] += "?sslmode=require"
     assert Settings(_env_file=None, **fields).app_env == "production"
     fields["allowed_user_ids"].append("third")
-    with pytest.raises(ValidationError, match="two"):
+    assert len(Settings(_env_file=None, **fields).allowed_user_ids) == 3
+    fields["allowed_user_ids"].append("third")
+    with pytest.raises(ValidationError, match="distinct"):
         Settings(_env_file=None, **fields)
 
 
@@ -39,6 +41,11 @@ def test_policy_values_never_coerce_numbers_or_null():
     for value in [100, None, True]:
         with pytest.raises(ValidationError):
             PolicyValues(policy_number="001", base_premium=value)
+
+
+def test_existing_register_owner_must_be_an_approved_account():
+    with pytest.raises(ValidationError, match="LEGACY_REGISTER_OWNER_ID"):
+        Settings(_env_file=None, allowed_user_ids=["approved"], legacy_register_owner_id="outsider")
 
 
 def test_storage_rejects_path_traversal(tmp_path):

@@ -4,7 +4,7 @@ import { ArrowRight, KeyRound, ShieldCheck } from 'lucide-react'
 import { localAuth, supabase } from './lib'
 import { ErrorNotice, Loading } from './components/ui'
 
-const AuthContext = createContext({ token: '', email: '', signOut: async () => {} })
+const AuthContext = createContext({ token: '', email: '', userId: '', signOut: async () => {} })
 export const useAuth = () => useContext(AuthContext)
 export function Brand() { return <div className="brand"><span className="brand-mark"><ShieldCheck size={24} strokeWidth={1.7} /></span><span>Policy<span className="brand-light">Atlas</span><small>YOUR POLICY WORKSPACE</small></span></div> }
 
@@ -12,6 +12,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const cache = useQueryClient()
   const [token, setToken] = useState('')
   const [email, setEmail] = useState('')
+  const [userId, setUserId] = useState('')
   const [loading, setLoading] = useState(!localAuth && !!supabase)
   const [recovery, setRecovery] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -21,12 +22,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
     supabase.auth.getSession().then(({ data, error: sessionError }) => {
       if (!active) return
       if (sessionError) setError(sessionError)
-      setToken(data.session?.access_token ?? ''); setEmail(data.session?.user.email ?? ''); setLoading(false)
+      setToken(data.session?.access_token ?? ''); setEmail(data.session?.user.email ?? ''); setUserId(data.session?.user.id ?? ''); setLoading(false)
     }).catch(e => { if (active) { setError(e); setLoading(false) } })
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return
       if (event === 'SIGNED_OUT') cache.clear()
-      setToken(session?.access_token ?? ''); setEmail(session?.user.email ?? ''); setLoading(false)
+      setToken(session?.access_token ?? ''); setEmail(session?.user.email ?? ''); setUserId(session?.user.id ?? ''); setLoading(false)
       if (event === 'PASSWORD_RECOVERY') setRecovery(true)
     })
     return () => { active = false; data.subscription.unsubscribe() }
@@ -34,15 +35,15 @@ export function AuthGate({ children }: { children: ReactNode }) {
   async function signOut() {
     const result = await supabase?.auth.signOut({ scope: 'local' })
     if (result?.error) throw result.error
-    cache.clear(); setToken(''); setEmail(''); setRecovery(false)
+    cache.clear(); setToken(''); setEmail(''); setUserId(''); setRecovery(false)
   }
   if (loading) return <main className="auth-loading"><Brand /><Loading label="Checking your session…" /></main>
-  if (token && !recovery) return <AuthContext.Provider value={{ token, email, signOut }}>{children}</AuthContext.Provider>
-  return <Login error={error} recovery={recovery} onLogin={(value, name) => { setToken(value); setEmail(name) }} onRecovered={() => setRecovery(false)} />
+  if (token && !recovery) return <AuthContext.Provider key={userId} value={{ token, email, userId, signOut }}>{children}</AuthContext.Provider>
+  return <Login error={error} recovery={recovery} onLogin={(value, name, id) => { setToken(value); setEmail(name); setUserId(id) }} onRecovered={() => setRecovery(false)} />
 }
 
 function Login({ error: initialError, recovery, onLogin, onRecovered }: {
-  error: unknown; recovery: boolean; onLogin: (token: string, email: string) => void; onRecovered: () => void
+  error: unknown; recovery: boolean; onLogin: (token: string, email: string, userId: string) => void; onRecovered: () => void
 }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -55,7 +56,7 @@ function Login({ error: initialError, recovery, onLogin, onRecovered }: {
   async function submit(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError(null); setNotice('')
     try {
-      if (localAuth) { onLogin(password, 'Local workspace'); return }
+      if (localAuth) { onLogin(password, 'Local workspace', 'local-developer'); return }
       if (!supabase) throw new Error('Supabase login has not been configured.')
       if (recovery) {
         if (password !== repeat) throw new Error('Passwords do not match.')
@@ -68,7 +69,7 @@ function Login({ error: initialError, recovery, onLogin, onRecovered }: {
       } else {
         const { data, error } = await supabase.auth.signInWithPassword({ email, password })
         if (error) throw error
-        onLogin(data.session.access_token, email)
+        onLogin(data.session.access_token, email, data.session.user.id)
       }
     } catch (e) { setError(e) } finally { setBusy(false) }
   }

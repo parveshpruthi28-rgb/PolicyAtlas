@@ -52,9 +52,11 @@ def client(postgres_engine, tmp_path):
     with postgres_engine.begin() as connection:
         connection.execute(
             text(
-                "TRUNCATE policy_changes, policy_metadata, import_rows, imports, uploaded_files, policies CASCADE"
+                "TRUNCATE workspace_memberships, user_profiles, workspaces, policy_changes, policy_metadata, import_rows, imports, uploaded_files, policies CASCADE"
             )
         )
+    with postgres_engine.begin() as connection:
+        connection.execute(text("INSERT INTO workspaces (id, name, created_at, initialized) VALUES ('00000000-0000-0000-0000-000000000001', 'Family workspace', CURRENT_TIMESTAMP, false)"))
     settings = Settings(
         _env_file=None,
         app_env="test",

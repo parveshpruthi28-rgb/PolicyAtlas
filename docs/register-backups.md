@@ -1,6 +1,6 @@
 # Policy register backups to Google Drive
 
-The backup contains the full policy register for every agency, including archived
+Each backup contains one workspace's full policy register for every agency, including archived
 policies: all 21 text fields, timestamps, versions, and commission flags. It is a
 ZIP containing `policies.csv`, `policy_metadata.csv`, and a manifest with row counts,
 SHA-256 checksums, and migration versions. Text, leading zeroes, blank strings,
@@ -10,6 +10,12 @@ This is a register backup. Original PDFs, upload/import records, change history,
 Supabase Auth accounts, and Storage objects require separate backups.
 `last_import_id` is omitted because the corresponding imports are not included.
 The ZIP is not encrypted; keep the Drive folder private.
+
+Archives record their workspace ID and name. `export --workspace-id UUID` selects
+a register; `BACKUP_WORKSPACE_ID` selects the scheduled job's register. Both default
+to the existing register owned by the designated legacy owner. Schedule separate
+runs with different workspace IDs to back up other users' registers. Retention
+only prunes backups belonging to the selected workspace.
 
 ## 1. Finish Google setup
 
@@ -61,13 +67,13 @@ certificate-verifying SSL mode). It supports IPv4 connections from external
 runners. Copy the connection details from your own project's Connect panel and
 URL-encode special characters in the password. Do not use transaction pooling.
 
-The exporter reads `public.policies`, `public.policy_metadata`, and
+The exporter reads `public.workspaces`, `public.policies`, `public.policy_metadata`, and
 `public.alembic_version` in one read-only, repeatable-read transaction. RLS must
 not hide records: use an owner/BYPASSRLS connection. The exporter fails when RLS
 would filter rows rather than silently producing an incomplete backup.
 
 Prefer a dedicated database login with BYPASSRLS and SELECT grants limited to
-these three tables. From an administrative `psql` session, this example creates
+these four tables. From an administrative `psql` session, this example creates
 such a role; `\password` prompts locally so the password is not in SQL history:
 
 ```sql
@@ -75,7 +81,7 @@ CREATE ROLE policyatlas_backup LOGIN NOINHERIT BYPASSRLS;
 \password policyatlas_backup
 GRANT CONNECT ON DATABASE postgres TO policyatlas_backup;
 GRANT USAGE ON SCHEMA public TO policyatlas_backup;
-GRANT SELECT ON public.policies, public.policy_metadata, public.alembic_version
+GRANT SELECT ON public.workspaces, public.policies, public.policy_metadata, public.alembic_version
   TO policyatlas_backup;
 ALTER ROLE policyatlas_backup SET default_transaction_read_only = on;
 ```
@@ -143,6 +149,14 @@ zeroes. Restore refuses any nonempty application table or mismatching migration
 version and inserts in one transaction, so failures do not leave partial data.
 It never deletes existing records. Stop the test app before discarding the
 disposable database.
+
+Restore targets the workspace recorded in the archive, which must already exist.
+For a different target, create an empty workspace through the app and pass
+`--workspace-id TARGET_UUID` to both restore and the verification export. For a
+disposable database created with migrations, the existing-register workspace ID
+is `00000000-0000-0000-0000-000000000001`. Emptiness checks apply to the target
+workspace; records in other workspaces are preserved. Memberships are managed
+separately and are not granted by restoring an archive.
 
 For a local export, set `BACKUP_DATABASE_URL` through your local shell or secret
 manager, then run:

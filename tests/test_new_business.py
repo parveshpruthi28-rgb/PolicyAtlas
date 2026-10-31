@@ -116,8 +116,8 @@ def test_agency_search_mode_commission_and_unavailable_count(client, postgres_en
     create(client, "005", "bad", agent_code="B02")
     create(client, "006", "04/05/2026", agent_code="0007 ", policy_holder="100%_literal")
     with Session(postgres_engine) as session:
-        session.get(PolicyMetadata, "001").created_from_commission_bill = "yes"
-        session.get(PolicyMetadata, "002").updated_from_commission_bill = "yes"
+        session.get(PolicyMetadata, ("00000000-0000-0000-0000-000000000001", "001")).created_from_commission_bill = "yes"
+        session.get(PolicyMetadata, ("00000000-0000-0000-0000-000000000001", "002")).updated_from_commission_bill = "yes"
         session.commit()
     result = business(client, agent_code="0007")
     assert numbers(result) == ["001"]
