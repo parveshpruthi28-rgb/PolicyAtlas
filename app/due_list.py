@@ -3,9 +3,10 @@
 import re
 from calendar import monthrange
 from datetime import date, datetime, timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -56,13 +57,40 @@ def parse_fup(value: str) -> date | None:
         return None
 
 
+def due_list_options(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    search: str = Query("", max_length=200),
+    mode: str | None = None,
+    agent_code: str | None = Query(None, max_length=10000),
+    without_agent_code: bool = False,
+    include_archived: bool = False,
+    commission_source: Literal["created", "updated", "any"] | None = None,
+    sort_by: Literal["fup_date", "policy_number", "policy_holder"] = "fup_date",
+    descending: bool = False,
+) -> dict:
+    start, end = due_range(date_from, date_to)
+    return {
+        "start": start,
+        "end": end,
+        "search": search,
+        "mode": mode,
+        "agent_code": agent_code,
+        "without_agent_code": without_agent_code,
+        "include_archived": include_archived,
+        "commission_source": commission_source,
+        "sort_by": sort_by,
+        "descending": descending,
+    }
+
+
 def due_policies(
     session: Session,
     *,
     start: date,
     end: date,
     offset: int,
-    limit: int,
+    limit: int | None,
     search: str = "",
     mode: str | None = None,
     include_archived: bool = False,
@@ -114,7 +142,7 @@ def due_policies(
         if sort_by == "fup_date":
             # Stable policy-number tie-breaker, also for descending dates.
             ordered = sorted(sorted(matching), key=matching.__getitem__, reverse=descending)
-            page = ordered[offset : offset + limit]
+            page = ordered[offset:] if limit is None else ordered[offset : offset + limit]
             rows = (
                 session.execute(query.where(Policy.policy_number.in_(page))).all() if page else []
             )

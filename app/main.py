@@ -1,5 +1,4 @@
 from contextlib import asynccontextmanager
-from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import (
@@ -28,7 +27,8 @@ from app.agencies import agency_predicate
 from app.auth import current_user
 from app.config import Settings, get_settings
 from app.db import get_session, make_engine, make_session_factory
-from app.due_list import due_policies, due_range
+from app.due_list import due_list_options, due_policies
+from app.due_report import DEFAULT_COLUMNS, due_document, report_columns
 from app.families import family_search
 from app.file_locks import lock_file_operations
 from app.file_maintenance import delete_all_files
@@ -66,6 +66,7 @@ from app.transfers import transfer_candidates, transfer_fcode
 
 SessionDep = Annotated[Session, Depends(get_session)]
 UserDep = Annotated[str, Depends(current_user)]
+DueOptions = Annotated[dict, Depends(due_list_options)]
 PDFUpload = Annotated[
     UploadFile,
     # Swagger UI 5 needs format=binary to render a file picker. Recent FastAPI
@@ -397,25 +398,36 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
     def list_due_policies(
         session: SessionDep,
         actor: UserDep,
-        date_from: date | None = None,
-        date_to: date | None = None,
+        options: DueOptions,
         offset: int = Query(0, ge=0),
         limit: int = Query(50, ge=1, le=200),
-        search: str = Query("", max_length=200),
-        mode: str | None = None,
-        agent_code: str | None = Query(None, max_length=10000),
-        without_agent_code: bool = False,
-        include_archived: bool = False,
-        commission_source: Literal["created", "updated", "any"] | None = None,
-        sort_by: Literal["fup_date", "policy_number", "policy_holder"] = "fup_date",
-        descending: bool = False,
     ):
-        start, end = due_range(date_from, date_to)
-        return due_policies(
-            session, start=start, end=end, offset=offset, limit=limit,
-            search=search, mode=mode, agent_code=agent_code,
-            without_agent_code=without_agent_code, include_archived=include_archived,
-            commission_source=commission_source, sort_by=sort_by, descending=descending,
+        return due_policies(session, offset=offset, limit=limit, **options)
+
+    @application.get(
+        "/api/v1/due-list/download", tags=["policies"], response_class=Response,
+        summary="Download all matching due policies as a Word document",
+        description="Uses the same dates, agency, filters, and sorting as Due List. Exports all matching records independently of table pagination. Columns are policy field names plus optional status, in display order.",
+    )
+    def download_due_list(
+        session: SessionDep, actor: UserDep, options: DueOptions,
+        columns: str = Query(DEFAULT_COLUMNS, min_length=1, max_length=500),
+    ):
+        selected = report_columns(columns)
+        # Count, FUP selection, and full rows must describe the same snapshot.
+        session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        session.execute(text("SET TRANSACTION READ ONLY"))
+        result = due_policies(session, offset=0, limit=None, **options)
+        session.rollback()  # Release the read snapshot before formatting the document.
+        if not result["items"]:
+            raise HTTPException(404, "No policies match the selected period and filters")
+        content = due_document(result, selected, options)
+        filename = f'PolicyAtlas-Due-List-{result["date_from"]}-to-{result["date_to"]}.docx'
+        return Response(
+            content,
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                     "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
         )
 
     @application.get("/api/v1/policies", tags=["policies"])

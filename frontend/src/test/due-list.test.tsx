@@ -13,13 +13,20 @@ const record: Policy = {
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 let fetchMock: ReturnType<typeof vi.fn>
 let dueResponse: (url: URL) => Response
+let downloadResponse: (url: URL) => Response
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-15T09:00:00Z'))
   dueResponse = () => response({ total: 60, unavailable_fup_count: 2, items: [record] })
-  fetchMock = vi.fn(async (input: string) => {
+  downloadResponse = () => new Response('test-word-file', { headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' } })
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = vi.fn(() => 'blob:due-list-test')
+    static revokeObjectURL = vi.fn()
+  })
+  fetchMock = vi.fn(async (input: string, _init: RequestInit = {}) => {
     const url = new URL(input, 'http://localhost')
+    if (url.pathname.endsWith('/due-list/download')) return downloadResponse(url)
     if (url.pathname.endsWith('/due-list')) return dueResponse(url)
     if (url.pathname.endsWith('/agent-codes')) return response({ items: ['0007', 'B02'], has_unassigned: true })
     if (url.pathname.endsWith('/policies')) return response({ total: 1, items: [record] })
@@ -30,7 +37,7 @@ beforeEach(() => {
   })
   vi.stubGlobal('fetch', fetchMock)
 })
-afterEach(() => vi.useRealTimers())
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 function requests() {
   return fetchMock.mock.calls.map(([url]) => new URL(url, 'http://localhost')).filter(url => url.pathname.endsWith('/due-list'))
@@ -51,6 +58,62 @@ async function openDueList() {
 }
 
 describe('Due List', () => {
+  it('downloads all filtered policies using the visible columns and a dated Word filename', async () => {
+    const user = await openDueList()
+    let filename = ''
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { filename = this.download })
+    await user.selectOptions(screen.getByLabelText('Agency / Agent code'), 'code:0007')
+    await user.type(screen.getByLabelText('Search policies'), 'Asha')
+    await user.click(screen.getByRole('button', { name: 'Filters' }))
+    await user.type(screen.getByLabelText('Payment mode filter'), 'YLY')
+    await user.selectOptions(screen.getByLabelText('Commission source filter'), 'any')
+    await user.click(screen.getByLabelText('Include archived'))
+    await user.click(screen.getByRole('button', { name: 'Columns' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Plan' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Agent code' }))
+    await user.click(screen.getByRole('button', { name: 'Close column options' }))
+    await user.click(screen.getByRole('button', { name: 'FUP date' }))
+    await user.click(screen.getByRole('button', { name: 'Next page' }))
+    await waitFor(() => expect(latestParams().get('offset')).toBe('25'))
+    await user.click(screen.getByRole('button', { name: 'Custom dates' }))
+    fireEvent.change(screen.getByLabelText('FUP end date'), { target: { value: '2026-12-31' } })
+    const button = screen.getByRole('button', { name: 'Download Word (.docx)' })
+    await waitFor(() => expect(button).toBeEnabled())
+    await user.click(button)
+    await waitFor(() => expect(filename).toBe('PolicyAtlas-Due-List-2026-10-01-to-2026-10-31.docx'))
+    const [url, init] = fetchMock.mock.calls.find(([value]) => value.includes('/due-list/download'))!
+    const params = new URL(url, 'http://localhost').searchParams
+    expect(params.get('date_from')).toBe('2026-10-01')
+    expect(params.get('date_to')).toBe('2026-10-31')
+    expect(params.get('agent_code')).toBe('0007')
+    expect(params.get('search')).toBe('Asha')
+    expect(params.get('mode')).toBe('YLY')
+    expect(params.get('commission_source')).toBe('any')
+    expect(params.get('include_archived')).toBe('true')
+    expect(params.get('sort_by')).toBe('fup_date')
+    expect(params.get('descending')).toBe('true')
+    expect(params.has('offset')).toBe(false)
+    expect(params.has('limit')).toBe(false)
+    expect(params.get('columns')!.split(',')).toContain('agent_code')
+    expect(params.get('columns')!.split(',')).not.toContain('plan')
+    expect(params.get('columns')!.split(',')).toContain('status')
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer test-token')
+    expect(URL.createObjectURL).toHaveBeenCalledOnce()
+    expect(await screen.findByText('Word report downloaded for all matching policies.')).toBeVisible()
+  })
+
+  it('shows download errors without saving a file and allows retry', async () => {
+    const user = await openDueList()
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    downloadResponse = () => response({ detail: 'The Word report could not be generated.' }, 503)
+    await user.click(screen.getByRole('button', { name: 'Download Word (.docx)' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The Word report could not be generated.')
+    expect(click).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Download Word (.docx)' })).toBeEnabled()
+    downloadResponse = () => new Response('test-word-file')
+    await user.click(screen.getByRole('button', { name: 'Download Word (.docx)' }))
+    await waitFor(() => expect(click).toHaveBeenCalledOnce())
+  })
   it('opens the current month, preserves policy text, and opens policy details', async () => {
     const user = await openDueList()
     expect(latestParams().get('date_from')).toBe('2026-10-01')
@@ -127,6 +190,7 @@ describe('Due List', () => {
     dueResponse = () => response({ total: 0, unavailable_fup_count: 0, items: [] })
     const user = await openDueListWithoutRecords()
     expect(await screen.findByText('No policies due in this period')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Download Word (.docx)' })).toBeDisabled()
     dueResponse = () => response({ detail: 'Unable to load the due list.' }, 503)
     await user.click(screen.getByRole('button', { name: 'Last month' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load the due list.')

@@ -37,7 +37,7 @@ export async function request<T>(path: string, token: string, options: RequestIn
     const payload = await response.json().catch(() => ({}))
     throw new ApiError(response.status, detailMessage(payload.detail))
   }
-  if (path.endsWith('/download')) return await response.blob() as T
+  if (path.split('?')[0].endsWith('/download')) return await response.blob() as T
   return await response.json() as T
 }
 export const json = (value: unknown) => JSON.stringify(value)

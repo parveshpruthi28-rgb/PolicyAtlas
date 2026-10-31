@@ -22,6 +22,20 @@ controls work as in the policy register. The default order is earliest FUP first
 with policy number as a stable tie-breaker. FUP, policy number, and policyholder
 headers can change the sort order.
 
+**Download Word (.docx)** exports every policy matching the applied period,
+agency, search, payment mode, commission source, archive setting, and sort order.
+It uses the columns currently visible in the table, including record status, and
+includes policies beyond the current page. Draft custom dates take effect only
+after **Apply range**. The button is disabled for empty results or while filters
+are loading. Downloads show a progress state and report errors without saving a
+partial file.
+
+The editable Word report uses landscape A4 pages, wrapped cells, repeating table
+headers, page numbers, and a summary of the period, filters, and generation time
+in India. Source values such as policy numbers and premiums stay as text. If more
+than eight columns are selected, the report groups them into separate tables,
+repeating the policy number so the same records can be identified in every table.
+
 FUP dates are stored as original source text. The view recognizes valid
 `DD/MM/YYYY` (also single-digit day/month) and `YYYY-MM-DD` dates, allowing surrounding
 whitespace when interpreting a date. It retains the saved text in the response and
@@ -64,10 +78,26 @@ indexed derived FUP column can be introduced if register size warrants it.
 
 No database migration is required. Deploy the backend and frontend together.
 
+### Word download
+
+Authenticated `GET /api/v1/due-list/download` accepts the same date, agency,
+search, payment-mode, archive, commission-source, and sorting parameters. It also
+accepts `columns`, a comma-separated ordered list of policy field names plus
+optional `status`. The default is the initial Due List columns and record status.
+Policy number is always included. Unknown or repeated columns are rejected with
+HTTP 422. Pagination does not limit the download; all matching records are read
+in one read-only, repeatable-read snapshot. An empty result returns HTTP 404.
+
+The response is a genuine `.docx` attachment named
+`PolicyAtlas-Due-List-YYYY-MM-DD-to-YYYY-MM-DD.docx`, with the Word Open XML MIME
+type and `Cache-Control: no-store`. The backend creates the report in memory and
+does not store a copy on the server or in Google Drive. Install the updated backend
+dependencies (`python-docx` and `lxml`) through the normal project install.
+
 ## Verification
 
 ```sh
-.venv/bin/python scripts/run_tests.py tests/test_due_list.py -q
+.venv/bin/python scripts/run_tests.py tests/test_due_list.py tests/test_due_report.py -q
 cd frontend
 npm test -- src/test/due-list.test.tsx
 ```
