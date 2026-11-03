@@ -12,6 +12,7 @@ import UploadModal from './components/UploadModal'
 import ReviewModal from './components/ReviewModal'
 import Families from './components/Families'
 import TransferFCodeModal from './components/TransferFCodeModal'
+import PolicyDepositModal from './components/PolicyDepositModal'
 import DueList from './components/DueList'
 import NewBusiness from './components/NewBusiness'
 import { WorkspaceGate, useWorkspace } from './workspaces'
@@ -34,6 +35,7 @@ function Workspace() {
   const [review, setReview] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [transferring, setTransferring] = useState(false)
+  const [depositing, setDepositing] = useState(false)
   const [agency, setAgency] = useState('all')
   const agents = useQuery({ queryKey: ['agent-codes'], queryFn: ({ signal }) => request<{ items: string[]; has_unassigned: boolean }>('/api/v1/agent-codes', token, { signal }) })
   const [toast, setToast] = useState('')
@@ -62,7 +64,7 @@ function Workspace() {
       <div className="sidebar-bottom"><div className="private-label"><span />Private workspace</div><div className="user-block"><span className="user-avatar">{(name || 'P').slice(0, 2).toUpperCase()}</span><span><strong title={email}>{name || 'Your account'}</strong><small>Your account</small></span><button className="icon-button" aria-label="Sign out" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button></div></div>
     </aside>
     <div className="workspace-main"><header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="breadcrumb-slash">/</span><strong>{pageDetails[page].label}</strong></div><div className="topbar-right"><span className="secure-label"><ShieldCheck size={15} />Private & secure</span><button className="icon-button" aria-label="Refresh workspace" onClick={() => void cache.invalidateQueries()}><RefreshCw size={17} className={overview.isFetching ? 'spin' : ''} /></button><button className="icon-button mobile-signout" aria-label="Sign out of workspace" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button><span className="topbar-avatar">{(name || 'P').slice(0, 1).toUpperCase()}</span></div></header>
-      <main className="page-content"><div className="page-heading"><div><span className="eyebrow">A CLEARER PICTURE</span><h1>{pageDetails[page].title}<span className="title-dot">.</span></h1><p>{pageDetails[page].description}</p></div><div className="page-actions">{canWrite && <><select className="workspace-actions" aria-label="Workspace actions" value="" onChange={e => { if (e.target.value === 'transfer-fcode') setTransferring(true); if (e.target.value === 'update-addresses') setUploading('policy_list') }}><option value="">Actions</option><option value="transfer-fcode">Transfer F Code</option><option value="update-addresses">Update addresses</option></select>{page === 'policies' && <button className="button" onClick={() => setCreating(true)}><Plus size={17} />Add policy</button>}<button className="button button-primary" onClick={() => setUploading('nb_statement')}><FolderUp size={17} />Upload NB Statement</button><button className="button button-primary" onClick={() => setUploading('commission_bill')}><FolderUp size={17} />Upload Commission Bill</button></>}</div></div>
+      <main className="page-content"><div className="page-heading"><div><span className="eyebrow">A CLEARER PICTURE</span><h1>{pageDetails[page].title}<span className="title-dot">.</span></h1><p>{pageDetails[page].description}</p></div><div className="page-actions">{canWrite && <><select className="workspace-actions" aria-label="Workspace actions" value="" onChange={e => { if (e.target.value === 'policy-deposit') setDepositing(true); if (e.target.value === 'transfer-fcode') setTransferring(true); if (e.target.value === 'update-addresses') setUploading('policy_list') }}><option value="">Actions</option><option value="policy-deposit">Policy deposit</option><option value="transfer-fcode">Transfer F Code</option><option value="update-addresses">Update addresses</option></select>{page === 'policies' && <button className="button" onClick={() => setCreating(true)}><Plus size={17} />Add policy</button>}<button className="button button-primary" onClick={() => setUploading('nb_statement')}><FolderUp size={17} />Upload NB Statement</button><button className="button button-primary" onClick={() => setUploading('commission_bill')}><FolderUp size={17} />Upload Commission Bill</button></>}</div></div>
         <section className="agency-bar" aria-label="Agency selection"><div className="agency-caption"><ShieldCheck size={20} /><div><strong>Agency workspace</strong><p>{page === 'files' ? 'Uploaded files include all agencies.' : 'Policy records and family totals follow your selection.'}</p></div></div><label className="agency-select">Agency / Agent code<select aria-label="Agency / Agent code" value={agency} onChange={e => setAgency(e.target.value)} disabled={agents.isPending}><option value="all">All agencies</option><option value={`code:${OTHER_AGENCY_CODE}`}>{OTHER_AGENCY_CODE}</option>{agents.data?.has_unassigned || agency === 'unassigned' ? <option value="unassigned">No agent code</option> : null}{agents.data?.items.filter(code => code !== OTHER_AGENCY_CODE).map(code => <option key={code} value={`code:${code}`}>{code}</option>)}{agency.startsWith('code:') && agency.slice(5) !== OTHER_AGENCY_CODE && !agents.data?.items.includes(agency.slice(5)) && <option value={agency}>{agency.slice(5)} (no records)</option>}</select></label></section>
         {agents.error && <ErrorNotice error={agents.error} retry={() => void agents.refetch()} />}
         <section className="metrics" aria-label="Workspace overview">{[
@@ -82,6 +84,7 @@ function Workspace() {
     {uploading && <UploadModal documentType={uploading} onClose={() => setUploading(null)} onReview={id => { setUploading(null); setReview(id) }} notify={notify} />}
     {review && <ReviewModal id={review} onClose={() => setReview(null)} notify={notify} />}
     {transferring && <TransferFCodeModal onClose={() => setTransferring(false)} notify={notify} />}
+    {depositing && <PolicyDepositModal onClose={() => setDepositing(false)} notify={notify} />}
     {toast && <div className="toast" role="status"><Check size={18} /><span>{toast}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setToast('')}><X size={16} /></button></div>}
   </div>
 }

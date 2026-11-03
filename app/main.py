@@ -35,6 +35,7 @@ from app.file_locks import lock_file_operations
 from app.file_maintenance import delete_all_files
 from app.models import Import, Policy, PolicyChange, PolicyMetadata, UploadedFile, now
 from app.new_business import new_business_policies
+from app.policy_deposits import deposit_candidates, mark_policy_paid, preview_deposit
 from app.schemas import (
     CommitRequest,
     CommitResult,
@@ -45,6 +46,7 @@ from app.schemas import (
     DiscardImportResult,
     FCodeTransferRequest,
     FCodeTransferResult,
+    PolicyDepositRequest,
     PolicyPatch,
     PolicyValues,
     VersionRequest,
@@ -577,6 +579,24 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
     )
     def transfer_family(body: FCodeTransferRequest, session: SessionDep, actor: UserDep):
         return transfer_fcode(session, body, actor)
+
+    @application.get("/api/v1/policy-deposits/candidates", tags=["policies"])
+    def policy_deposit_candidates(
+        session: SessionDep, actor: UserDep,
+        policy_number: str = Query("", max_length=100),
+        limit: int = Query(20, ge=1, le=50),
+    ):
+        return deposit_candidates(session, policy_number=policy_number, limit=limit)
+
+    @application.get("/api/v1/policy-deposits/{policy_number}/preview", tags=["policies"])
+    def review_policy_deposit(policy_number: str, session: SessionDep, actor: UserDep):
+        return preview_deposit(session, policy_number)
+
+    @application.post("/api/v1/policy-deposits/{policy_number}", tags=["policies"])
+    def save_policy_deposit(
+        policy_number: str, body: PolicyDepositRequest, session: SessionDep, actor: UserDep,
+    ):
+        return mark_policy_paid(session, policy_number, body, actor)
 
     @application.post("/api/v1/policies", status_code=201, tags=["policies"])
     def create_policy(body: PolicyValues, session: SessionDep, actor: UserDep):

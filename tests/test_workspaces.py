@@ -124,6 +124,27 @@ def test_workspace_header_and_guessed_policy_ids_cannot_cross_accounts(client, a
     assert client.get("/api/v1/workspaces", headers=accounts("outsider")).status_code == 403
 
 
+def test_policy_deposits_are_private_even_with_identical_policy_numbers(client, accounts):
+    base = "/api/v1/policy-deposits"
+    for actor in ["alice", "bob"]:
+        assert client.post("/api/v1/policies", headers=accounts(actor), json={
+            "policy_number": "SAME", "policy_holder": actor, "fup_date": "01/11/2026", "mode": "M",
+        }).status_code == 201
+    alice_review = client.get(f"{base}/SAME/preview", headers=accounts("alice")).json()
+    payload = {"review_id": alice_review["review_id"], "expected_version": 1,
+               "expected_fup_date": "01/11/2026", "expected_mode": "M", "expected_next_fup_date": "01/12/2026"}
+    assert client.post(f"{base}/SAME", headers=accounts("bob"), json=payload).status_code == 409
+    assert client.post(f"{base}/SAME", headers=accounts("alice"), json=payload).status_code == 200
+    for actor, expected_date in [("alice", "01/12/2026"), ("bob", "01/11/2026")]:
+        candidates = client.get(f"{base}/candidates?policy_number=SAME", headers=accounts(actor)).json()
+        assert candidates == {"total": 1, "items": [{"policy_number": "SAME", "policy_holder": actor}]}
+        review = client.get(f"{base}/SAME/preview", headers=accounts(actor)).json()
+        assert review["current_fup_date"] == expected_date
+    assert client.post("/api/v1/policies", headers=accounts("alice"), json={"policy_number": "PRIVATE"}).status_code == 201
+    assert client.get(f"{base}/PRIVATE/preview", headers=accounts("bob")).status_code == 404
+    assert client.post(f"{base}/PRIVATE", headers=accounts("bob"), json=payload).status_code == 404
+
+
 def test_uploads_deduplication_imports_and_downloads_are_private(client, accounts):
     alice, bob = [upload(client, accounts(actor)) for actor in ["alice", "bob"]]
     assert alice["status"] == bob["status"] == "processed"

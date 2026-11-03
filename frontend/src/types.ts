@@ -19,6 +19,18 @@ export interface Policy {
   values: Values
   metadata: { version: number; created_at: string; updated_at: string; deleted_at: string | null; last_import_id: string | null; created_from_commission_bill?: 'yes' | 'no'; updated_from_commission_bill?: 'yes' | 'no' }
 }
+export interface PolicyDepositPreview {
+  policy: Policy; review_id: string; current_fup_date: string; next_fup_date: string | null
+  months: number | null; interval_label: string | null; can_mark_paid: boolean; reason: string | null
+}
+export interface PolicyDepositRequest {
+  review_id: string; expected_version: number; expected_fup_date: string
+  expected_mode: string; expected_next_fup_date: string
+}
+export interface PolicyDepositResult {
+  change_id: string; policy_number: string; previous_fup_date: string; fup_date: string
+  payment_mode: string; version: number
+}
 export interface Page<T> { total: number; items: T[]; offset?: number; limit?: number }
 export interface TransferSelection { policy_number: string; expected_version: number; expected_f_code: string }
 export interface FCodeTransferResult { destination_f_code: string; updated: number; unchanged: number; policies: { policy_number: string; from_f_code: string; to_f_code: string; version: number }[] }

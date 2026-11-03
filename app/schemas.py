@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
@@ -47,6 +48,15 @@ class PolicyPatch(BaseModel):
 class VersionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_version: int = Field(ge=1)
+
+
+class PolicyDepositRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    review_id: UUID
+    expected_version: int = Field(ge=1, strict=True)
+    expected_fup_date: TextValue
+    expected_mode: TextValue
+    expected_next_fup_date: TextValue
 
 
 class DeleteAllPoliciesRequest(BaseModel):
