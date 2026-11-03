@@ -22,19 +22,40 @@ controls work as in the policy register. The default order is earliest FUP first
 with policy number as a stable tie-breaker. FUP, policy number, and policyholder
 headers can change the sort order.
 
-**Download Word (.docx)** exports every policy matching the applied period,
-agency, search, payment mode, commission source, archive setting, and sort order.
-It uses the columns currently visible in the table, including record status, and
-includes policies beyond the current page. Draft custom dates take effect only
-after **Apply range**. The button is disabled for empty results or while filters
-are loading. Downloads show a progress state and report errors without saving a
+Choose **Policy view** (the default) for the existing policy table or **Family view**
+for due policies grouped by F Code. Both views share the applied dates, agency,
+search, payment mode, commission source, archive setting, and sorting. Switching
+views resets pagination while keeping those filters. Each view keeps its own
+column selections. Family headers can sort by policy number, policyholder, or FUP.
+
+Family view defaults to twelve separate columns: Policyholder, Date of birth,
+Mobile, Policy number, Agent code, Commencement date, Plan, Term, Sum assured,
+Payment mode, FUP date, and Total premium. Each group shows its F Code, first
+matching policyholder as a heading, distinct phone numbers and addresses, and
+premium subtotal. Only policies matching the period and all filters contribute;
+this view does not expand to nonmatching relatives like the general Family View.
+Blank F Codes remain separate individual policy groups. Family order follows the
+first matching policy in the applied sort; policies within each family keep that
+sort. Pagination selects complete families rather than splitting a family's rows.
+Non-numeric or blank premiums are excluded and clearly flagged as partial or
+unavailable totals. Exact decimal totals do not rewrite saved premiums.
+
+**Download PDF (.pdf)** exports every matching policy in the selected view's
+layout, using that view's visible columns. It includes records beyond the current
+page. Draft dates apply only after **Apply range**. The download is disabled for
+empty results or while filters are loading. Errors allow retry without saving a
 partial file.
 
-The editable Word report uses landscape A4 pages, wrapped cells, repeating table
-headers, page numbers, and a summary of the period, filters, and generation time
-in India. Source values such as policy numbers and premiums stay as text. If more
-than eight columns are selected, the report groups them into separate tables,
-repeating the policy number so the same records can be identified in every table.
+The PDF has a navy **Premium Due Statement** title, applied dates, India-time
+generation date, filter summary, repeating column headings, and page numbers.
+Policy layout uses landscape A4. Family layout uses landscape A3 to keep the
+separate DOB and mobile columns readable, with family headings, contact/address
+footers, and subtotals matching the reference statement's structure. Small families
+stay together; larger ones continue on subsequent pages with a repeated family
+heading. Long values wrap. Additional selected columns are placed in separate
+sections with the policy number repeated. Source policy numbers and premiums
+retain leading zeros. Packaged open-license fonts cover Latin, Hindi, Punjabi,
+and Tamil, with text shaping for correct printed forms.
 
 FUP dates are stored as original source text. The view recognizes valid
 `DD/MM/YYYY` (also single-digit day/month) and `YYYY-MM-DD` dates, allowing surrounding
@@ -78,26 +99,35 @@ indexed derived FUP column can be introduced if register size warrants it.
 
 No database migration is required. Deploy the backend and frontend together.
 
-### Word download
+### Family API and PDF download
 
-Authenticated `GET /api/v1/due-list/download` accepts the same date, agency,
-search, payment-mode, archive, commission-source, and sorting parameters. It also
-accepts `columns`, a comma-separated ordered list of policy field names plus
-optional `status`. The default is the initial Due List columns and record status.
-Policy number is always included. Unknown or repeated columns are rejected with
-HTTP 422. Pagination does not limit the download; all matching records are read
-in one read-only, repeatable-read snapshot. An empty result returns HTTP 404.
+Authenticated `GET /api/v1/due-list/families` accepts the same filter and sort
+parameters. `offset` and `limit` apply to complete families (default 0/25, maximum
+200). `total` is the family count; `policy_total` is the matching policy count.
+Each family includes `id`, `f_code`, `name`, `policies`, `policy_count`, `phones`,
+`addresses`, `total_premium`, and `premium_unavailable_count`. All queries remain
+restricted to the current user's register.
 
-The response is a genuine `.docx` attachment named
-`PolicyAtlas-Due-List-YYYY-MM-DD-to-YYYY-MM-DD.docx`, with the Word Open XML MIME
-type and `Cache-Control: no-store`. The backend creates the report in memory and
-does not store a copy on the server or in Google Drive. Install the updated backend
-dependencies (`python-docx` and `lxml`) through the normal project install.
+Authenticated `GET /api/v1/due-list/download` accepts the same dates and filters,
+plus `view=policy|family` (default policy), and `columns`, a comma-separated ordered
+list of policy fields plus optional `status`. Without columns, policy view uses
+its original defaults and family view uses the twelve columns above. Policy number
+is always included. Unknown/repeated columns and invalid views return HTTP 422.
+Pagination never limits the export. All records are read in a single read-only,
+repeatable-read snapshot; empty results return HTTP 404.
+
+The response is `application/pdf`, named
+`PolicyAtlas-Due-List-YYYY-MM-DD-to-YYYY-MM-DD.pdf`, with `Cache-Control: no-store`.
+The backend generates the PDF in memory without saving a server or Drive copy.
+Deploy both apps together and install the updated backend dependencies through
+the normal project install (`reportlab` and `uharfbuzz`). Font files and their
+license are packaged with the app. No schema migration or environment change is
+required.
 
 ## Verification
 
 ```sh
-.venv/bin/python scripts/run_tests.py tests/test_due_list.py tests/test_due_report.py -q
+.venv/bin/python scripts/run_tests.py tests/test_due_list.py tests/test_due_families.py tests/test_due_report.py -q
 cd frontend
 npm test -- src/test/due-list.test.tsx
 ```

@@ -1,0 +1,23 @@
+"""Group only the already-filtered due policies, without expanding to other relatives."""
+
+from app.families import premium_summary
+
+
+def due_families(policies: list[dict]) -> list[dict]:
+    groups = {}
+    for policy in policies:
+        values = policy["values"]
+        code = values["f_code"]
+        key = "family:" + code if code.strip() else "policy:" + values["policy_number"]
+        group = groups.setdefault(key, {
+            "id": key, "f_code": code if code.strip() else None,
+            "name": values["policy_holder"], "policies": [],
+        })
+        group["policies"].append(policy)
+    for group in groups.values():
+        records = group["policies"]
+        group["policy_count"] = len(records)
+        group["phones"] = list(dict.fromkeys(p["values"]["mobile"] for p in records if p["values"]["mobile"].strip()))
+        group["addresses"] = list(dict.fromkeys(p["values"]["address"] for p in records if p["values"]["address"].strip()))
+        group.update(premium_summary(records))
+    return list(groups.values())

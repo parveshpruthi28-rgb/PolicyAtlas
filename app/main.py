@@ -27,8 +27,9 @@ from app.agencies import agency_predicate
 from app.auth import current_user
 from app.config import Settings, get_settings
 from app.db import get_health_session, get_session, make_engine, make_session_factory
+from app.due_families import due_families
 from app.due_list import due_list_options, due_policies
-from app.due_report import DEFAULT_COLUMNS, due_document, report_columns
+from app.due_report import DEFAULT_COLUMNS, FAMILY_COLUMNS, due_document, report_columns
 from app.families import family_search
 from app.file_locks import lock_file_operations
 from app.file_maintenance import delete_all_files
@@ -414,14 +415,15 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
 
     @application.get(
         "/api/v1/due-list/download", tags=["policies"], response_class=Response,
-        summary="Download all matching due policies as a Word document",
-        description="Uses the same dates, agency, filters, and sorting as Due List. Exports all matching records independently of table pagination. Columns are policy field names plus optional status, in display order.",
+        summary="Download matching due policies as a PDF in policy or family layout",
+        description="Uses the same dates, agency, filters, and sorting as Due List. Exports all matching records independently of pagination. Family layout groups only matching due policies by F Code.",
     )
     def download_due_list(
         session: SessionDep, actor: UserDep, options: DueOptions,
-        columns: str = Query(DEFAULT_COLUMNS, min_length=1, max_length=500),
+        columns: str | None = Query(None, min_length=1, max_length=500),
+        view: Literal["policy", "family"] = "policy",
     ):
-        selected = report_columns(columns)
+        selected = report_columns(columns if columns is not None else FAMILY_COLUMNS if view == "family" else DEFAULT_COLUMNS)
         # Count, FUP selection, and full rows must describe the same snapshot.
         session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
         session.execute(text("SET TRANSACTION READ ONLY"))
@@ -429,14 +431,27 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         session.rollback()  # Release the read snapshot before formatting the document.
         if not result["items"]:
             raise HTTPException(404, "No policies match the selected period and filters")
-        content = due_document(result, selected, options)
-        filename = f'PolicyAtlas-Due-List-{result["date_from"]}-to-{result["date_to"]}.docx'
+        content = due_document(result, selected, options, view=view)
+        filename = f'PolicyAtlas-Due-List-{result["date_from"]}-to-{result["date_to"]}.pdf'
         return Response(
             content,
-            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            media_type="application/pdf",
             headers={"Content-Disposition": f'attachment; filename="{filename}"',
                      "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
         )
+
+    @application.get("/api/v1/due-list/families", tags=["policies"])
+    def list_due_families(
+        session: SessionDep, actor: UserDep, options: DueOptions,
+        offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=200),
+    ):
+        session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        session.execute(text("SET TRANSACTION READ ONLY"))
+        result = due_policies(session, offset=0, limit=None, **options)
+        session.rollback()
+        groups = due_families(result["items"])
+        return {**result, "policy_total": result["total"], "total": len(groups),
+                "offset": offset, "limit": limit, "items": groups[offset:offset + limit]}
 
     @application.get(
         "/api/v1/new-business", tags=["policies"],

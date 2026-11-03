@@ -28,6 +28,11 @@ export interface Family {
   total_premium: string; premium_unavailable_count: number
   policies: FamilyPolicy[]
 }
+export interface DueFamily {
+  id: string; f_code: string | null; name: string; policy_count: number
+  policies: Policy[]; phones: string[]; addresses: string[]
+  total_premium: string; premium_unavailable_count: number
+}
 export interface UploadedFile {
   id: string; original_filename: string; uploaded_at: string; byte_size: number
   status: string; error_message: string | null; duplicate_of_id: string | null

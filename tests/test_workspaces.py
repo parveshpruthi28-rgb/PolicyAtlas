@@ -1,7 +1,9 @@
+import io
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 import jwt
+import pdfplumber
 import pytest
 from pydantic import SecretStr
 from sqlalchemy import select
@@ -89,6 +91,14 @@ def test_identical_policy_numbers_are_independent_and_views_are_scoped(client, a
         families = client.get("/api/v1/families", headers=headers).json()
         assert families["total"] == 1 and families["items"][0]["total_premium"] == premium
         assert client.get("/api/v1/due-list?date_from=2026-11-01&date_to=2026-11-30", headers=headers).json()["total"] == 1
+        due_family = client.get("/api/v1/due-list/families?date_from=2026-11-01&date_to=2026-11-30", headers=headers).json()
+        assert due_family["policy_total"] == 1 and due_family["items"][0]["total_premium"] == premium
+        exported = client.get("/api/v1/due-list/download?view=family&date_from=2026-11-01&date_to=2026-11-30", headers=headers)
+        assert exported.status_code == 200 and exported.headers["content-type"] == "application/pdf"
+        with pdfplumber.open(io.BytesIO(exported.content)) as pdf:
+            content = "\n".join(page.extract_text() for page in pdf.pages)
+        assert name in content
+        assert ("Bob policy" if actor == "alice" else "Alice policy") not in content
         assert client.get("/api/v1/new-business?financial_year=2026", headers=headers).json()["total"] == 1
         assert client.get("/api/v1/fcode-transfers/candidates", headers=headers).json()["total"] == 1
         history = client.get("/api/v1/policies/000001/history", headers=headers).json()["items"]

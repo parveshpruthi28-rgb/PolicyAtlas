@@ -13,13 +13,15 @@ const record: Policy = {
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 let fetchMock: ReturnType<typeof vi.fn>
 let dueResponse: (url: URL) => Response
+let familyResponse: (url: URL) => Response
 let downloadResponse: (url: URL) => Response
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-15T09:00:00Z'))
+  familyResponse = () => response({ total: 1, policy_total: 1, unavailable_fup_count: 2, items: [{ id: 'family:F001', f_code: 'F001', name: 'Asha Sample', policy_count: 1, policies: [record], phones: ['0012345678'], addresses: ['Sample family address'], total_premium: '123.00', premium_unavailable_count: 0 }] })
   dueResponse = () => response({ total: 60, unavailable_fup_count: 2, items: [record] })
-  downloadResponse = () => new Response('test-word-file', { headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' } })
+  downloadResponse = () => new Response('%PDF-test-file', { headers: { 'Content-Type': 'application/pdf' } })
   vi.stubGlobal('URL', class extends URL {
     static createObjectURL = vi.fn(() => 'blob:due-list-test')
     static revokeObjectURL = vi.fn()
@@ -28,6 +30,7 @@ beforeEach(() => {
     const url = new URL(input, 'http://localhost')
     if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
     if (url.pathname.endsWith('/due-list/download')) return downloadResponse(url)
+    if (url.pathname.endsWith('/due-list/families')) return familyResponse(url)
     if (url.pathname.endsWith('/due-list')) return dueResponse(url)
     if (url.pathname.endsWith('/agent-codes')) return response({ items: ['0007', 'B02'], has_unassigned: true })
     if (url.pathname.endsWith('/policies')) return response({ total: 1, items: [record] })
@@ -59,7 +62,7 @@ async function openDueList() {
 }
 
 describe('Due List', () => {
-  it('downloads all filtered policies using the visible columns and a dated Word filename', async () => {
+  it('downloads all filtered policies using the visible columns and a dated PDF filename', async () => {
     const user = await openDueList()
     let filename = ''
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { filename = this.download })
@@ -78,10 +81,10 @@ describe('Due List', () => {
     await waitFor(() => expect(latestParams().get('offset')).toBe('25'))
     await user.click(screen.getByRole('button', { name: 'Custom dates' }))
     fireEvent.change(screen.getByLabelText('FUP end date'), { target: { value: '2026-12-31' } })
-    const button = screen.getByRole('button', { name: 'Download Word (.docx)' })
+    const button = screen.getByRole('button', { name: 'Download PDF (.pdf)' })
     await waitFor(() => expect(button).toBeEnabled())
     await user.click(button)
-    await waitFor(() => expect(filename).toBe('PolicyAtlas-Due-List-2026-10-01-to-2026-10-31.docx'))
+    await waitFor(() => expect(filename).toBe('PolicyAtlas-Due-List-2026-10-01-to-2026-10-31.pdf'))
     const [url, init] = fetchMock.mock.calls.find(([value]) => value.includes('/due-list/download'))!
     const params = new URL(url, 'http://localhost').searchParams
     expect(params.get('date_from')).toBe('2026-10-01')
@@ -93,6 +96,7 @@ describe('Due List', () => {
     expect(params.get('include_archived')).toBe('true')
     expect(params.get('sort_by')).toBe('fup_date')
     expect(params.get('descending')).toBe('true')
+    expect(params.get('view')).toBe('policy')
     expect(params.has('offset')).toBe(false)
     expect(params.has('limit')).toBe(false)
     expect(params.get('columns')!.split(',')).toContain('agent_code')
@@ -100,19 +104,66 @@ describe('Due List', () => {
     expect(params.get('columns')!.split(',')).toContain('status')
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer test-token')
     expect(URL.createObjectURL).toHaveBeenCalledOnce()
-    expect(await screen.findByText('Word report downloaded for all matching policies.')).toBeVisible()
+    expect(await screen.findByText('PDF report downloaded for all matching policies.')).toBeVisible()
+  })
+
+  it('offers a family view with separate default columns and preserves the date and agency filters', async () => {
+    const user = await openDueList()
+    expect(screen.getByRole('button', { name: 'Policy view' })).toHaveAttribute('aria-pressed', 'true')
+    await user.selectOptions(screen.getByLabelText('Agency / Agent code'), 'code:0007')
+    await user.type(screen.getByLabelText('Search policies'), 'Asha')
+    await waitFor(() => expect(latestParams().get('search')).toBe('Asha'))
+    await user.click(screen.getByLabelText('Include archived'))
+    await user.click(screen.getByRole('button', { name: 'Family view' }))
+    const family = await screen.findByRole('article', { name: 'Due family F001' })
+    expect(screen.getByRole('button', { name: 'Family view' })).toHaveAttribute('aria-pressed', 'true')
+    const headers = within(family).getAllByRole('columnheader').map(cell => cell.textContent)
+    expect(headers).toEqual(['Policyholder', 'Date of birth', 'Mobile', 'Policy number', 'Agent code', 'Commencement date', 'Plan', 'Term', 'Sum assured', 'Payment mode', 'FUP date', 'Total premium'])
+    expect(within(family).getByText('123.00')).toBeVisible()
+    expect(within(family).getByText('Sample family address')).toBeVisible()
+    const familyUrl = fetchMock.mock.calls.map(([url]) => new URL(url, 'http://localhost')).find(url => url.pathname.endsWith('/due-list/families'))!
+    expect(familyUrl.searchParams.get('date_from')).toBe('2026-10-01')
+    expect(familyUrl.searchParams.get('agent_code')).toBe('0007')
+    expect(familyUrl.searchParams.get('search')).toBe('Asha')
+    expect(familyUrl.searchParams.get('include_archived')).toBe('true')
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    await user.click(screen.getByRole('button', { name: 'Download PDF (.pdf)' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes('/due-list/download'))).toBe(true))
+    const exported = new URL(fetchMock.mock.calls.find(([url]) => url.includes('/due-list/download'))![0], 'http://localhost').searchParams
+    expect(exported.get('view')).toBe('family')
+    expect(exported.get('columns')!.split(',')).toEqual(['policy_holder', 'date_of_birth', 'mobile', 'policy_number', 'agent_code', 'commencement_date', 'plan', 'term', 'sum_assured', 'mode', 'fup_date', 'total_premium'])
+    await user.click(screen.getByRole('button', { name: 'Policy view' }))
+    expect(await screen.findByRole('button', { name: '000123' })).toBeVisible()
+    expect(screen.getByLabelText('Search policies')).toHaveValue('Asha')
+    expect(screen.getByLabelText('Include archived')).toBeChecked()
+  })
+
+  it('changes family columns independently from policy view and opens policy details', async () => {
+    const user = await openDueList()
+    await user.click(screen.getByRole('button', { name: 'Family view' }))
+    const family = await screen.findByRole('article', { name: 'Due family F001' })
+    await user.click(within(family).getByRole('button', { name: '000123' }))
+    expect(await screen.findByRole('dialog')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await user.click(screen.getByRole('button', { name: 'Columns' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Mobile' }))
+    await user.click(screen.getByRole('button', { name: 'Close column options' }))
+    expect(within(family).queryByRole('columnheader', { name: 'Mobile' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Policy view' }))
+    await user.click(screen.getByRole('button', { name: 'Columns' }))
+    expect(screen.getByRole('checkbox', { name: 'Mobile' })).toBeChecked()
   })
 
   it('shows download errors without saving a file and allows retry', async () => {
     const user = await openDueList()
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    downloadResponse = () => response({ detail: 'The Word report could not be generated.' }, 503)
-    await user.click(screen.getByRole('button', { name: 'Download Word (.docx)' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('The Word report could not be generated.')
+    downloadResponse = () => response({ detail: 'The PDF report could not be generated.' }, 503)
+    await user.click(screen.getByRole('button', { name: 'Download PDF (.pdf)' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The PDF report could not be generated.')
     expect(click).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: 'Download Word (.docx)' })).toBeEnabled()
-    downloadResponse = () => new Response('test-word-file')
-    await user.click(screen.getByRole('button', { name: 'Download Word (.docx)' }))
+    expect(screen.getByRole('button', { name: 'Download PDF (.pdf)' })).toBeEnabled()
+    downloadResponse = () => new Response('%PDF-test-file')
+    await user.click(screen.getByRole('button', { name: 'Download PDF (.pdf)' }))
     await waitFor(() => expect(click).toHaveBeenCalledOnce())
   })
   it('opens the current month, preserves policy text, and opens policy details', async () => {
@@ -191,7 +242,7 @@ describe('Due List', () => {
     dueResponse = () => response({ total: 0, unavailable_fup_count: 0, items: [] })
     const user = await openDueListWithoutRecords()
     expect(await screen.findByText('No policies due in this period')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Download Word (.docx)' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Download PDF (.pdf)' })).toBeDisabled()
     dueResponse = () => response({ detail: 'Unable to load the due list.' }, 503)
     await user.click(screen.getByRole('button', { name: 'Last month' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load the due list.')
