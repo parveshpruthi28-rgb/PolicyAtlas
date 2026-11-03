@@ -42,8 +42,11 @@ Keep the existing Google authorization, private Drive folder, and secrets
 remain valid for a new installation. There is no new Drive sharing permission.
 
 Install the Python runtime and PostgreSQL client tools. Production currently
-uses PostgreSQL 17, and the workflow installs PostgreSQL 17 clients. Recheck the
-client version when upgrading the database. A dump made with a newer client may
+uses PostgreSQL 17, and the workflow installs PostgreSQL 17 clients from the
+official PostgreSQL Apt repository on Ubuntu 24.04. It configures the signed
+repository explicitly because the default Ubuntu package sources may not provide
+version 17. The job logs the installed client versions before exporting. Recheck
+the client version when upgrading the database. A dump made with a newer client may
 require that newer PostgreSQL version for a clean restore, even if the source
 server was older.
 
