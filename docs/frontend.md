@@ -176,6 +176,6 @@ References: [Vite environments](https://vite.dev/guide/env-and-mode),
 [Supabase password auth](https://supabase.com/docs/guides/auth/passwords),
 [Supabase redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls).
 
-The shared **Agency / Agent code** selector defaults to **All agencies** and scopes policy counts, policy searches, Family View, and family premium totals. **No agent code** selects blank codes. Uploaded files remain workspace-wide. See [Family View](family-view.md#agency-selection) for exact matching and API behavior.
+The shared **Agency / Agent code** selector defaults to **All agencies** and scopes policy counts, policy searches, Family View, and family premium totals. **Others** is always available for miscellaneous policies: select it, click **Add policy**, and the new form starts with **Agent code = Others**. New policies also inherit any other selected agency code. The Agent code field offers Others as a suggestion and still accepts custom codes. **No agent code** selects blank codes and remains separate from Others. Uploaded files remain workspace-wide. See [Family View](family-view.md#agency-selection) for exact matching and API behavior.
 
 Use **Actions → Update addresses** for address-only Policy List uploads. The review compares current/new addresses, automatically skips ineligible records, and requires final confirmation. See [address imports](address-imports.md). Deploy with backend migration 0003.

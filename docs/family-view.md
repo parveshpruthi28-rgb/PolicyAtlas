@@ -87,6 +87,12 @@ sorted, nonblank codes from all saved policies (including archived rows),
 independent of the current search, page, or selected agency. Deleted policies
 no longer contribute options.
 
+The frontend also always offers **Others**, even before any policies use it.
+It filters by the exact saved value `agent_code=Others`; blank agent codes remain
+under **No agent code**. To manually add a miscellaneous policy, select Others
+in the agency selector, then click **Add policy**. The form prefills that code,
+which stays editable. The API's agent-code list continues to report saved codes.
+
 Example: `/api/v1/families?search=Green%20Lane&limit=10` finds policy rows whose
 fields contain `Green Lane`, then includes their families' other policies too.
 

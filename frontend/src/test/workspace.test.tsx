@@ -156,6 +156,52 @@ describe('Policy workspace', () => {
     await waitFor(() => expect(created).toMatchObject({ policy_number: '000999', total_premium: '00025.00', mobile: '0012345' }))
     expect(typeof (created as Record<string, unknown>).total_premium).toBe('string')
   })
+  it('adds miscellaneous policies under Others before that agency has any saved records', async () => {
+    let saved: Policy | undefined
+    custom = (url, init) => {
+      if (url.pathname.endsWith('/agent-codes')) return jsonResponse({ items: saved ? ['0007', 'Others'] : ['0007'], has_unassigned: true })
+      if (url.pathname.endsWith('/policies') && init.method === 'POST') {
+        saved = { values: JSON.parse(init.body as string), metadata: { ...record.metadata, version: 1 } }
+        return jsonResponse(saved, 201)
+      }
+      if (url.pathname.endsWith('/policies') && url.searchParams.get('agent_code') === 'Others') return jsonResponse({ total: saved ? 1 : 0, items: saved ? [saved] : [] })
+    }
+    const user = await openWorkspace()
+    const selector = screen.getByLabelText('Agency / Agent code')
+    await user.selectOptions(selector, 'code:Others')
+    await screen.findByText('A fresh start for your policies')
+    expect(fetchMock.mock.calls.some(([url]) => new URL(url, 'http://localhost').searchParams.get('agent_code') === 'Others')).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Add policy' }))
+    const dialog = screen.getByRole('dialog', { name: 'Add a policy' })
+    expect(within(dialog).getByLabelText('Agent code')).toHaveValue('Others')
+    await user.type(within(dialog).getByLabelText(/Policy number/), 'MISC001')
+    await user.type(within(dialog).getByLabelText('Policyholder'), 'Miscellaneous customer')
+    await user.click(within(dialog).getByRole('button', { name: 'Create policy' }))
+    expect(await screen.findByRole('button', { name: 'MISC001' })).toBeVisible()
+    expect(saved?.values).toMatchObject({ policy_number: 'MISC001', agent_code: 'Others', policy_holder: 'Miscellaneous customer' })
+    expect(selector).toHaveValue('code:Others')
+    await waitFor(() => expect(within(selector).getAllByRole('option', { name: 'Others' })).toHaveLength(1))
+  })
+  it('offers Others in the manual agent code field and keeps existing policy codes when editing', async () => {
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: 'Add policy' }))
+    const input = screen.getByLabelText('Agent code') as HTMLInputElement
+    expect(input).toHaveValue('')
+    expect(Array.from(input.list?.options ?? []).map(option => option.value)).toContain('Others')
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await user.selectOptions(screen.getByLabelText('Agency / Agent code'), 'code:Others')
+    await user.click(await screen.findByRole('button', { name: '000123' }))
+    await user.click(screen.getByRole('button', { name: 'Edit policy' }))
+    expect(screen.getByLabelText('Agent code')).toHaveValue(record.values.agent_code)
+  })
+  it('closes a prefilled Others form without treating the preset as an unsaved edit', async () => {
+    const user = await openWorkspace()
+    await user.selectOptions(screen.getByLabelText('Agency / Agent code'), 'code:Others')
+    await user.click(screen.getByRole('button', { name: 'Add policy' }))
+    expect(screen.getByLabelText('Agent code')).toHaveValue('Others')
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
   it('uses the saved version for edits and provides recovery after a concurrent edit', async () => {
     let patched: unknown
     custom = (url, init) => {

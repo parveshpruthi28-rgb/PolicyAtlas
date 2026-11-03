@@ -34,6 +34,23 @@ def test_empty_agent_options(client):
     assert client.get("/api/v1/agent-codes").json() == {"items": [], "has_unassigned": False}
 
 
+def test_manual_others_policies_are_saved_and_filtered_separately(client):
+    saved = create(client, "MISC001", agent_code="Others", policy_holder="Miscellaneous policy",
+                   f_code="F001", total_premium="00125.00")
+    create(client, "AGENCY001", agent_code="0007", f_code="F001", total_premium="500")
+    create(client, "BLANK001", agent_code="", f_code="F001", total_premium="50")
+    assert saved["values"]["agent_code"] == "Others"
+    assert client.get("/api/v1/policies/MISC001").json()["values"]["total_premium"] == "00125.00"
+    assert client.get("/api/v1/agent-codes").json() == {"items": ["0007", "Others"], "has_unassigned": True}
+    response = client.get("/api/v1/policies", params={"agent_code": "Others"})
+    assert response.status_code == 200
+    assert [row["values"]["policy_number"] for row in response.json()["items"]] == ["MISC001"]
+    assert client.get("/api/v1/policies", params={"without_agent_code": True}).json()["items"][0]["values"]["policy_number"] == "BLANK001"
+    group = families(client, agent_code="Others")["items"][0]
+    assert numbers(group) == {"MISC001"}
+    assert group["total_premium"] == "125.00"
+
+
 def test_policy_filter_is_exact_and_combines_with_search_archive_and_pagination(client, agency_policies):
     def policies(**params):
         response = client.get("/api/v1/policies", params=params)

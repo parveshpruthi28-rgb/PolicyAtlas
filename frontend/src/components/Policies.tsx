@@ -106,6 +106,6 @@ export default function Policies({ agency, creating, onCreatingChange, onUpload,
       <table className="data-table"><thead>{table.getHeaderGroups().map(group => <tr key={group.id}>{group.headers.map(header => <th key={header.id} aria-sort={header.id === sort ? descending ? 'descending' : 'ascending' : undefined}>{flexRender(header.column.columnDef.header, header.getContext())}</th>)}</tr>)}</thead><tbody>{table.getRowModel().rows.map(row => <tr key={row.original.values.policy_number}>{row.getVisibleCells().map(cell => <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}</tr>)}</tbody></table>
     </div>}
     <div className="table-bottom"><label className="page-size">Rows per page<select aria-label="Rows per page" value={limit} onChange={e => { setLimit(Number(e.target.value)); setOffset(0) }}>{[10, 25, 50, 100].map(n => <option key={n} value={n}>{n}</option>)}</select></label><Pagination offset={offset} limit={limit} total={policies.data?.total ?? 0} onChange={setOffset} /></div>
-    {(selected || creating) && <PolicyModal policy={creating ? null : selected} onClose={() => { setSelected(null); onCreatingChange(false) }} notify={notify} />}
+    {(selected || creating) && <PolicyModal policy={creating ? null : selected} initialAgentCode={agency.startsWith('code:') ? agency.slice(5) : ''} onClose={() => { setSelected(null); onCreatingChange(false) }} notify={notify} />}
   </section>
 }
