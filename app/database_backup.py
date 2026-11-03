@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -144,6 +145,15 @@ def validate_dump(path, tables=None):
     for table in expected:
         schema, name = table.split(".", 1)
         if f" TABLE DATA {schema} {name} " not in listing:
+            # Early v1 manifests did not record relkind. Confirm the table is
+            # partitioned from its own schema definition rather than assuming
+            # that any empty table can safely lack a TABLE DATA entry.
+            if tables is not None and "kind" not in tables[table]:
+                definition = pg_tool("pg_restore", "--schema-only", "--schema", schema,
+                                     "--table", name, "--no-owner", "--no-privileges",
+                                     "--file=-", path).decode()
+                if re.search(r"\n\)\nPARTITION BY (?:RANGE|LIST|HASH) \(", definition):
+                    continue
             raise BackupError("The dump is missing inventoried table data; refusing an incomplete backup")
 
 
@@ -209,10 +219,16 @@ def export_database(engine, output, key, *, app_config=None):
 @contextmanager
 def decrypted_archive(path, key):
     path = Path(path)
-    if path.stat().st_size > MAX_ENCRYPTED:
-        raise BackupError("Encrypted backup exceeds the supported size limit")
     try:
-        plaintext = cipher(key).decrypt(path.read_bytes())
+        if path.stat().st_size > MAX_ENCRYPTED:
+            raise BackupError("Encrypted backup exceeds the supported size limit")
+        encrypted = path.read_bytes()
+    except FileNotFoundError as exc:
+        raise BackupError("Backup archive not found. Check --archive and run from the project directory") from exc
+    except (PermissionError, IsADirectoryError) as exc:
+        raise BackupError("Backup archive is not a readable file. Check --archive and file permissions") from exc
+    try:
+        plaintext = cipher(key).decrypt(encrypted)
     except InvalidToken as exc:
         raise BackupError("Wrong encryption key or damaged encrypted backup") from exc
     if len(plaintext) > MAX_PLAINTEXT:

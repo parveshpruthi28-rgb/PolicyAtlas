@@ -34,6 +34,7 @@ from app.database_backup import (
     unpack_database,
     upload_database,
     validate_database_archive,
+    validate_dump,
 )
 from app.main import create_app
 from app.models import (
@@ -221,6 +222,49 @@ def test_dump_and_inventory_share_snapshot_and_failure_removes_partial_file(sour
     with pytest.raises(BackupError, match="Simulated"):
         export_database(source, broken, key)
     assert not broken.exists()
+
+
+@pytest.mark.integration
+def test_old_manifest_accepts_partition_parent_but_rejects_missing_physical_table_data(source_database, tmp_path):
+    source, _, _ = source_database
+    with source.begin() as connection:
+        connection.execute(text("CREATE TABLE extra.events (id int) PARTITION BY RANGE (id)"))
+        connection.execute(text("CREATE TABLE extra.events_first PARTITION OF extra.events FOR VALUES FROM (0) TO (10)"))
+        connection.execute(text("INSERT INTO extra.events VALUES (1)"))
+        connection.execute(text("CREATE TABLE extra.empty_table (id int)"))
+    key = Fernet.generate_key()
+    path = tmp_path / "partitioned.fernet"
+    manifest = export_database(source, path, key)
+    assert manifest["tables"]["extra.events"] == {"rows": 1, "kind": "p"}
+    assert manifest["tables"]["extra.events_first"] == {"rows": 1, "kind": "r"}
+    with decrypted_archive(path, key) as (archive, legacy):
+        for info in legacy["tables"].values():
+            info.pop("kind")
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, "w") as old_archive:
+            for name in archive.namelist():
+                old_archive.writestr(name, json.dumps(legacy).encode() if name == "manifest.json" else archive.read(name))
+    old_path = tmp_path / "old-manifest.fernet"
+    old_path.write_bytes(Fernet(key).encrypt(output.getvalue()))
+    assert validate_database_archive(old_path, key) == legacy
+
+    incomplete = tmp_path / "incomplete.dump"
+    pg_tool("pg_dump", "--format=custom", "--exclude-table-data=extra.empty_table",
+            "--file", incomplete, "--no-password", engine=source)
+    with pytest.raises(BackupError, match="missing inventoried table data"):
+        validate_dump(incomplete, legacy["tables"])
+
+
+@pytest.mark.parametrize("is_directory", [False, True])
+def test_cli_reports_missing_or_unreadable_archive_without_generic_service_error(tmp_path, monkeypatch, capsys, is_directory):
+    path = tmp_path if is_directory else tmp_path / "missing.fernet"
+    monkeypatch.setenv("BACKUP_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    monkeypatch.setattr("sys.argv", ["database_backup", "check", "--archive", str(path)])
+    assert main() == 1
+    error = capsys.readouterr().err
+    assert ("not a readable file" if is_directory else "archive not found") in error
+    assert "Check --archive" in error
+    assert "Drive authorization" not in error
 
 
 def fake_package(key, transform=None):

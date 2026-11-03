@@ -67,6 +67,7 @@ from app.services import (
 )
 from app.storage import FileStorage, StorageError
 from app.transfers import transfer_candidates, transfer_fcode
+from app.workspace_backup import register_backup_routes
 from app.workspace_session import WorkspaceSession
 from app.workspaces import WorkspaceDep, register_workspace_routes
 
@@ -166,6 +167,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         return await http_exception_handler(request, exc)
 
     register_workspace_routes(application)
+    register_backup_routes(application)
 
     @application.get("/health", tags=["health"])
     def health():

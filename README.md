@@ -226,6 +226,7 @@ Numbers, booleans and null are rejected instead of coerced.
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
+| POST | `/api/v1/backups/export` | Administrator-only encrypted application-record backup by workspace or owner |
 | POST | `/api/v1/address-imports` | Stage address-only updates from Policy List PDFs; no new policies |
 | GET | `/api/v1/policies` | Search, exact agency/mode/FUP-date filtering, pagination, text sorting |
 | GET | `/api/v1/agent-codes` | Distinct agency codes and whether unassigned policies exist |
@@ -422,6 +423,10 @@ Connection reference: <https://supabase.com/docs/guides/database/connecting-to-p
 Auth reference: <https://supabase.com/docs/guides/auth/jwts>.
 
 ## Database backups
+
+For administrator downloads scoped to one workspace or user's owned workspaces,
+see the [workspace backup API](docs/workspace-backups.md). It includes application
+records and user/workspace mappings; PDFs and Supabase Auth credentials are excluded.
 
 The [Google Drive backup guide](docs/register-backups.md) covers encrypted
 whole-database backups, including every workspace, Supabase Auth accounts,

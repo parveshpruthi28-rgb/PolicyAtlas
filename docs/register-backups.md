@@ -145,9 +145,13 @@ unrelated files are never pruned by the new job.
 **Always rehearse in a separate disposable project/database first.** A successful
 upload is not proof of a successful account/login restore.
 
-Download the encrypted backup and use its matching key:
+Download the encrypted backup and use its matching key. The commands below assume
+you saved it as `backups/downloaded.zip.fernet`; otherwise replace that path with
+the actual filename from Drive. `check` and `unpack` use local files only and do
+not require database or Drive credentials. Load the key in the same terminal:
 
 ```sh
+export BACKUP_ENCRYPTION_KEY="$(cat .backup-secrets/database-backup.key)"
 .venv/bin/python -m app.database_backup check --archive backups/downloaded.zip.fernet
 .venv/bin/python -m app.database_backup unpack \
   --archive backups/downloaded.zip.fernet --output-dir backups/recovery-test
