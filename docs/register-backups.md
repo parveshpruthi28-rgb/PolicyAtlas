@@ -1,206 +1,207 @@
-# Policy register backups to Google Drive
+# Whole-database backups to Google Drive
 
-Each backup contains one workspace's full policy register for every agency, including archived
-policies: all 21 text fields, timestamps, versions, and commission flags. It is a
-ZIP containing `policies.csv`, `policy_metadata.csv`, and a manifest with row counts,
-SHA-256 checksums, and migration versions. Text, leading zeroes, blank strings,
-Unicode, and multiline addresses survive a restore.
+The scheduled job now backs up **the entire database, including Supabase Auth
+and every workspace**, as one encrypted `PolicyAtlas-database-….zip.fernet` file.
+`BACKUP_WORKSPACE_ID` no longer filters scheduled backups. The workflow file stays
+`.github/workflows/register-backup.yml`; its display name is **PolicyAtlas database backup**.
+Old per-register ZIPs remain unchanged and can still be restored with the
+[legacy register tools](legacy-register-backups.md).
 
-This is a register backup. Original PDFs, upload/import records, change history,
-Supabase Auth accounts, and Storage objects require separate backups.
-`last_import_id` is omitted because the corresponding imports are not included.
-The ZIP is not encrypted; keep the Drive folder private.
+## What is included
 
-Archives record their workspace ID and name. `export --workspace-id UUID` selects
-a register; `BACKUP_WORKSPACE_ID` selects the scheduled job's register. Both default
-to the existing register owned by the designated legacy owner. Schedule separate
-runs with different workspace IDs to back up other users' registers. Retention
-only prunes backups belonging to the selected workspace.
+- All application tables: policies, metadata, workspaces, user profiles,
+  memberships, policy change history, upload records, imports and import rows.
+- Supabase `auth` data, including user UUIDs, password hashes and identities.
+- Other database schemas/data, including Storage metadata. Future tables are
+  automatically included; no per-workspace list is maintained.
+- PostgreSQL schema definitions, indexes, constraints, policies, permissions,
+  and database role definitions/grants (without database role passwords).
+- A manifest containing PostgreSQL/migration versions, table row counts and
+  file checksums. Counts and the database dump share one repeatable-read snapshot.
+- `recovery.json` with selected app settings when `BACKUP_APP_CONFIG_JSON` is set.
 
-## 1. Finish Google setup
+Actual uploaded PDF/Storage file contents are excluded. Database rows may refer
+to missing files after recovery; this does not prevent recovering policy registers.
+Supabase project configuration, API keys, SMTP/provider credentials, and external
+Vault/column-encryption root keys are also separate from the database. If Vault
+or encrypted columns are used, preserve their root key separately; ciphertext
+alone is insufficient for recovery.
 
-In your **PolicyAtlas Backups** Google Cloud project:
+The archive is encrypted and authenticated using the standard `cryptography`
+Fernet implementation. **Keep an independent offline copy of the encryption key.**
+Losing it makes these backups unrecoverable. Never put it inside the backup ZIP,
+the Drive backup folder, Git, or a chat message. The implementation bounds both
+the decrypted ZIP and its total uncompressed contents to 256 MiB; larger backups
+fail explicitly and require a streaming format before increasing database size.
 
-1. Enable Google Drive API and configure Google Auth Platform branding/audience.
-2. In **Data Access**, add only `https://www.googleapis.com/auth/drive.file`.
-3. In **Audience**, change publishing status to **In production** before authorizing.
-   External apps in Testing receive refresh tokens that expire after seven days
-   when requesting this scope. Production refresh tokens can still be revoked or
-   expire, so monitor failed backup runs.
-4. In **Clients**, create a **Desktop app** named **PolicyAtlas Backup Setup**.
-   Download its JSON outside the repository, for example into Downloads.
+## One-time setup
 
-References: [Google's Python setup guide](https://developers.google.com/workspace/drive/api/quickstart/python),
-[drive.file permissions](https://developers.google.com/workspace/drive/api/guides/api-specific-auth),
-[refresh token expiration](https://developers.google.com/identity/protocols/oauth2#expiration).
+Keep the existing Google authorization, private Drive folder, and secrets
+`GOOGLE_DRIVE_TOKEN_JSON` / `GOOGLE_DRIVE_FOLDER_ID`. The
+[Google setup instructions](legacy-register-backups.md#1-finish-google-setup)
+remain valid for a new installation. There is no new Drive sharing permission.
 
-## 2. Authorize locally once
-
-Run these commands from the repository root, substituting the downloaded file path:
+Install the Python runtime and PostgreSQL client tools. Production currently
+uses PostgreSQL 17, and the workflow installs PostgreSQL 17 clients. Recheck the
+client version when upgrading the database. A dump made with a newer client may
+require that newer PostgreSQL version for a clean restore, even if the source
+server was older.
 
 ```sh
-.venv/bin/python -m pip install -c constraints.txt -e '.[backup]'
-.venv/bin/python scripts/setup_backup_drive.py \
-  --credentials '/absolute/path/to/downloaded-client.json'
+.venv/bin/python -m pip install -c constraints.txt .
+.venv/bin/python -m app.database_backup keygen \
+  --output .backup-secrets/database-backup.key
 ```
 
-Sign in to the Google account that will store the backups and approve access.
-The helper creates a **PolicyAtlas Backups** folder without adding any sharing
-permissions. It writes these local files without printing their contents:
+Key generation refuses to overwrite an existing key. The key file is owner-only
+(`0600`), and its new parent directory is private (`0700`). Copy it to your
+password manager or offline recovery storage before relying on this backup.
 
-- `.backup-secrets/drive-token.json` — authorization, including the refresh token.
-- `.backup-secrets/drive-folder-id.txt` — destination folder ID.
+Configure GitHub Actions secrets:
 
-The directory has owner-only access (`0700`); files have owner-only read/write
-permissions (`0600`). Git ignores this directory, `backups/`, and common client
-credential filenames. Never commit credentials or paste them into chat.
-
-If setup is interrupted after sign-in, rerun the same command; saved authorization
-and the existing folder are reused. For revoked/expired authorization, rerun with
-`--reauthorize`, use the same Google account/client, then update the GitHub token
-secret. The existing folder is preserved.
-
-## 3. Configure database access and GitHub secrets
-
-Use Supabase's **Session pooler**, port **5432**, with `sslmode=require` (or a
-certificate-verifying SSL mode). It supports IPv4 connections from external
-runners. Copy the connection details from your own project's Connect panel and
-URL-encode special characters in the password. Do not use transaction pooling.
-
-The exporter reads `public.workspaces`, `public.policies`, `public.policy_metadata`, and
-`public.alembic_version` in one read-only, repeatable-read transaction. RLS must
-not hide records: use an owner/BYPASSRLS connection. The exporter fails when RLS
-would filter rows rather than silently producing an incomplete backup.
-
-Prefer a dedicated database login with BYPASSRLS and SELECT grants limited to
-these four tables. From an administrative `psql` session, this example creates
-such a role; `\password` prompts locally so the password is not in SQL history:
-
-```sql
-CREATE ROLE policyatlas_backup LOGIN NOINHERIT BYPASSRLS;
-\password policyatlas_backup
-GRANT CONNECT ON DATABASE postgres TO policyatlas_backup;
-GRANT USAGE ON SCHEMA public TO policyatlas_backup;
-GRANT SELECT ON public.workspaces, public.policies, public.policy_metadata, public.alembic_version
-  TO policyatlas_backup;
-ALTER ROLE policyatlas_backup SET default_transaction_read_only = on;
-```
-
-Use that login in the pooler's username, retaining the project reference suffix
-shown in Supabase's connection string. BYPASSRLS requires an authorized database
-administrator and does not itself grant table access. If your environment prevents
-creating such a role, use the trusted owner connection initially. Never grant this
-role to browser-facing roles. Recheck grants when changing the schema.
-
-In GitHub **Settings → Secrets and variables → Actions**, add repository secrets:
-
-| Secret | Value |
+| Secret | Purpose |
 | --- | --- |
-| `BACKUP_DATABASE_URL` | Supabase PostgreSQL connection for reading the register |
-| `GOOGLE_DRIVE_TOKEN_JSON` | Entire contents of `.backup-secrets/drive-token.json` |
-| `GOOGLE_DRIVE_FOLDER_ID` | Contents of `.backup-secrets/drive-folder-id.txt` |
+| `BACKUP_DATABASE_URL` | Trusted PostgreSQL direct/session connection with access to the complete database, including Auth |
+| `BACKUP_ENCRYPTION_KEY` | Contents of the private encryption-key file |
+| `BACKUP_APP_CONFIG_JSON` | Recommended recovery settings described below |
+| `GOOGLE_DRIVE_TOKEN_JSON` | Existing Google OAuth authorization |
+| `GOOGLE_DRIVE_FOLDER_ID` | Existing private Drive folder |
 
-Alternatively, GitHub CLI reads the files directly without displaying secrets:
+The old backup role with SELECT access to only four public tables is insufficient.
+Use an authorized owner/BYPASSRLS connection that can read every required schema,
+or have the database administrator provision a dedicated role with the necessary
+read privileges. Use SSL and direct/session pooling, not transaction pooling on
+port 6543. Export transactions and PostgreSQL backup subprocesses are read-only.
+Permission failures abort the backup; tables are not silently skipped.
+
+Set the encryption secret without displaying it:
 
 ```sh
-gh secret set BACKUP_DATABASE_URL
-gh secret set GOOGLE_DRIVE_TOKEN_JSON < .backup-secrets/drive-token.json
-gh secret set GOOGLE_DRIVE_FOLDER_ID < .backup-secrets/drive-folder-id.txt
+gh secret set BACKUP_ENCRYPTION_KEY < .backup-secrets/database-backup.key
 ```
 
-The first command prompts for the database URL. Run these inside the intended
-repository. No production environment files are read by the backup command.
+`BACKUP_APP_CONFIG_JSON` accepts only `ALLOWED_USER_IDS`,
+`LEGACY_REGISTER_OWNER_ID`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET`, and
+`AUTH_MODE`. It must not contain database passwords, API keys, or SMTP credentials.
+For example, use the actual UUIDs in a private JSON file:
 
-References: [Supabase database connections](https://supabase.com/docs/guides/database/connecting-to-postgres),
-[GitHub Actions secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets).
-
-## 4. Run manually and verify restoration
-
-Push the backup code and `.github/workflows/register-backup.yml` to the default
-branch. In GitHub **Actions → Policy register backup → Run workflow**, run it
-manually. The job validates the ZIP's counts/checksums and verifies Drive's returned
-size and MD5 checksum after uploading. Logs show counts and the uploaded file ID,
-without policy values, database credentials, or OAuth tokens. ZIPs are not attached
-as GitHub artifacts.
-
-Open the private Drive folder, download the ZIP into `backups/`, then validate it:
-
-```sh
-.venv/bin/python -m app.register_backup check --archive backups/downloaded.zip
+```json
+{
+  "ALLOWED_USER_IDS": ["FIRST_USER_UUID", "SECOND_USER_UUID"],
+  "LEGACY_REGISTER_OWNER_ID": "FIRST_USER_UUID",
+  "AUTH_MODE": "supabase"
+}
 ```
 
-Test restoration into a **new temporary local PostgreSQL database**, with the
-same migration version as the backup. Use the matching Git checkout if necessary.
-For example, after creating a disposable local database named `policyatlas_restore`:
-
 ```sh
-export RESTORE_DATABASE_URL='postgresql+psycopg://localhost/policyatlas_restore'
-MIGRATION_DATABASE_URL="$RESTORE_DATABASE_URL" .venv/bin/alembic upgrade head
-.venv/bin/python -m app.register_backup restore \
-  --archive backups/downloaded.zip --confirm RESTORE_EMPTY_REGISTER
-BACKUP_DATABASE_URL="$RESTORE_DATABASE_URL" .venv/bin/python -m app.register_backup \
-  export --output backups/restored-check.zip
+gh secret set BACKUP_APP_CONFIG_JSON < .backup-secrets/recovery-config.json
 ```
 
-Compare `tables` in the two ZIP manifests: both row counts and both SHA-256 hashes
-must agree. `created_at` differs between exports. Check several policies through
-the app against the restored database, including archived policies and leading
-zeroes. Restore refuses any nonempty application table or mismatching migration
-version and inserts in one transaction, so failures do not leave partial data.
-It never deletes existing records. Stop the test app before discarding the
-disposable database.
+Keep this configuration current when adding/removing approved users. If absent,
+the database backup still includes accounts and memberships, but the recovered
+app's allowlist must be reconstructed separately. A new Supabase project also
+requires its own URL/API keys and restored Auth settings.
 
-Restore targets the workspace recorded in the archive, which must already exist.
-For a different target, use the target account's automatically created empty register and pass
-`--workspace-id TARGET_UUID` to both restore and the verification export. For a
-disposable database created with migrations, the existing-register workspace ID
-is `00000000-0000-0000-0000-000000000001`. Emptiness checks apply to the target
-workspace; records in other workspaces are preserved. Restore does not grant
-account access or make additional workspaces available in the app.
+## Run and verify
 
-For a local export, set `BACKUP_DATABASE_URL` through your local shell or secret
-manager, then run:
+Push the updated code/workflow to the default branch. Run **Actions → PolicyAtlas
+database backup → Run workflow**. `REGISTER_BACKUP_ENABLED=true` keeps the existing
+Sunday 03:17 Asia/Kolkata schedule. This works while your computer is off.
+
+The job verifies encryption authentication, package checksums, dump readability,
+and data entries for every inventoried physical table before upload. Partition
+parents are counted but their data lives in their partition tables. Drive upload
+success requires matching file size and content checksum. No ZIP, key, or dump
+is uploaded as a GitHub artifact; logs contain only counts and the Drive file ID.
+
+For local commands, explicitly set `BACKUP_DATABASE_URL` in your shell/secret
+manager; the CLI never reads application `.env` files automatically. Load the key
+without displaying it:
 
 ```sh
-.venv/bin/python -m app.register_backup export --output backups/register.zip
+export BACKUP_ENCRYPTION_KEY="$(cat .backup-secrets/database-backup.key)"
+.venv/bin/python -m app.database_backup export \
+  --output backups/database.zip.fernet
+.venv/bin/python -m app.database_backup check \
+  --archive backups/database.zip.fernet
 ```
 
-Existing output files are never overwritten. CSVs are intended for restoration;
-import columns as text when inspecting them in a spreadsheet to preserve values.
+`python -m app.database_backup run` exports and uploads in one operation using the
+configured Google secrets. The former `python -m app.register_backup run` command
+delegates to this new whole-database command too. Manual legacy `export`/`restore`
+commands remain available for the old two-CSV archives.
 
-## 5. Enable scheduling and optional retention
+Optional `BACKUP_RETENTION_ENABLED=true` keeps the four most recent full-database
+backups plus one from each of the three most recent previous months with backups.
+Retention runs only after a verified upload. It only moves matching, tagged
+whole-database encrypted backups to Drive Trash. Legacy per-register backups and
+unrelated files are never pruned by the new job.
 
-After the manual upload and downloaded-ZIP restore test succeed, add repository
-**Variables** under the same Actions settings:
+## Recovery procedure
 
-| Variable | Value / behavior |
-| --- | --- |
-| `REGISTER_BACKUP_ENABLED` | `true` enables the weekly schedule |
-| `BACKUP_RETENTION_ENABLED` | Optional `true` enables retention after a verified upload |
+**Always rehearse in a separate disposable project/database first.** A successful
+upload is not proof of a successful account/login restore.
 
-The prepared schedule is **Sunday 03:17 Asia/Kolkata**, equivalent to Saturday
-21:47 UTC (`47 21 * * 6`). Change the cron before enabling if you prefer another
-time. GitHub may delay scheduled jobs; your computer can be off. Without the
-enable variable, scheduled runs are skipped and manual runs still work.
-
-Retention keeps the four most recent backups plus the latest backup in each of
-the three most recent previous calendar months with available backups. It always
-protects the just-uploaded backup. Only matching app-tagged ZIPs in the configured
-folder are moved to Drive Trash; other files are untouched. Manual runs also
-count among the four recent backups. Leave retention unset to keep everything.
-
-Watch GitHub Actions failures and periodically repeat a downloaded-ZIP restore
-test. To pause scheduling, set `REGISTER_BACKUP_ENABLED` to `false`. To pause
-cleanup independently, set `BACKUP_RETENTION_ENABLED` to `false`.
-
-## Developer checks
+Download the encrypted backup and use its matching key:
 
 ```sh
-.venv/bin/python scripts/run_tests.py tests/test_register_backup.py tests/test_setup_backup_drive.py -q
+.venv/bin/python -m app.database_backup check --archive backups/downloaded.zip.fernet
+.venv/bin/python -m app.database_backup unpack \
+  --archive backups/downloaded.zip.fernet --output-dir backups/recovery-test
+```
+
+`unpack` only writes private files into a new directory; it never connects to a
+database. It refuses an existing output directory and validates before writing.
+The resulting `database.dump`, `roles.sql`, `manifest.json`, and `recovery.json`
+contain sensitive data. Keep that directory private and remove it after rehearsal.
+
+For a new empty **plain PostgreSQL test database** with the source extensions
+available, have an administrator create the required roles and use a matching
+`pg_restore` client. Set connection parameters/password privately via libpq
+environment or a password file. Confirm the host and database are disposable:
+
+```sh
+pg_restore --single-transaction --exit-on-error --no-owner --no-privileges \
+  --dbname policyatlas_disposable_restore backups/recovery-test/database.dump
+```
+
+The real Supabase dump includes platform extensions and schemas. A fresh hosted
+Supabase project **already contains managed Auth/Storage schemas and roles**;
+blindly applying this full dump would conflict with them. An administrator must
+reconcile the existing managed schema and restore the application definitions
+and Auth/data using the [Supabase logical restore procedure](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore).
+The dump can be inspected/converted to SQL with `pg_restore --file`, or individual
+schemas/sections selected for that reviewed restore. Do not automatically replay
+`roles.sql`, drop managed schemas, ignore errors, or restore over live production.
+Preserve database policies/grants when configuring the hosted destination; the
+`--no-privileges` option above is only for the isolated test restore.
+
+After a restore:
+
+1. Compare every manifest table count against the recovered database. Check Auth
+   users/identities, workspace ownership/memberships and policy workspace IDs.
+2. Preserve original Auth UUIDs. Recreating accounts with new UUIDs breaks their
+   connection to the saved memberships.
+3. Configure destination project keys, Auth/SMTP/providers, app allowlist and
+   designated legacy owner. Reconfigure any external encryption root keys.
+4. Sign in with two recovered accounts and verify that each sees only its own
+   register. Check policy values, versions, flags and change history. Existing
+   sessions may need fresh sign-in in the new project.
+5. Expect missing PDFs unless separately backed up; file metadata does not
+   recreate Storage object contents.
+
+Automated tests perform an actual encrypted export/decrypt/restore into disposable
+PostgreSQL using synthetic Auth accounts, identities and two workspaces, then
+verify account IDs/password hashes and authenticated API isolation. This is not
+a substitute for a hosted Supabase login rehearsal with real project settings.
+
+## Developer verification
+
+```sh
+.venv/bin/python scripts/run_tests.py -q tests/test_database_backup.py tests/test_register_backup.py tests/test_setup_backup_drive.py
 .venv/bin/ruff check app scripts tests migrations
-.venv/bin/ruff format --check app scripts tests migrations
 ```
 
-Integration tests use isolated temporary PostgreSQL and synthetic policy data.
-No production connection or real Google account is needed for the tests. Install
-the `backup` extra to run the mocked OAuth-helper tests as well.
+References: [Supabase backup scope](https://supabase.com/docs/guides/platform/backups),
+[account/schema recovery](https://supabase.com/docs/guides/platform/clone-project),
+[PostgreSQL pg_dump](https://www.postgresql.org/docs/17/app-pgdump.html).

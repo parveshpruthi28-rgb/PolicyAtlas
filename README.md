@@ -421,13 +421,14 @@ guarantees as paid hosting.
 Connection reference: <https://supabase.com/docs/guides/database/connecting-to-postgres>.
 Auth reference: <https://supabase.com/docs/guides/auth/jwts>.
 
-## Policy register backups
+## Database backups
 
-The [Google Drive backup guide](docs/register-backups.md) covers the CSV/ZIP
-exporter, empty-database restore, one-time Google authorization, GitHub secrets,
-manual verification, weekly scheduling, and optional retention. Scheduling stays
-disabled until explicitly enabled after verification. Original PDFs and import
-history need separate backups.
+The [Google Drive backup guide](docs/register-backups.md) covers encrypted
+whole-database backups, including every workspace, Supabase Auth accounts,
+ownership/membership mappings, imports and change history. It includes key setup,
+restore verification, weekly scheduling and optional retention. Actual PDF/Storage
+file contents and external project configuration remain separate. Old single-register
+ZIPs remain supported by the [legacy tools](docs/legacy-register-backups.md).
 
 ## Tests
 

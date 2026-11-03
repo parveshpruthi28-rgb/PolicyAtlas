@@ -1,4 +1,4 @@
-"""Portable policy-register backups. No PDFs, imports, history, or login credentials."""
+"""Legacy single-register export/restore; `run` now uses encrypted database backup."""
 
 import argparse
 import csv
@@ -290,6 +290,15 @@ def google_access_token(token):
 
 def upload_to_drive(path, token, folder_id):
     manifest = validate_archive(path)
+    name = "PolicyAtlas-register-" + datetime.now(UTC).strftime("%Y-%m-%dT%H-%M-%SZ") + ".zip"
+    return upload_backup_file(path, token, folder_id, name=name, properties={
+        "policyatlas_backup": FORMAT,
+        "workspace_id": manifest.get("workspace", {}).get("id", DEFAULT_WORKSPACE_ID),
+    })
+
+
+def upload_backup_file(path, token, folder_id, *, name, properties):
+    """Upload an already validated backup; verify the remote size and content hash."""
     if not re.fullmatch(r"[A-Za-z0-9_-]+", folder_id):
         raise BackupError("Invalid Drive folder ID")
     headers = {"Authorization": f"Bearer {google_access_token(token)}"}
@@ -306,7 +315,6 @@ def upload_to_drive(path, token, folder_id):
     ):
         raise BackupError("Drive destination is not an available folder")
     size = Path(path).stat().st_size
-    name = "PolicyAtlas-register-" + datetime.now(UTC).strftime("%Y-%m-%dT%H-%M-%SZ") + ".zip"
     response = httpx.post(
         "https://www.googleapis.com/upload/drive/v3/files",
         params={"uploadType": "resumable", "fields": "id,name,size,md5Checksum"},
@@ -318,10 +326,7 @@ def upload_to_drive(path, token, folder_id):
         json={
             "name": name,
             "parents": [folder_id],
-            "appProperties": {
-                "policyatlas_backup": FORMAT,
-                "workspace_id": manifest.get("workspace", {}).get("id", DEFAULT_WORKSPACE_ID),
-            },
+            "appProperties": properties,
         },
         timeout=30,
     )
@@ -376,17 +381,17 @@ def retention_candidates(
     keep_monthly=3,
     protected_id=None,
     workspace_id=DEFAULT_WORKSPACE_ID,
+    backup_format=FORMAT,
+    filename_pattern=r"PolicyAtlas-register-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.zip",
 ):
     now = now or datetime.now(UTC)
     managed = []
     for item in files:
         if item.get("appProperties", {}).get("workspace_id", DEFAULT_WORKSPACE_ID) != workspace_id:
             continue
-        if item.get("appProperties", {}).get("policyatlas_backup") != FORMAT:
+        if item.get("appProperties", {}).get("policyatlas_backup") != backup_format:
             continue
-        if not re.fullmatch(
-            r"PolicyAtlas-register-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.zip", item.get("name", "")
-        ):
+        if not re.fullmatch(filename_pattern, item.get("name", "")):
             continue
         timestamp = datetime.fromisoformat(item["createdTime"].replace("Z", "+00:00"))
         managed.append((timestamp, item["id"]))
@@ -402,7 +407,11 @@ def retention_candidates(
     return [identity for _, identity in managed if identity not in keep]
 
 
-def prune_drive_backups(token, folder_id, protected_id, *, workspace_id=DEFAULT_WORKSPACE_ID):
+def prune_drive_backups(token, folder_id, protected_id, *, workspace_id=DEFAULT_WORKSPACE_ID,
+                        backup_format=FORMAT,
+                        filename_pattern=r"PolicyAtlas-register-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.zip"):
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", folder_id):
+        raise BackupError("Invalid Drive folder ID")
     headers = {"Authorization": f"Bearer {google_access_token(token)}"}
     files, page_token = [], None
     while True:
@@ -410,7 +419,7 @@ def prune_drive_backups(token, folder_id, protected_id, *, workspace_id=DEFAULT_
             "https://www.googleapis.com/drive/v3/files",
             headers=headers,
             params={
-                "q": f"'{folder_id}' in parents and trashed = false and appProperties has {{ key='policyatlas_backup' and value='{FORMAT}' }}",
+                "q": f"'{folder_id}' in parents and trashed = false and appProperties has {{ key='policyatlas_backup' and value='{backup_format}' }}",
                 "fields": "nextPageToken,files(id,name,createdTime,appProperties)",
                 "pageSize": 1000,
                 **({"pageToken": page_token} if page_token else {}),
@@ -423,7 +432,8 @@ def prune_drive_backups(token, folder_id, protected_id, *, workspace_id=DEFAULT_
         page_token = payload.get("nextPageToken")
         if not page_token:
             break
-    candidates = retention_candidates(files, protected_id=protected_id, workspace_id=workspace_id)
+    candidates = retention_candidates(files, protected_id=protected_id, workspace_id=workspace_id,
+                                      backup_format=backup_format, filename_pattern=filename_pattern)
     for identity in candidates:
         if not re.fullmatch(r"[A-Za-z0-9_-]+", identity):
             raise BackupError("Unexpected Drive file ID during retention")
@@ -454,7 +464,7 @@ def main():
         "--workspace-id",
         help="Explicit target workspace; defaults to the workspace recorded in the archive",
     )
-    sub.add_parser("run", help="Export and upload to Drive; used by the scheduled job")
+    sub.add_parser("run", help="Run the encrypted whole-database backup, including Auth and all workspaces")
     args = parser.parse_args()
     engine = None
     try:
@@ -469,25 +479,9 @@ def main():
             engine = environment_engine("BACKUP_DATABASE_URL")
             manifest = export_register(engine, args.output, workspace_id=args.workspace_id)
         else:
-            # Validate credentials before opening the database or creating a backup.
-            token = json.loads(os.environ.get("GOOGLE_DRIVE_TOKEN_JSON", "{}"))
-            folder = os.environ.get("GOOGLE_DRIVE_FOLDER_ID", "")
-            if not token or not folder:
-                raise BackupError(
-                    "Set GOOGLE_DRIVE_TOKEN_JSON and GOOGLE_DRIVE_FOLDER_ID as repository secrets"
-                )
-            engine = environment_engine("BACKUP_DATABASE_URL")
-            with tempfile.TemporaryDirectory(prefix="policyatlas-backup-run-") as directory:
-                path = Path(directory) / "register.zip"
-                workspace_id = os.environ.get("BACKUP_WORKSPACE_ID") or DEFAULT_WORKSPACE_ID
-                manifest = export_register(engine, path, workspace_id=workspace_id)
-                result = upload_to_drive(path, token, folder)
-                print("Verified Drive upload:", result["id"])
-                if os.environ.get("BACKUP_RETENTION_ENABLED", "").lower() == "true":
-                    print(
-                        "Old backups moved to Drive Trash:",
-                        prune_drive_backups(token, folder, result["id"], workspace_id=workspace_id),
-                    )
+            from app.database_backup import main as database_main
+
+            return database_main()
         print("Register records:", manifest["tables"]["policies"]["rows"])
         return 0
     except BackupError as exc:
