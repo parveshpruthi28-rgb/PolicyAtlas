@@ -46,14 +46,22 @@ page. Draft dates apply only after **Apply range**. The download is disabled for
 empty results or while filters are loading. Errors allow retry without saving a
 partial file.
 
-The PDF has a navy **Premium Due Statement** title, applied dates, India-time
-generation date, filter summary, repeating column headings, and page numbers.
-Policy layout uses landscape A4. Family layout uses landscape A3 to keep the
-separate DOB and mobile columns readable, with family headings, contact/address
-footers, and subtotals matching the reference statement's structure. Small families
+Policy PDFs use **A4 portrait**. Family PDFs use **A3 portrait** for the default
+columns and automatically expand to A3 landscape or A2 landscape for wider
+selections. Every selected family column stays in the same table: each policy
+appears once, with no repeated records in separate column sections. Both layouts
+use tight column padding and larger 9.2-point record text. The navy
+**Premium Due Statement** title, India-time
+generation date and filter summary appear on the first page only. Continuation
+pages use compact date/column headings. Every page shows the total exported policy
+count and page number; family view also shows the total family count. These counts
+cover unique records.
+Family layout includes family headings, contact/address footers and premium
+subtotals matching the reference statement's structure. Small families
 stay together; larger ones continue on subsequent pages with a repeated family
-heading. Long values wrap. Additional selected columns are placed in separate
-sections with the policy number repeated. Source policy numbers and premiums
+heading. Long values wrap. Only policy-layout PDFs split additional selected
+columns into sections of at most eight columns, with the policy number repeated.
+Source policy numbers and premiums
 retain leading zeros. Packaged open-license fonts cover Latin, Hindi, Punjabi,
 and Tamil, with text shaping for correct printed forms.
 

@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
-from reportlab.lib.pagesizes import A3, A4, landscape
+from reportlab.lib.pagesizes import A2, A3, A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
@@ -46,6 +46,16 @@ WEIGHTS = {
     "date_of_birth": 1.45, "commencement_date": 1.45, "fup_date": 1.45,
     "plan": .7, "term": .7, "mode": .7, "status": 1.2,
 }
+MIN_WIDTHS = {
+    "policy_number": 68, "policy_holder": 100, "mobile": 58, "agent_code": 50,
+    "date_of_birth": 54, "commencement_date": 54, "fup_date": 54,
+    "plan": 24, "term": 24, "mode": 24, "status": 44,
+    "address": 140, "email": 130, "nominee": 110,
+}
+MARGIN = 24
+CELL_PADDING = 2
+BODY_SIZE = 9.2
+HEADER_SIZE = 8.8
 NAVY = colors.HexColor("#17135b")
 _FONT_LOCK = Lock()
 
@@ -57,12 +67,51 @@ def report_columns(value: str) -> list[str]:
     return columns if "policy_number" in columns else ["policy_number", *columns]
 
 
-def column_groups(columns: list[str], maximum: int = 8) -> list[list[str]]:
+def column_groups(columns: list[str], maximum: int = 8, *, repeat=("policy_number",)) -> list[list[str]]:
     if len(columns) <= maximum:
         return [columns]
-    remaining = [column for column in columns if column != "policy_number"]
-    return [["policy_number", *remaining[start:start + maximum - 1]]
-            for start in range(0, len(remaining), maximum - 1)]
+    references = [column for column in repeat if column in columns]
+    remaining = [column for column in columns if column not in references]
+    step = maximum - len(references)
+    return [[*references, *remaining[start:start + step]]
+            for start in range(0, len(remaining), step)]
+
+
+def minimum_column_widths(columns):
+    return [max(MIN_WIDTHS.get(field, 58),
+                pdfmetrics.stringWidth(LABELS[field], "NotoSans-Bold", HEADER_SIZE) + 2 * CELL_PADDING + 2)
+            for field in columns]
+
+
+def family_page_size(columns):
+    required = sum(minimum_column_widths(columns)) + 2 * MARGIN
+    for size in (A3, landscape(A3), landscape(A2)):
+        if required <= size[0]:
+            return size
+    return (required, landscape(A2)[1])
+
+
+def column_widths(columns, available):
+    widths = minimum_column_widths(columns)
+    total = sum(widths)
+    flexible = [index for index, field in enumerate(columns)
+                if field in {"policy_holder", "address", "nominee", "email"}]
+    if total > available:
+        # Wrap descriptive text first; keep policy IDs, dates and phone numbers
+        # wide enough to stay on one line even in a section with address/email.
+        shrinking = ([index for index in flexible if columns[index] != "email"] or flexible
+                     or [index for index, field in enumerate(columns) if field != "policy_number"])
+        capacity = sum(widths[index] for index in shrinking)
+        if capacity > total - available:
+            factor = (capacity - total + available) / capacity
+            return [width * factor if index in shrinking else width for index, width in enumerate(widths)]
+        return [available * width / total for width in widths]
+    if not flexible:
+        flexible = list(range(len(columns)))
+    weight = sum(WEIGHTS.get(columns[index], 1.5) for index in flexible)
+    for index in flexible:
+        widths[index] += (available - total) * WEIGHTS.get(columns[index], 1.5) / weight
+    return widths
 
 
 @lru_cache(maxsize=1)
@@ -109,9 +158,10 @@ def paragraph(value: str, *, bold=False, align=TA_LEFT, size=8.2, color=colors.b
 
 
 class PageCountCanvas(Canvas):
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, summary="", **kwargs):
         super().__init__(*args, **kwargs)
         self._pages = []
+        self._summary = summary
 
     def showPage(self):
         self._pages.append(dict(self.__dict__))
@@ -121,9 +171,9 @@ class PageCountCanvas(Canvas):
         count = len(self._pages)
         for state in self._pages:
             self.__dict__.update(state)
-            self.setFont("NotoSans-Bold", 9)
-            self.drawRightString(self._pagesize[0] - 30, self._pagesize[1] - 83,
-                                 f"Page {self._pageNumber} of {count}")
+            self.setFont("NotoSans-Bold", 8.5)
+            self.drawString(MARGIN, 14, self._summary)
+            self.drawRightString(self._pagesize[0] - MARGIN, 14, f"Page {self._pageNumber} of {count}")
             Canvas.showPage(self)
         Canvas.save(self)
 
@@ -142,32 +192,57 @@ def scope_text(result, options, view):
     return " | ".join(parts)
 
 
-def draw_header(canvas, doc, *, result, columns, widths, scope, generated, title):
+def header_cells(columns, widths):
+    cells = [paragraph(LABELS[field], bold=True, size=HEADER_SIZE,
+                       align=TA_LEFT if field in {"policy_holder", "address"} else TA_CENTER)
+             for field in columns]
+    heights = [cell.wrap(width - 2 * CELL_PADDING, 100)[1]
+               for cell, width in zip(cells, widths, strict=True)]
+    return cells, heights
+
+
+def header_margin(columns, widths, scope_height, *, first):
+    return (103 + scope_height if first else 39) + max(header_cells(columns, widths)[1]) + 14
+
+
+def draw_header(canvas, doc, *, result, columns, widths, scope, generated, section, summary):
     width, height = doc.pagesize
+    first = doc.page == 1
     canvas.saveState()
-    canvas.setFillColor(NAVY)
-    canvas.setFont("Times-Roman", 29)
-    canvas.drawCentredString(width / 2, height - 37, title)
-    canvas.setFillColor(colors.black)
-    canvas.setFont("NotoSans-Bold", 11)
     start = date.fromisoformat(result["date_from"]).strftime("%d/%m/%Y")
     end = date.fromisoformat(result["date_to"]).strftime("%d/%m/%Y")
-    canvas.drawCentredString(width / 2, height - 60, f"From {start} To {end}")
-    canvas.setFont("NotoSans-Bold", 9)
-    canvas.drawString(30, height - 83, "Dated: " + generated)
-    _, scope_height = scope.wrap(doc.width, height)
-    scope.drawOn(canvas, 30, height - 96 - scope_height)
-    top = height - 105 - scope_height
+    canvas.setFillColor(colors.black)
+    if first:
+        canvas.setFillColor(NAVY)
+        canvas.setFont("Times-Roman", 27)
+        canvas.drawCentredString(width / 2, height - 34, "Premium Due Statement")
+        canvas.setFillColor(colors.black)
+        canvas.setFont("NotoSans-Bold", 10.5)
+        canvas.drawCentredString(width / 2, height - 53, f"From {start} To {end}")
+        canvas.setFont("NotoSans-Regular", 8.6)
+        canvas.drawString(MARGIN, height - 70, "Dated: " + generated)
+        canvas.setFont("NotoSans-Bold", BODY_SIZE)
+        canvas.drawString(MARGIN, height - 87, summary)
+        _, scope_height = scope.wrap(doc.width, height)
+        scope.drawOn(canvas, MARGIN, height - 96 - scope_height)
+        top = height - 103 - scope_height
+    else:
+        canvas.setFont("NotoSans-Bold", 9)
+        canvas.drawString(MARGIN, height - 27, f"From {start} To {end}")
+        top = height - 39
+    if section:
+        canvas.setFont("NotoSans-Regular", 8.6)
+        canvas.drawRightString(width - MARGIN, height - (70 if first else 27), section)
     canvas.setStrokeColor(NAVY)
     canvas.setLineWidth(.45)
-    canvas.line(30, top, width - 30, top)
-    x = 30
-    for field, cell_width in zip(columns, widths, strict=True):
-        cell = paragraph(LABELS[field], bold=True, size=8, align=TA_LEFT if field in {"policy_holder", "address"} else TA_CENTER)
-        _, cell_height = cell.wrap(cell_width - 8, 40)
-        cell.drawOn(canvas, x + 4, top - 5 - cell_height)
+    canvas.line(MARGIN, top, width - MARGIN, top)
+    x = MARGIN
+    cells, heights = header_cells(columns, widths)
+    for cell, cell_width, cell_height in zip(cells, widths, heights, strict=True):
+        cell.drawOn(canvas, x + CELL_PADDING, top - 5 - cell_height)
         x += cell_width
-    canvas.line(30, height - doc.topMargin + 2, width - 30, height - doc.topMargin + 2)
+    bottom = top - max(heights) - 12
+    canvas.line(MARGIN, bottom, width - MARGIN, bottom)
     canvas.restoreState()
 
 
@@ -183,45 +258,56 @@ def policy_cells(policy, columns, size):
 def due_document(result: dict, columns: list[str], options: dict, *, view="policy") -> bytes:
     fonts()
     family_view = view == "family"
-    # Separate DOB and mobile columns need the extra width of A3 for readable print.
-    pagesize = landscape(A3 if family_view else A4)
+    pagesize = family_page_size(columns) if family_view else A4
     output = io.BytesIO()
-    doc = BaseDocTemplate(output, pagesize=pagesize, leftMargin=30, rightMargin=30,
-                          topMargin=150, bottomMargin=28, title="Premium Due Statement",
+    doc = BaseDocTemplate(output, pagesize=pagesize, leftMargin=MARGIN, rightMargin=MARGIN,
+                          topMargin=150, bottomMargin=30, title="Premium Due Statement",
                           author="PolicyAtlas")
-    groups = column_groups(columns, maximum=12 if family_view else 8)
-    scope = paragraph(scope_text(result, options, view), size=7)
+    # Family records occur once, with every selected field in the same table.
+    # Expand the sheet instead of repeating those policies in column sections.
+    groups = [columns] if family_view else column_groups(columns)
+    scope = paragraph(scope_text(result, options, view), size=7.6)
     _, scope_height = scope.wrap(doc.width, pagesize[1])
-    doc.topMargin = 143 + scope_height
-    frame_height = pagesize[1] - doc.topMargin - doc.bottomMargin
     story = []
     generated = datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%d %B %Y")
     families = due_families(result["items"]) if family_view else []
+    summary = f"Total policies: {len(result['items']):,}"
+    if family_view:
+        summary += f" | Total families: {len(families):,}"
     for index, fields in enumerate(groups):
-        total_weight = sum(WEIGHTS.get(field, 1.5) for field in fields)
-        widths = [doc.width * WEIGHTS.get(field, 1.5) / total_weight for field in fields]
+        widths = column_widths(fields, doc.width)
         template_id = f"columns-{index}"
-        frame = Frame(30, 28, doc.width, frame_height, leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
-        doc.addPageTemplates(PageTemplate(id=template_id, frames=frame, onPage=partial(
-            draw_header, result=result, columns=fields, widths=widths, scope=scope, generated=generated,
-            title="Premium Due Statement" + (f" - details {index + 1}" if len(groups) > 1 else ""),
-        )))
+        draw = partial(draw_header, result=result, columns=fields, widths=widths, scope=scope,
+                       generated=generated, summary=summary,
+                       section=f"Details {index + 1} of {len(groups)}" if len(groups) > 1 else "")
+        continuation_margin = header_margin(fields, widths, scope_height, first=False)
+        frame_height = pagesize[1] - continuation_margin - doc.bottomMargin
+
+        def frame(top_margin):
+            return Frame(MARGIN, doc.bottomMargin, doc.width, pagesize[1] - top_margin - doc.bottomMargin,
+                         leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
+
+        if index == 0:
+            doc.topMargin = header_margin(fields, widths, scope_height, first=True)
+            doc.addPageTemplates(PageTemplate(id="first", frames=frame(doc.topMargin), onPage=draw,
+                                              autoNextPageTemplate=template_id))
+        doc.addPageTemplates(PageTemplate(id=template_id, frames=frame(continuation_margin), onPage=draw))
         if index:
             story.extend([NextPageTemplate(template_id), PageBreak()])
         style = [("VALIGN", (0, 0), (-1, -1), "TOP"),
-                 ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-                 ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]
+                 ("LEFTPADDING", (0, 0), (-1, -1), CELL_PADDING), ("RIGHTPADDING", (0, 0), (-1, -1), CELL_PADDING),
+                 ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]
         if not family_view:
-            table = LongTable([policy_cells(policy, fields, 8) for policy in result["items"]],
-                              colWidths=widths, splitByRow=1, splitInRow=1,
+            table = LongTable([policy_cells(policy, fields, BODY_SIZE) for policy in result["items"]],
+                              colWidths=widths, splitByRow=1, splitInRow=1, hAlign="LEFT",
                               style=TableStyle(style + [("LINEBELOW", (0, 0), (-1, -1), .2, colors.HexColor("#dddddd"))]))
             story.append(table)
             continue
         for family in families:
             code = family["f_code"] or "No F Code"
             heading = (code[:120] + ("..." if len(code) > 120 else "")) + "  |  " + family["name"][:120]
-            rows = [[paragraph(heading, bold=True, size=9)] + [""] * (len(fields) - 1)]
-            rows.extend(policy_cells(policy, fields, 8.4) for policy in family["policies"])
+            rows = [[paragraph(heading, bold=True, size=10)] + [""] * (len(fields) - 1)]
+            rows.extend(policy_cells(policy, fields, BODY_SIZE) for policy in family["policies"])
             phone = "Ph. No.- " + ("; ".join(family["phones"]) or "-")
             address = "Add.- " + ("; ".join(family["addresses"]) or "-")
             missing = family["premium_unavailable_count"]
@@ -229,22 +315,25 @@ def due_document(result: dict, columns: list[str], options: dict, *, view="polic
             if missing:
                 address += f"\nSubtotal excludes {missing} blank or invalid premium(s)."
             total = "Total premium: " + amount
-            footer = [paragraph(phone, bold=True, size=8.4)] + [""] * (len(fields) - 1)
+            footer = [paragraph(phone + "\n" + address, bold=True, size=BODY_SIZE)] + [""] * (len(fields) - 1)
             spans = [("SPAN", (0, 0), (-1, 0))]
             if len(fields) >= 3:
-                footer[1] = paragraph(address, bold=True, size=8.4)
-                footer[-1] = paragraph(total, bold=True, size=8.4, align=TA_RIGHT, color=NAVY)
-                spans.append(("SPAN", (1, -1), (-2, -1)))
+                split = len(fields) - 1
+                while split > 1 and sum(widths[split:]) < 135:
+                    split -= 1
+                footer[split] = paragraph(total, bold=True, size=BODY_SIZE, align=TA_RIGHT, color=NAVY)
+                spans.extend([("SPAN", (0, -1), (split - 1, -1)),
+                              ("SPAN", (split, -1), (-1, -1))])
             elif len(fields) == 2:
-                footer[0] = paragraph(phone + "\n" + address, bold=True, size=8.4)
-                footer[1] = paragraph(total, bold=True, size=8.4, align=TA_RIGHT, color=NAVY)
+                footer[1] = paragraph(total, bold=True, size=BODY_SIZE, align=TA_RIGHT, color=NAVY)
             else:
-                footer[0] = paragraph(phone + "\n" + address + "\n" + total, bold=True, size=8.4)
+                footer[0] = paragraph(phone + "\n" + address + "\n" + total, bold=True, size=BODY_SIZE)
             rows.append(footer)
-            table = LongTable(rows, colWidths=widths, repeatRows=1, splitByRow=1, splitInRow=1,
+            table = LongTable(rows, colWidths=widths, repeatRows=1, splitByRow=1, splitInRow=1, hAlign="LEFT",
                               style=TableStyle(style + spans + [("LINEBELOW", (0, -1), (-1, -1), .45, NAVY)]))
             _, table_height = table.wrap(doc.width, frame_height)
-            story.append(KeepTogether([table]) if table_height <= frame_height else table)
-            story.append(Spacer(1, 4))
-    doc.build(story, canvasmaker=PageCountCanvas)
+            keep_height = min(frame_height, pagesize[1] - doc.topMargin - doc.bottomMargin) if index == 0 else frame_height
+            story.append(KeepTogether([table]) if table_height <= keep_height else table)
+            story.append(Spacer(1, 3))
+    doc.build(story, canvasmaker=partial(PageCountCanvas, summary=summary))
     return output.getvalue()

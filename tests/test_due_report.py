@@ -50,7 +50,9 @@ def test_pdf_downloads_every_filtered_policy_beyond_pagination(client, postgres_
     assert "1 policies with unavailable FUP dates excluded" in pages[0]
     for index, page in enumerate(pages, 1):
         assert f"Page {index} of {len(pages)}" in page
-        assert "Policy number" in page and "Premium Due Statement" in page
+        assert "Policy number" in page
+        assert "Total policies: 205" in page
+        assert ("Premium Due Statement" in page) == (index == 1)
     assert "NEXT_MONTH" not in "\n".join(pages)
 
 
@@ -158,3 +160,63 @@ def test_large_family_repeats_heading_and_wraps_long_cells_without_losing_polici
     assert all("F-LARGE" in page and "Policyholder" in page for page in pages)
     assert all(f"P{i:03d}" in content for i in range(90))
     assert "90.00" in content
+
+
+@pytest.mark.parametrize("view,columns", [("policy", DEFAULT_COLUMNS), ("family", FAMILY_COLUMNS)])
+def test_portrait_layout_has_larger_text_one_title_and_unique_total_counts(view, columns):
+    items = [{"values": PolicyValues(policy_number=f"000{i:03d}", f_code=f"F{i // 3}",
+                                    policy_holder=f"Family member {i}", fup_date="03/10/2026",
+                                    mobile="0012345678", total_premium="00100.00").model_dump(),
+              "metadata": {"deleted_at": None}} for i in range(100)]
+    data = due_document({**PERIOD, "items": items, "total": len(items)}, report_columns(columns), {}, view=view)
+    with pdfplumber.open(io.BytesIO(data)) as pdf:
+        assert len(pdf.pages) > 1
+        pages = [page.extract_text() or "" for page in pdf.pages]
+        assert sum(page.count("Premium Due Statement") for page in pages) == 1
+        for page, content in zip(pdf.pages, pages, strict=True):
+            assert page.width == pytest.approx(841.89 if view == "family" else 595.28, abs=.1)
+            assert page.height == pytest.approx(1190.55 if view == "family" else 841.89, abs=.1)
+            assert "Total policies: 100" in content
+            if view == "family":
+                assert "Total families: 34" in content
+            assert all(20 <= char["x0"] <= char["x1"] <= page.width - 20
+                       for char in page.chars if char["text"].strip())
+        numbers = [char for page in pdf.pages for char in page.chars if char["text"].isdigit()]
+        assert any(char["size"] == pytest.approx(9.2, abs=.05) for char in numbers)
+        assert "000000" in pages[0]
+        assert "000099" in "\n".join(pages)
+        if view == "family":
+            assert "Details" not in "\n".join(pages)
+            assert all("\n".join(pages).count(item["values"]["policy_number"]) == 1 for item in items)
+        # Continuation pages reclaim the title/filter area for actual records.
+        body_top = min(char["top"] for char in pdf.pages[1].chars if char["text"].isdigit() and char["top"] > 40)
+        assert body_top < 110
+
+
+def test_family_all_columns_expand_page_and_keep_each_policy_on_one_complete_row():
+    columns = report_columns(",".join([*POLICY_FIELDS, "status"]))
+    items = [{"values": PolicyValues(policy_number=f"WIDE{i:04d}", f_code="F-WIDE",
+                                    policy_holder=f"Member {i}", date_of_birth="01/02/1990",
+                                    mobile="0012345678", agent_code="0007", plan="936",
+                                    term="25", sum_assured="800000", total_premium="003100.00",
+                                    commencement_date="01/04/2025", fup_date="03/10/2026",
+                                    address="Line one\nLine two", email="test@example.invalid").model_dump(),
+              "metadata": {"deleted_at": None}} for i in range(80)]
+    data = due_document({**PERIOD, "items": items, "total": len(items)}, columns, {}, view="family")
+    with pdfplumber.open(io.BytesIO(data)) as pdf:
+        content = "\n".join(page.extract_text() or "" for page in pdf.pages)
+        assert len(pdf.pages) > 1
+        assert "Details" not in content
+        assert content.count("Premium Due Statement") == 1
+        for page in pdf.pages:
+            assert page.width == pytest.approx(1683.78, abs=.1)
+            assert "Total policies: 80" in (page.extract_text() or "")
+            assert all(20 <= char["x0"] <= char["x1"] <= page.width - 20
+                       for char in page.chars if char["text"].strip())
+            for word in page.extract_words():
+                if word["text"].startswith("WIDE"):
+                    row = page.crop((20, word["top"] - 1, page.width - 20, word["bottom"] + 1)).extract_text()
+                    for expected in (word["text"], "01/02/1990", "0012345678", "936", "800000", "003100.00"):
+                        assert expected in row
+        assert all(content.count(item["values"]["policy_number"]) == 1 for item in items)
+        assert "test@example.invalid" in content
