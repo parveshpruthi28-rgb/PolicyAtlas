@@ -33,6 +33,7 @@ from app.due_report import DEFAULT_COLUMNS, FAMILY_COLUMNS, due_document, report
 from app.families import family_search
 from app.file_locks import lock_file_operations
 from app.file_maintenance import delete_all_files
+from app.lapsation import lapsation_policies, payment_modes
 from app.models import Import, Policy, PolicyChange, PolicyMetadata, UploadedFile, now
 from app.new_business import new_business_policies
 from app.policy_deposits import deposit_candidates, mark_policy_paid, preview_deposit
@@ -483,6 +484,40 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
             include_archived=include_archived, commission_source=commission_source,
             sort_by=sort_by, descending=descending,
         )
+
+    @application.get(
+        "/api/v1/policy-lapsation", tags=["policies"],
+        summary="Lapsed policies by historical FUP month or that month and earlier",
+        description="Uses complete calendar months relative to today in Asia/Kolkata. For November, months_ago=6 selects all of May, months_ago=3 selects August, and months_ago=60 selects November five years earlier. include_earlier=true includes every valid FUP through the end of that target month. Blank/invalid FUP dates are excluded and counted. Saved source text is retained.",
+    )
+    def list_lapsed_policies(
+        session: SessionDep, actor: UserDep,
+        months_ago: int = Query(6, ge=1, le=1200),
+        include_earlier: bool = False,
+        offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200),
+        search: str = Query("", max_length=200), mode: str | None = None,
+        agent_code: str | None = Query(None, max_length=10000), without_agent_code: bool = False,
+        include_archived: bool = False,
+        commission_source: Literal["created", "updated", "any"] | None = None,
+        sort_by: Literal["fup_date", "policy_number", "policy_holder"] = "fup_date",
+        descending: bool = False,
+    ):
+        return lapsation_policies(
+            session, months_ago=months_ago, include_earlier=include_earlier,
+            offset=offset, limit=limit, search=search, mode=mode,
+            agent_code=agent_code, without_agent_code=without_agent_code,
+            include_archived=include_archived, commission_source=commission_source,
+            sort_by=sort_by, descending=descending,
+        )
+
+    @application.get("/api/v1/policy-lapsation/payment-modes", tags=["policies"])
+    def list_lapsation_payment_modes(
+        session: SessionDep, actor: UserDep,
+        agent_code: str | None = Query(None, max_length=10000), without_agent_code: bool = False,
+        include_archived: bool = False,
+    ):
+        return payment_modes(session, agent_code=agent_code, without_agent_code=without_agent_code,
+                             include_archived=include_archived)
 
     @application.get("/api/v1/policies", tags=["policies"])
     def list_policies(

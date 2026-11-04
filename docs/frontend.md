@@ -67,6 +67,10 @@ Apply migration `0002` locally before using the new frontend; see
 - [New Business](new-business.md) filters policies by saved commencement date,
   defaulting to the current financial year (April–March). Last FY and custom-FY controls,
   agency selection, search, and policy details are available, with no download.
+- [Policy Lapsation](policy-lapsation.md) selects a complete past FUP month using
+  months or years, or includes all FUP dates through that month's end. Defaults
+  to six months and Exact month. The visible payment-mode picker uses saved
+  modes; agency, search, archive, commission filters and policy details apply.
 - A separate [Family View](family-view.md) searches all policy fields, brings
   together policies with the same F Code, and highlights matching rows. Blank
   codes appear separately. Family pagination keeps each group together, and

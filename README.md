@@ -221,11 +221,17 @@ and new address before saving. See [address-import behavior and deployment](docs
 
 ## Policy API
 
+The [Policy Lapsation view](docs/policy-lapsation.md) finds policies by a past FUP
+month or that month and earlier, with payment-mode and agency filters. Calendar
+month cutoffs are calculated in India time; saved FUP text is preserved.
+
 All policy fields in request bodies must be JSON strings, including amounts.
 Numbers, booleans and null are rejected instead of coerced.
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
+| GET | `/api/v1/policy-lapsation` | Policies in a historical FUP month or through that month's end |
+| GET | `/api/v1/policy-lapsation/payment-modes` | Saved payment modes within the selected agency/workspace |
 | POST | `/api/v1/backups/export` | Administrator-only encrypted application-record backup by workspace or owner |
 | POST | `/api/v1/address-imports` | Stage address-only updates from Policy List PDFs; no new policies |
 | GET | `/api/v1/policies` | Search, exact agency/mode/FUP-date filtering, pagination, text sorting |
