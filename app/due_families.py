@@ -16,6 +16,10 @@ def due_families(policies: list[dict]) -> list[dict]:
         group["policies"].append(policy)
     for group in groups.values():
         records = group["policies"]
+        group["family_head"] = records[0].get("family_head")
+        if group["family_head"]:
+            group["name"] = group["family_head"]["name"]
+            records.sort(key=lambda p: p.get("family_role") != "head")
         group["policy_count"] = len(records)
         group["phones"] = list(dict.fromkeys(p["values"]["mobile"] for p in records if p["values"]["mobile"].strip()))
         group["addresses"] = list(dict.fromkeys(p["values"]["address"] for p in records if p["values"]["address"].strip()))

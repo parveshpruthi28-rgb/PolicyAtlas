@@ -107,3 +107,5 @@ multiple families, exact codes, blank-code isolation, phone formatting, archived
 rows, literal wildcards, pagination, authentication, and regrouping after edits.
 UI tests cover navigation, matching highlights, relative edits, query parameters,
 pagination, blank-code cards, empty results, and retrying a failed lookup.
+
+Family heads can be selected through **Actions → Choose Family Head**. See [family-heads.md](family-heads.md) for roles, ordering, and deployment.

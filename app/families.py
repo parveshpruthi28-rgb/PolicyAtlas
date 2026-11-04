@@ -5,6 +5,7 @@ from sqlalchemy import case, func, literal, or_, select
 from sqlalchemy.orm import Session
 
 from app.agencies import agency_predicate
+from app.family_heads import attach_family_heads
 from app.models import Policy, PolicyMetadata
 from app.schemas import POLICY_FIELDS
 from app.services import policy_response
@@ -36,6 +37,7 @@ def premium_summary(policies: list[dict]) -> dict:
 def family_search(
     session: Session, *, search: str, include_archived: bool, offset: int, limit: int,
     agent_code: str | None = None, without_agent_code: bool = False,
+    name: str = "", policy_number: str = "", f_code: str = "", head_candidates: bool = False,
 ) -> dict:
     search = search.strip()
     # Prefixes keep a real F Code distinct from a policy with no family code.
@@ -57,6 +59,11 @@ def family_search(
         ).icontains(phone_query, autoescape=True)
 
     matching_groups = select(family_id.label("family_id")).join(PolicyMetadata).where(visible, agency)
+    if head_candidates:
+        matching_groups = matching_groups.where(func.btrim(Policy.f_code, " \t\r\n") != "")
+        for field, value in (("policy_holder", name), ("policy_number", policy_number), ("f_code", f_code)):
+            if value:
+                matching_groups = matching_groups.where(getattr(Policy, field).icontains(value, autoescape=True))
     if predicates:
         matching_groups = matching_groups.where(or_(*predicates.values()))
     matching_groups = matching_groups.distinct().subquery()
@@ -90,6 +97,9 @@ def family_search(
             })
             group["policy_count"] += 1
             group["matching_policy_count"] += bool(matched_fields)
+    attach_family_heads(session, [record for group in groups.values() for record in group["policies"]])
     for group in groups.values():
+        group["family_head"] = group["policies"][0].get("family_head") if group["policies"] else None
+        group["policies"].sort(key=lambda p: p.get("family_role") != "head")
         group.update(premium_summary(group["policies"]))
     return {"total": total, "offset": offset, "limit": limit, "items": list(groups.values())}

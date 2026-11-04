@@ -1,3 +1,4 @@
+import hashlib
 import uuid
 from datetime import UTC, datetime
 
@@ -95,6 +96,32 @@ class Policy(WorkspaceOwned, Base):
     email: Mapped[str] = mapped_column(Text, default="")
     mobile: Mapped[str] = mapped_column(Text, default="")
     source_page: Mapped[str] = mapped_column(Text, default="")
+
+
+class FamilyHead(WorkspaceOwned, Base):
+    __tablename__ = "family_heads"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "policy_number"],
+            ["policies.workspace_id", "policies.policy_number"],
+            name="fk_family_head_policy_workspace", ondelete="CASCADE",
+        ),
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), primary_key=True,
+        default=DEFAULT_WORKSPACE_ID, server_default=DEFAULT_WORKSPACE_ID,
+    )
+    # Hash the index key so even a 10,000-character source code fits PostgreSQL's
+    # index-entry limit. Keep the exact original code separately for comparison.
+    f_code_key: Mapped[str] = mapped_column(
+        String(64), primary_key=True,
+        default=lambda context: hashlib.sha256(context.get_current_parameters()["f_code"].encode()).hexdigest(),
+    )
+    f_code: Mapped[str] = mapped_column(Text)
+    policy_number: Mapped[str] = mapped_column(Text)
+    revision: Mapped[str] = mapped_column(String(36), default=new_id)
+    chosen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    chosen_by: Mapped[str] = mapped_column(Text)
 
 
 class UploadedFile(WorkspaceOwned, Base):

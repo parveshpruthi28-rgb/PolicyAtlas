@@ -4,10 +4,11 @@ Filters cover ORM entities, column projections, subqueries, aggregates, and bulk
 updates/deletes. Trusted maintenance/backup connections use explicit scope.
 """
 
-from sqlalchemy import event, inspect
+from sqlalchemy import delete, event, inspect
 from sqlalchemy.orm import Session, with_loader_criteria
 
 from app.models import (
+    FamilyHead,
     Import,
     ImportRow,
     Policy,
@@ -17,7 +18,7 @@ from app.models import (
     WorkspaceOwned,
 )
 
-OWNED_MODELS = (Policy, PolicyMetadata, PolicyChange, UploadedFile, Import, ImportRow)
+OWNED_MODELS = (Policy, PolicyMetadata, PolicyChange, UploadedFile, Import, ImportRow, FamilyHead)
 
 
 class WorkspaceSession(Session):
@@ -52,3 +53,16 @@ def scope_writes(session, flush_context, instances):
             raise ValueError("Record belongs to a different workspace")
         if record not in session.new and inspect(record).attrs.workspace_id.history.has_changes():
             raise ValueError("Moving records between workspaces is not supported")
+    # A head belongs to the selected policy's current, active family. Clear the
+    # choice on moves/archives, including imports, so moving/restoring it later
+    # cannot silently bring back an old head assignment.
+    invalidated = []
+    for record in session.dirty:
+        state = inspect(record)
+        if isinstance(record, Policy) and state.attrs.f_code.history.has_changes():
+            invalidated.append(record.policy_number)
+        elif (isinstance(record, PolicyMetadata) and record.deleted_at is not None
+              and state.attrs.deleted_at.history.has_changes()):
+            invalidated.append(record.policy_number)
+    if invalidated:
+        session.execute(delete(FamilyHead).where(FamilyHead.policy_number.in_(invalidated)))

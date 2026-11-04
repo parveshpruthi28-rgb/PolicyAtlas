@@ -468,3 +468,5 @@ An optional test-only package can also run real PostgreSQL temporarily:
 required by the production backend. The real sample acceptance check is opt-in;
 the test suite otherwise uses synthetic PDFs containing no private policy data.
 Running plain `pytest` without `TEST_DATABASE_URL` skips database integration tests.
+
+Family head selection: [usage, API, and migration](docs/family-heads.md).

@@ -95,6 +95,25 @@ def test_complete_register_round_trip_preserves_text_flags_archive_and_versions(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("old_head", ["0003", "0004"])
+def test_legacy_csv_backups_remain_restorable_after_family_head_migration(client, postgres_engine, tmp_path, old_head):
+    client.post("/api/v1/policies", json=example("000001"))
+    path = tmp_path / "old-register.zip"
+    export_register(postgres_engine, path)
+
+    def older_manifest(files):
+        manifest = json.loads(files["manifest.json"])
+        manifest["migration_heads"] = [old_head]
+        files["manifest.json"] = json.dumps(manifest).encode()
+
+    rewrite_archive(path, older_manifest)
+    with postgres_engine.begin() as connection:
+        connection.execute(text("TRUNCATE policy_changes, policy_metadata, policies CASCADE"))
+    restore_register(postgres_engine, path, "RESTORE_EMPTY_REGISTER")
+    assert client.get("/api/v1/policies/000001").status_code == 200
+
+
+@pytest.mark.integration
 def test_export_uses_one_consistent_snapshot_during_concurrent_insert(
     client, postgres_engine, tmp_path
 ):

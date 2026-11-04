@@ -242,8 +242,12 @@ def restore_register(engine, path, confirmation, *, workspace_id=None):
                 "LOCK TABLE policies, policy_metadata, policy_changes, uploaded_files, imports, import_rows IN SHARE ROW EXCLUSIVE MODE"
             )
         )
-        if schema_heads(connection) != manifest["migration_heads"] and not (
-            schema_heads(connection) == ["0004"] and manifest["migration_heads"] == ["0003"]
+        current_heads = schema_heads(connection)
+        # Workspace ownership and family-head selection do not change the legacy
+        # CSV columns. Older register archives remain usable in an empty target.
+        compatible_older_heads = {"0004": [["0003"]], "0005": [["0003"], ["0004"]]}
+        if current_heads != manifest["migration_heads"] and manifest["migration_heads"] not in (
+            compatible_older_heads.get(current_heads[0], []) if len(current_heads) == 1 else []
         ):
             raise BackupError(
                 "Schema versions differ; use the matching app migrations before restoring"

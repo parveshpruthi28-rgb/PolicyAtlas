@@ -168,16 +168,23 @@ def read_workspace_backup(path, key):
         raise BackupError("Scoped backup exceeds the supported size limit")
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
-            expected = {"manifest.json"} | {f"data/{name}.jsonl" for name in TABLES}
-            if len(archive.namelist()) != len(expected) or set(archive.namelist()) != expected:
-                raise BackupError("Unexpected files in scoped backup")
             if sum(item.file_size for item in archive.infolist()) > MAX_BYTES:
                 raise BackupError("Uncompressed scoped backup exceeds the supported size limit")
             manifest = json.loads(archive.read("manifest.json"))
-            if manifest["format"] != FORMAT or set(manifest["tables"]) != set(TABLES):
+            names = set(TABLES)
+            # Archives made before family-head selection have no such table.
+            # Verify their original files without inventing missing records.
+            if manifest.get("migration_heads") == ["0004"]:
+                names.discard("family_heads")
+            expected = {"manifest.json"} | {f"data/{name}.jsonl" for name in names}
+            if len(archive.namelist()) != len(expected) or set(archive.namelist()) != expected:
+                raise BackupError("Unexpected files in scoped backup")
+            if manifest["format"] != FORMAT or set(manifest["tables"]) != names:
                 raise BackupError("Unsupported scoped backup format")
             files = {}
             for name, table in TABLES.items():
+                if name not in names:
+                    continue
                 info = manifest["tables"][name]
                 if info["path"] != f"data/{name}.jsonl" or info["columns"] != list(table.c.keys()):
                     raise BackupError("Scoped backup columns do not match this app version")

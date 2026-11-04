@@ -16,9 +16,13 @@ export const documentLabel = (value?: DocumentType) => value === 'policy_list' ?
 export const emptyValues = (): Values => Object.fromEntries(fields.map(([key]) => [key, ''])) as Values
 export const fieldLabel = (key: string) => fields.find(([field]) => field === key)?.[1] ?? key
 export interface Policy {
+  family_head?: FamilyHead | null
+  family_role?: 'head' | 'member' | null
   values: Values
   metadata: { version: number; created_at: string; updated_at: string; deleted_at: string | null; last_import_id: string | null; created_from_commission_bill?: 'yes' | 'no'; updated_from_commission_bill?: 'yes' | 'no' }
 }
+export interface FamilyHead { policy_number: string; name: string; revision: string }
+export const familyRoleLabel = (policy: Policy) => policy.family_role === 'head' ? 'Head' : policy.family_role === 'member' ? 'Member' : policy.values.f_code.trim() ? 'Not chosen' : 'No F Code'
 export interface PolicyDepositPreview {
   policy: Policy; review_id: string; current_fup_date: string; next_fup_date: string | null
   months: number | null; interval_label: string | null; can_mark_paid: boolean; reason: string | null
@@ -36,11 +40,13 @@ export interface TransferSelection { policy_number: string; expected_version: nu
 export interface FCodeTransferResult { destination_f_code: string; updated: number; unchanged: number; policies: { policy_number: string; from_f_code: string; to_f_code: string; version: number }[] }
 export interface FamilyPolicy extends Policy { matches_search: boolean; matched_fields: Field[] }
 export interface Family {
+  family_head?: FamilyHead | null
   id: string; f_code: string | null; policy_count: number; matching_policy_count: number
   total_premium: string; premium_unavailable_count: number
   policies: FamilyPolicy[]
 }
 export interface DueFamily {
+  family_head?: FamilyHead | null
   id: string; f_code: string | null; name: string; policy_count: number
   policies: Policy[]; phones: string[]; addresses: string[]
   total_premium: string; premium_unavailable_count: number
@@ -77,4 +83,4 @@ export interface ImportPreview {
 export interface Decision { row_id: string; action: 'apply' | 'skip'; expected_version?: number }
 export interface CommitResult { inserted: number; updated: number; unchanged: number; skipped: number }
 export interface DiscardResult { id: string; status: 'discarded'; skipped: number; discarded_at: string }
-export interface Change { id: string; action: string; changed_at: string; changed_by: string; before: Values | null; after: Values | null; source_filename?: string | null; source_document_type?: DocumentType | null }
+export interface Change { id: string; action: string; changed_at: string; changed_by: string; before: (Values & { family_head_policy_number?: string | null }) | null; after: (Values & { family_head_policy_number?: string | null }) | null; source_filename?: string | null; source_document_type?: DocumentType | null }

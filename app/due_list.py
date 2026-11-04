@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agencies import agency_predicate
+from app.family_heads import attach_family_heads
 from app.models import Policy, PolicyMetadata
 from app.services import policy_response
 
@@ -168,7 +169,7 @@ def due_policies(
         "total": len(matching),
         "offset": offset,
         "limit": limit,
-        "items": items,
+        "items": attach_family_heads(session, items),
         "unavailable_fup_count"
         if date_field == "fup_date"
         else "unavailable_commencement_count": unavailable,

@@ -138,6 +138,10 @@ class FCodeTransferRequest(BaseModel):
         return value
 
 
+class ChooseFamilyHeadRequest(TransferPolicySelection):
+    expected_head_revision: str | None = Field(max_length=36)
+
+
 class FCodeTransferItem(BaseModel):
     policy_number: str
     from_f_code: str

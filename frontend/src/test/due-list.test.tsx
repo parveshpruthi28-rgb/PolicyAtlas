@@ -68,6 +68,7 @@ describe('Due List', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { filename = this.download })
     await user.selectOptions(screen.getByLabelText('Agency / Agent code'), 'code:0007')
     await user.type(screen.getByLabelText('Search policies'), 'Asha')
+    await waitFor(() => expect(latestParams().get('search')).toBe('Asha'))
     await user.click(screen.getByRole('button', { name: 'Filters' }))
     await user.type(screen.getByLabelText('Payment mode filter'), 'YLY')
     await user.selectOptions(screen.getByLabelText('Commission source filter'), 'any')

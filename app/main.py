@@ -31,6 +31,7 @@ from app.due_families import due_families
 from app.due_list import due_list_options, due_policies
 from app.due_report import DEFAULT_COLUMNS, FAMILY_COLUMNS, due_document, report_columns
 from app.families import family_search
+from app.family_heads import attach_family_heads, choose_family_head
 from app.file_locks import lock_file_operations
 from app.file_maintenance import delete_all_files
 from app.lapsation import lapsation_policies, payment_modes
@@ -38,6 +39,7 @@ from app.models import Import, Policy, PolicyChange, PolicyMetadata, UploadedFil
 from app.new_business import new_business_policies
 from app.policy_deposits import deposit_candidates, mark_policy_paid, preview_deposit
 from app.schemas import (
+    ChooseFamilyHeadRequest,
     CommitRequest,
     CommitResult,
     DeleteAllFilesRequest,
@@ -569,7 +571,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
             "total": total,
             "offset": offset,
             "limit": limit,
-            "items": [policy_response(policy, metadata) for policy, metadata in rows],
+            "items": attach_family_heads(session, [policy_response(policy, metadata) for policy, metadata in rows]),
         }
 
     @application.get(
@@ -596,6 +598,21 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
             session, search=search, include_archived=include_archived, offset=offset, limit=limit,
             agent_code=agent_code, without_agent_code=without_agent_code,
         )
+
+    @application.get("/api/v1/family-heads/candidates", tags=["families"])
+    def family_head_candidates(
+        session: SessionDep, actor: UserDep,
+        name: str = Query("", max_length=200),
+        policy_number: str = Query("", max_length=100),
+        f_code: str = Query("", max_length=200),
+        offset: int = Query(0, ge=0), limit: int = Query(10, ge=1, le=50),
+    ):
+        return family_search(session, search="", include_archived=False, offset=offset, limit=limit,
+                             name=name, policy_number=policy_number, f_code=f_code, head_candidates=True)
+
+    @application.post("/api/v1/family-heads", tags=["families"])
+    def save_family_head(body: ChooseFamilyHeadRequest, session: SessionDep, actor: UserDep):
+        return choose_family_head(session, body, actor)
 
     @application.get("/api/v1/fcode-transfers/candidates", tags=["families"])
     def fcode_candidates(

@@ -114,9 +114,15 @@ def test_exported_records_can_restore_policies_imports_and_history(client, accou
     item = upload(client, accounts("bob"))
     assert client.post(f"/api/v1/imports/{item['import_id']}/commit", headers=accounts("bob"), json={}).status_code == 200
     before = client.get("/api/v1/policies/000000001", headers=accounts("bob")).json()
+    choice = client.post("/api/v1/family-heads", headers=accounts("bob"), json={
+        "policy_number": "000000001", "expected_version": before["metadata"]["version"],
+        "expected_f_code": before["values"]["f_code"], "expected_head_revision": None,
+    })
+    assert choice.status_code == 200, choice.text
     before_history = client.get("/api/v1/policies/000000001/history", headers=accounts("bob")).json()
     response = client.post(ENDPOINT, headers=administrator, json=payload(key, user_id="bob"))
     _, _, records = read_response(response, key, tmp_path)
+    assert records["family_heads"][0]["policy_number"] == "000000001"
     # Replay only into the disposable test database with this app's migrations.
     with postgres_engine.begin() as connection:
         connection.execute(text("TRUNCATE workspaces, user_profiles CASCADE"))
@@ -131,6 +137,34 @@ def test_exported_records_can_restore_policies_imports_and_history(client, accou
     assert client.get("/api/v1/policies/000000001", headers=accounts("bob")).json() == before
     assert client.get("/api/v1/policies/000000001/history", headers=accounts("bob")).json() == before_history
     assert client.get(f"/api/v1/imports/{item['import_id']}", headers=accounts("bob")).status_code == 200
+    family = client.get("/api/v1/families", headers=accounts("bob")).json()["items"][0]
+    assert family["family_head"]["revision"] == choice.json()["revision"]
+
+
+@pytest.mark.parametrize("old_archive", [True, False])
+def test_checker_accepts_missing_family_heads_only_for_pre_feature_archives(client, administrator, key, tmp_path, old_archive):
+    response = client.post(ENDPOINT, headers=administrator, json=payload(key, user_id="bob"))
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(Fernet(key).decrypt(response.content))) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    manifest = json.loads(files["manifest.json"])
+    manifest["tables"].pop("family_heads")
+    files.pop("data/family_heads.jsonl")
+    if old_archive:
+        manifest["migration_heads"] = ["0004"]
+    files["manifest.json"] = json.dumps(manifest).encode()
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    path = tmp_path / "old-scoped.fernet"
+    path.write_bytes(Fernet(key).encrypt(output.getvalue()))
+    if old_archive:
+        checked, _ = read_workspace_backup(path, key)
+        assert checked == manifest
+    else:
+        with pytest.raises(ValueError, match="Unexpected files"):
+            read_workspace_backup(path, key)
 
 
 def test_exports_require_explicit_admin_permission_even_for_own_workspace(client, accounts, administrator, key):
