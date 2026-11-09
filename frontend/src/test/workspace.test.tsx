@@ -22,6 +22,7 @@ beforeEach(() => {
     const url = new URL(input, 'http://localhost')
     const response = custom(url, init); if (response) return response
     if (url.pathname.endsWith('/workspaces')) return jsonResponse({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
+    if (url.pathname.endsWith('/payment-modes')) return jsonResponse({ items: ['YLY'] })
     if (url.pathname.endsWith('/agent-codes')) return jsonResponse({ items: ['0007', 'B02'], has_unassigned: true })
     if (url.pathname.endsWith('/policies') && !init.method) return jsonResponse({ total: 1, items: [record] })
     if (url.pathname.endsWith('/policies/000123')) return jsonResponse(record)
@@ -182,12 +183,12 @@ describe('Policy workspace', () => {
     expect(selector).toHaveValue('code:Others')
     await waitFor(() => expect(within(selector).getAllByRole('option', { name: 'Others' })).toHaveLength(1))
   })
-  it('offers Others in the manual agent code field and keeps existing policy codes when editing', async () => {
+  it('offers Others in the agency dropdown and keeps existing policy codes when editing', async () => {
     const user = await openWorkspace()
     await user.click(screen.getByRole('button', { name: 'Add policy' }))
-    const input = screen.getByLabelText('Agent code') as HTMLInputElement
+    const input = screen.getByLabelText('Agent code') as HTMLSelectElement
     expect(input).toHaveValue('')
-    expect(Array.from(input.list?.options ?? []).map(option => option.value)).toContain('Others')
+    expect(Array.from(input.options).map(option => option.value)).toContain('Others')
     await user.click(screen.getByRole('button', { name: 'Close' }))
     await user.selectOptions(screen.getByLabelText('Agency / Agent code'), 'code:Others')
     await user.click(await screen.findByRole('button', { name: '000123' }))

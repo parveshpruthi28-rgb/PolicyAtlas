@@ -22,6 +22,10 @@ export interface Policy {
   metadata: { version: number; created_at: string; updated_at: string; deleted_at: string | null; last_import_id: string | null; created_from_commission_bill?: 'yes' | 'no'; updated_from_commission_bill?: 'yes' | 'no' }
 }
 export interface FamilyHead { policy_number: string; name: string; revision: string }
+export interface FamilyMember {
+  policy_number: string; policy_holder: string; date_of_birth: string
+  mobile: string; address: string; email: string; policy_count: number
+}
 export const familyRoleLabel = (policy: Policy) => policy.family_role === 'head' ? 'Head' : policy.family_role === 'member' ? 'Member' : policy.values.f_code.trim() ? 'Not chosen' : 'No F Code'
 export interface PolicyDepositPreview {
   policy: Policy; review_id: string; current_fup_date: string; next_fup_date: string | null

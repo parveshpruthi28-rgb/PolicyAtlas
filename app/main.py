@@ -38,6 +38,7 @@ from app.lapsation import lapsation_policies, payment_modes
 from app.models import Import, Policy, PolicyChange, PolicyMetadata, UploadedFile, now
 from app.new_business import new_business_policies
 from app.policy_deposits import deposit_candidates, mark_policy_paid, preview_deposit
+from app.policy_form import family_members
 from app.schemas import (
     ChooseFamilyHeadRequest,
     CommitRequest,
@@ -405,6 +406,18 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         codes = session.scalars(select(Policy.agent_code).distinct().order_by(Policy.agent_code)).all()
         return {"items": [code for code in codes if code.strip(" \t\r\n")],
                 "has_unassigned": any(not code.strip(" \t\r\n") for code in codes)}
+
+    @application.get("/api/v1/payment-modes", tags=["policies"])
+    def list_payment_modes(session: SessionDep, actor: UserDep):
+        return payment_modes(session, include_archived=True)
+
+    @application.get("/api/v1/family-members", tags=["families"])
+    def list_family_members(
+        session: SessionDep, actor: UserDep,
+        f_code: str = Query(..., max_length=10000),
+        offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200),
+    ):
+        return family_members(session, f_code=f_code, offset=offset, limit=limit)
 
     @application.get(
         "/api/v1/due-list", tags=["policies"],

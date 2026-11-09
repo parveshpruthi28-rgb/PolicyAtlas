@@ -14,7 +14,7 @@ export function Modal({ title, description, open = true, onClose, children, wide
   </Dialog.Root>
 }
 export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => void }) {
-  return <div className="error-notice" role="alert"><AlertCircle size={18} /><span>{error instanceof Error ? error.message : 'Something went wrong. Please try again.'}</span>{retry && <button className="text-button" onClick={retry}>Try again</button>}</div>
+  return <div className="error-notice" role="alert"><AlertCircle size={18} /><span>{error instanceof Error ? error.message : 'Something went wrong. Please try again.'}</span>{retry && <button type="button" className="text-button" onClick={retry}>Try again</button>}</div>
 }
 export function Loading({ label = 'Loading your workspace…' }: { label?: string }) {
   const [slow, setSlow] = useState(false)
