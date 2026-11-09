@@ -151,6 +151,13 @@ def export_register(engine, output: Path, *, workspace_id=DEFAULT_WORKSPACE_ID):
             raise
 
 
+def archive_columns(name, manifest):
+    columns = TABLES[name]
+    if name == "policy_metadata" and manifest.get("migration_heads") in [["0003"], ["0004"], ["0005"]]:
+        columns = [column for column in columns if column.name != "manual_status"]
+    return columns
+
+
 def validate_archive(path):
     """Validate the whole archive before restore; never extract ZIP paths."""
     csv.field_size_limit(200_000)
@@ -169,7 +176,8 @@ def validate_archive(path):
         manifest = json.loads(archive.read("manifest.json"))
         if manifest.get("format") != FORMAT or set(manifest.get("tables", {})) != set(TABLES):
             raise BackupError("Unsupported register backup format")
-        for name, columns in TABLES.items():
+        for name in TABLES:
+            columns = archive_columns(name, manifest)
             info = manifest["tables"][name]
             if info["columns"] != [column.name for column in columns]:
                 raise BackupError("Backup columns do not match this app version")
@@ -190,7 +198,8 @@ def validate_archive(path):
 
 
 def archive_rows(archive, name):
-    columns = TABLES[name]
+    manifest = json.loads(archive.read("manifest.json"))
+    columns = archive_columns(name, manifest)
     with (
         archive.open(f"{name}.csv") as source,
         io.TextIOWrapper(source, encoding="utf-8", newline="") as stream,
@@ -208,6 +217,9 @@ def archive_rows(archive, name):
             if name == "policies":
                 PolicyValues.model_validate(row)
             else:
+                row.setdefault("manual_status", None)
+                if row["manual_status"] not in {None, "surrender", "death_claim"}:
+                    raise BackupError("Invalid manual policy status")
                 PolicyValues.model_validate({"policy_number": row["policy_number"]})
                 if row["created_from_commission_bill"] not in {"yes", "no"} or row[
                     "updated_from_commission_bill"
@@ -243,9 +255,10 @@ def restore_register(engine, path, confirmation, *, workspace_id=None):
             )
         )
         current_heads = schema_heads(connection)
-        # Workspace ownership and family-head selection do not change the legacy
-        # CSV columns. Older register archives remain usable in an empty target.
-        compatible_older_heads = {"0004": [["0003"]], "0005": [["0003"], ["0004"]]}
+        # Earlier archives are validated against their original column layout;
+        # the new nullable status override defaults to Automatic on restore.
+        compatible_older_heads = {"0004": [["0003"]], "0005": [["0003"], ["0004"]],
+                                  "0006": [["0003"], ["0004"], ["0005"]]}
         if current_heads != manifest["migration_heads"] and manifest["migration_heads"] not in (
             compatible_older_heads.get(current_heads[0], []) if len(current_heads) == 1 else []
         ):

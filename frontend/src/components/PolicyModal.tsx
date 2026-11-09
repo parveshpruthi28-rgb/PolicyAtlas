@@ -3,13 +3,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, Check, History, Pencil, RotateCcw, Save, ShieldCheck } from 'lucide-react'
 import { useAuth } from '../auth'
 import { ApiError, json, request, timestamp } from '../lib'
-import { emptyValues, fields, fieldLabel, type Change, type FamilyMember, type Field, type Policy, type Values } from '../types'
-import { Badge, Empty, ErrorNotice, Loading, Modal } from './ui'
+import { emptyValues, fields, fieldLabel, policyStatusLabels, type Change, type FamilyMember, type Field, type ManualStatus, type Policy, type Values } from '../types'
+import { Empty, ErrorNotice, Loading, Modal } from './ui'
 import CommissionFlags from './CommissionFlags'
 import { useWorkspace } from '../workspaces'
 import { OTHER_AGENCY_CODE } from '../agency'
 import { calendarDate, commonPaymentModes, memberContactFields, paymentModeNames, policyDate, policyDateFields } from '../policyForm'
 import FamilyMemberPicker from './FamilyMemberPicker'
+import PolicyStatus from './PolicyStatus'
 
 export default function PolicyModal({ policy, initialAgentCode = '', onClose, notify }: { policy: Policy | null; initialAgentCode?: string; onClose: () => void; notify: (value: string) => void }) {
   const { token } = useAuth()
@@ -18,6 +19,7 @@ export default function PolicyModal({ policy, initialAgentCode = '', onClose, no
   const agentCodeOptionsId = useId()
   const [current, setCurrent] = useState(policy)
   const [values, setValues] = useState<Values>(policy?.values ?? { ...emptyValues(), agent_code: initialAgentCode })
+  const [manualStatus, setManualStatus] = useState<ManualStatus>(policy?.metadata.manual_status ?? null)
   const [editing, setEditing] = useState(!policy)
   const [tab, setTab] = useState<'details' | 'history'>('details')
   const [confirm, setConfirm] = useState<'archive' | 'restore' | 'discard' | null>(null)
@@ -29,20 +31,21 @@ export default function PolicyModal({ policy, initialAgentCode = '', onClose, no
   const modeChoices = [...new Set([...commonPaymentModes, ...modes.data?.items ?? [], values.mode].filter(value => value.trim()))]
   const agentChoices = [...new Set([OTHER_AGENCY_CODE, ...agents.data?.items ?? [], values.agent_code].filter(value => value.trim()))]
   const archived = !!current?.metadata.deleted_at
-  const dirty = JSON.stringify(values) !== JSON.stringify(current?.values ?? { ...emptyValues(), agent_code: initialAgentCode })
+  const statusChanged = manualStatus !== (current?.metadata.manual_status ?? null)
+  const dirty = statusChanged || JSON.stringify(values) !== JSON.stringify(current?.values ?? { ...emptyValues(), agent_code: initialAgentCode })
   const history = useQuery({ queryKey: ['history', current?.values.policy_number], queryFn: ({ signal }) => request<{ items: Change[] }>(`/api/v1/policies/${encodeURIComponent(current!.values.policy_number)}/history?limit=200`, token, { signal }), enabled: !!current && tab === 'history' })
   const save = useMutation({ mutationFn: async () => {
-    if (!current) return request<Policy>('/api/v1/policies', token, { method: 'POST', body: json(values) })
+    if (!current) return request<Policy>('/api/v1/policies', token, { method: 'POST', body: json({ ...values, ...(manualStatus ? { manual_status: manualStatus } : {}) }) })
     const changes = Object.fromEntries(fields.filter(([key]) => key !== 'policy_number' && values[key] !== current.values[key]).map(([key]) => [key, values[key]]))
-    if (!Object.keys(changes).length) return current
-    return request<Policy>(`/api/v1/policies/${encodeURIComponent(current.values.policy_number)}`, token, { method: 'PATCH', body: json({ expected_version: current.metadata.version, values: changes }) })
+    if (!Object.keys(changes).length && !statusChanged) return current
+    return request<Policy>(`/api/v1/policies/${encodeURIComponent(current.values.policy_number)}`, token, { method: 'PATCH', body: json({ expected_version: current.metadata.version, values: changes, ...(statusChanged ? { manual_status: manualStatus } : {}) }) })
   }, onSuccess: () => { void cache.invalidateQueries(); notify(current ? 'Policy changes saved.' : 'New policy added to your workspace.'); onClose() } })
   const archive = useMutation({ mutationFn: () => request<Policy>(`/api/v1/policies/${encodeURIComponent(current!.values.policy_number)}${confirm === 'restore' ? '/restore' : `?expected_version=${current!.metadata.version}`}`, token, { method: confirm === 'restore' ? 'POST' : 'DELETE', ...(confirm === 'restore' ? { body: json({ expected_version: current!.metadata.version }) } : {}) }), onSuccess: () => { void cache.invalidateQueries(); notify(confirm === 'restore' ? 'Policy restored.' : 'Policy archived. You can restore it later.'); onClose() } })
   async function refresh() {
     setRefreshing(true); setRefreshError(null)
     try {
       const record = await request<Policy>(`/api/v1/policies/${encodeURIComponent(current!.values.policy_number)}?include_archived=true`, token)
-      setCurrent(record); setValues(record.values); save.reset(); archive.reset(); setConfirm(null); void cache.invalidateQueries()
+      setCurrent(record); setValues(record.values); setManualStatus(record.metadata.manual_status ?? null); save.reset(); archive.reset(); setConfirm(null); void cache.invalidateQueries()
     } catch (e) { setRefreshError(e) } finally { setRefreshing(false) }
   }
   const conflict = [save.error, archive.error].some(error => error instanceof ApiError && error.status === 409)
@@ -73,11 +76,12 @@ export default function PolicyModal({ policy, initialAgentCode = '', onClose, no
     return <input aria-label={label} type="text" list={key === 'agent_code' ? agentCodeOptionsId : undefined} value={values[key]} maxLength={key === 'policy_number' ? 100 : 10000} required={key === 'policy_number'} pattern={key === 'policy_number' ? '[A-Za-z0-9][A-Za-z0-9._-]{0,99}' : undefined} readOnly={key === 'policy_number' && !!current} disabled={save.isPending} onChange={e => changeValue(key, e.target.value)} />
   }
   return <Modal title={current ? current.values.policy_holder || 'Policy details' : 'Add a policy'} description={current ? `Policy ${current.values.policy_number} · Version ${current.metadata.version}` : 'Enter the details exactly as you want them stored.'} onClose={close} wide>
-    {current && <div className="detail-toolbar"><div className="tabs"><button type="button" className={tab === 'details' ? 'selected' : ''} onClick={() => setTab('details')}>Policy details</button><button type="button" className={tab === 'history' ? 'selected' : ''} onClick={() => setTab('history')}><History size={15} />History</button></div><Badge value={archived ? 'archived' : 'active'} /></div>}
-    {tab === 'history' ? <div className="modal-body">{history.isPending ? <Loading label="Loading policy history…" /> : history.error ? <ErrorNotice error={history.error} retry={() => void history.refetch()} /> : history.data?.items.length ? <div className="history-list">{history.data.items.map(change => <article key={change.id}><span className="history-dot"><Check size={14} /></span><div><strong>{change.action.replaceAll('_', ' ')}</strong><small>{timestamp(change.changed_at)}</small><p className="subtle">Account: {change.changed_by}</p>{change.source_filename && <p className="history-source">Source: {change.source_filename}</p>}{change.action === 'choose_family_head' && <p className="subtle">Family head policy: {change.before?.family_head_policy_number || 'Not chosen'} → {change.after?.family_head_policy_number}</p>}{change.before && change.after && <dl>{fields.filter(([key]) => change.before![key] !== change.after![key]).map(([key, label]) => <div key={key}><dt>{label}</dt><dd><del>{change.before![key] || '(empty)'}</del><span> → </span>{change.after![key] || '(empty)'}</dd></div>)}</dl>}</div></article>)}{history.data.items.length === 200 && <p className="subtle">Showing the 200 most recent changes.</p>}</div> : <Empty icon={<History />} title="No changes yet" description="Changes to this policy will appear here." />}</div> : <form onSubmit={submit}>
-      <div className="modal-body">{current && <div className="detail-commission-source"><CommissionFlags metadata={current.metadata} /></div>}<div className="preserve-note"><ShieldCheck size={16} />Values are stored exactly as entered, including dates and leading zeros.</div>
+    {current && <div className="detail-toolbar"><div className="tabs"><button type="button" className={tab === 'details' ? 'selected' : ''} onClick={() => setTab('details')}>Policy details</button><button type="button" className={tab === 'history' ? 'selected' : ''} onClick={() => setTab('history')}><History size={15} />History</button></div><PolicyStatus policy={current} /></div>}
+    {tab === 'history' ? <div className="modal-body">{history.isPending ? <Loading label="Loading policy history…" /> : history.error ? <ErrorNotice error={history.error} retry={() => void history.refetch()} /> : history.data?.items.length ? <div className="history-list">{history.data.items.map(change => <article key={change.id}><span className="history-dot"><Check size={14} /></span><div><strong>{change.action.replaceAll('_', ' ')}</strong><small>{timestamp(change.changed_at)}</small><p className="subtle">Account: {change.changed_by}</p>{change.source_filename && <p className="history-source">Source: {change.source_filename}</p>}{change.before && change.after && ('manual_status' in change.before || 'manual_status' in change.after) && <p className="subtle">Status setting: {change.before.manual_status ? policyStatusLabels[change.before.manual_status] : 'Automatic'} → {change.after.manual_status ? policyStatusLabels[change.after.manual_status] : 'Automatic'}</p>}{change.action === 'choose_family_head' && <p className="subtle">Family head policy: {change.before?.family_head_policy_number || 'Not chosen'} → {change.after?.family_head_policy_number}</p>}{change.before && change.after && <dl>{fields.filter(([key]) => change.before![key] !== change.after![key]).map(([key, label]) => <div key={key}><dt>{label}</dt><dd><del>{change.before![key] || '(empty)'}</del><span> → </span>{change.after![key] || '(empty)'}</dd></div>)}</dl>}</div></article>)}{history.data.items.length === 200 && <p className="subtle">Showing the 200 most recent changes.</p>}</div> : <Empty icon={<History />} title="No changes yet" description="Changes to this policy will appear here." />}</div> : <form onSubmit={submit}>
+      <div className="modal-body">{!current && <div className="preserve-note"><ShieldCheck size={16} /><p><strong>F Code and family members:</strong> Enter an existing F Code exactly to select a family member and autofill their name and contact details. Changing the F Code clears copied details you have not edited; your manual edits are kept. For a new family, enter a new F Code and fill in the member’s details.</p></div>}{current && <div className="detail-commission-source"><CommissionFlags metadata={current.metadata} /></div>}<div className="preserve-note"><ShieldCheck size={16} />Values are stored exactly as entered, including dates and leading zeros.</div>
         {current && <datalist id={agentCodeOptionsId}><option value={OTHER_AGENCY_CODE}>Miscellaneous policies</option></datalist>}
         {!current && <>{agents.error && <ErrorNotice error={agents.error} retry={() => void agents.refetch()} />}{modes.error && <ErrorNotice error={modes.error} retry={() => void modes.refetch()} />}</>}
+        {editing && !archived && <section className="policy-status-setting"><label className="field">Status setting<select aria-label="Status setting" value={manualStatus ?? ''} disabled={save.isPending} onChange={e => setManualStatus(e.target.value === 'surrender' || e.target.value === 'death_claim' ? e.target.value : null)}><option value="">Automatic (from dates)</option><option value="surrender">Surrender</option><option value="death_claim">Death claim</option></select></label><p className="subtle">Automatic uses commencement date, Term/Premium Paying Term, and FUP. Surrender and Death claim stay selected until you change this setting.</p></section>}
         <div className="field-grid">{fields.map(([key, label]) => <Fragment key={key}><label className={`field ${key === 'address' ? 'field-full' : ''}`}>{label}{key === 'policy_number' && !current && <span className="required-mark"> *</span>}{control(key, label)}</label>{!current && key === 'f_code' && <FamilyMemberPicker code={values.f_code} selected={chosenMember?.policy_number ?? ''} disabled={save.isPending} onSelect={chooseMember} />}</Fragment>)}</div>
         {current && <p className="record-meta">Created {timestamp(current.metadata.created_at)} · Updated {timestamp(current.metadata.updated_at)}</p>}
       </div>

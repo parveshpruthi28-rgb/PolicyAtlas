@@ -16,11 +16,18 @@ export const documentLabel = (value?: DocumentType) => value === 'policy_list' ?
 export const emptyValues = (): Values => Object.fromEntries(fields.map(([key]) => [key, ''])) as Values
 export const fieldLabel = (key: string) => fields.find(([field]) => field === key)?.[1] ?? key
 export interface Policy {
+  status?: PolicyStatus
+  status_label?: string
+  status_reason?: string
+  status_as_of?: string
   family_head?: FamilyHead | null
   family_role?: 'head' | 'member' | null
   values: Values
-  metadata: { version: number; created_at: string; updated_at: string; deleted_at: string | null; last_import_id: string | null; created_from_commission_bill?: 'yes' | 'no'; updated_from_commission_bill?: 'yes' | 'no' }
+  metadata: { version: number; created_at: string; updated_at: string; deleted_at: string | null; last_import_id: string | null; created_from_commission_bill?: 'yes' | 'no'; updated_from_commission_bill?: 'yes' | 'no'; manual_status?: ManualStatus }
 }
+export type ManualStatus = 'surrender' | 'death_claim' | null
+export const policyStatusLabels = { active: 'Active', fully_paid_up: 'Fully paid up', maturity: 'Maturity', lapsed: 'Lapsed', surrender: 'Surrender', death_claim: 'Death claim' } as const
+export type PolicyStatus = keyof typeof policyStatusLabels
 export interface FamilyHead { policy_number: string; name: string; revision: string }
 export interface FamilyMember {
   policy_number: string; policy_holder: string; date_of_birth: string
@@ -87,4 +94,4 @@ export interface ImportPreview {
 export interface Decision { row_id: string; action: 'apply' | 'skip'; expected_version?: number }
 export interface CommitResult { inserted: number; updated: number; unchanged: number; skipped: number }
 export interface DiscardResult { id: string; status: 'discarded'; skipped: number; discarded_at: string }
-export interface Change { id: string; action: string; changed_at: string; changed_by: string; before: (Values & { family_head_policy_number?: string | null }) | null; after: (Values & { family_head_policy_number?: string | null }) | null; source_filename?: string | null; source_document_type?: DocumentType | null }
+export interface Change { id: string; action: string; changed_at: string; changed_by: string; before: (Values & { family_head_policy_number?: string | null; manual_status?: ManualStatus }) | null; after: (Values & { family_head_policy_number?: string | null; manual_status?: ManualStatus }) | null; source_filename?: string | null; source_document_type?: DocumentType | null }

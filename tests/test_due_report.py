@@ -57,7 +57,10 @@ def test_pdf_downloads_every_filtered_policy_beyond_pagination(client, postgres_
 
 
 @pytest.mark.integration
-def test_pdf_matches_columns_filters_archives_and_sorting(client, postgres_engine):
+def test_pdf_matches_columns_filters_archives_and_sorting(client, postgres_engine, monkeypatch):
+    from datetime import date
+
+    monkeypatch.setattr("app.policy_status.current_date", lambda: date(2026, 11, 9))
     for number, fup, premium in [("000001", " 03/10/2026 ", "00123.00"), ("000002", "31/10/2026", "00025.00")]:
         create(client, number, fup, policy_holder="தமிழ் Sample", mode="YLY", agent_code="0007",
                total_premium=premium, address="Hidden address")
@@ -69,7 +72,7 @@ def test_pdf_matches_columns_filters_archives_and_sorting(client, postgres_engin
                    include_archived=True, descending=True, columns="policy_number,policy_holder,fup_date,total_premium,status")
     content = "\n".join(pages)
     assert content.index("000002") < content.index("000001")
-    assert "00025.00 Archived" in content and "00123.00 Active" in content
+    assert "00025.00 Active" in content and "00123.00 Active" in content
     assert "Hidden address" not in content and "Other match" not in content
     assert "Commission source: created" in content
     assert "NotoSansTamil" in markup("தமிழ் Sample")

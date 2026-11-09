@@ -2,7 +2,14 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 TextValue = Annotated[str, StringConstraints(strict=True, max_length=10000)]
 PolicyNumber = Annotated[
@@ -37,12 +44,24 @@ class PolicyValues(BaseModel):
 
 
 POLICY_FIELDS = tuple(PolicyValues.model_fields)
+ManualStatus = Literal["surrender", "death_claim"] | None
+
+
+class PolicyCreate(PolicyValues):
+    manual_status: ManualStatus = None
 
 
 class PolicyPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_version: int = Field(ge=1)
-    values: dict[str, TextValue] = Field(min_length=1)
+    values: dict[str, TextValue] = Field(default_factory=dict)
+    manual_status: ManualStatus = None
+
+    @model_validator(mode="after")
+    def require_change(self):
+        if not self.values and "manual_status" not in self.model_fields_set:
+            raise ValueError("Provide policy values or a manual status change")
+        return self
 
 
 class VersionRequest(BaseModel):

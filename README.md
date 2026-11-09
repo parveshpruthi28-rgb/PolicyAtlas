@@ -472,3 +472,5 @@ Running plain `pytest` without `TEST_DATABASE_URL` skips database integration te
 Family head selection: [usage, API, and migration](docs/family-heads.md).
 
 Add Policy dropdowns, date calendars, and family-member autofill: [usage and API](docs/add-policy.md).
+
+Policy business status and manual Surrender/Death claim choices: [rules, usage, and migration](docs/policy-status.md).

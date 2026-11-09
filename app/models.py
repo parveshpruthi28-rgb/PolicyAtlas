@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -202,6 +203,7 @@ class ImportRow(WorkspaceOwned, Base):
 class PolicyMetadata(WorkspaceOwned, Base):
     __tablename__ = "policy_metadata"
     __table_args__ = (
+        CheckConstraint("manual_status IS NULL OR manual_status IN ('surrender', 'death_claim')", name="ck_policy_manual_status"),
         ForeignKeyConstraint(
             ["workspace_id", "policy_number"],
             ["policies.workspace_id", "policies.policy_number"],
@@ -227,6 +229,7 @@ class PolicyMetadata(WorkspaceOwned, Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     version: Mapped[int] = mapped_column(Integer, default=1)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    manual_status: Mapped[str | None] = mapped_column(Text)
     created_from_commission_bill: Mapped[str] = mapped_column(
         Text, default="no", server_default="no"
     )

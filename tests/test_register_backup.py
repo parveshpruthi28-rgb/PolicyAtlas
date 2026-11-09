@@ -64,7 +64,7 @@ def test_complete_register_round_trip_preserves_text_flags_archive_and_versions(
     client, postgres_engine, tmp_path
 ):
     first = example("000001", address='Line 1,"flat"\nLine 2 தமிழ்', email=r"\N", mobile="00001234")
-    client.post("/api/v1/policies", json=first)
+    client.post("/api/v1/policies", json={**first, "manual_status": "surrender"})
     client.post("/api/v1/policies", json=example("000002", f_code="", agent_code="OTHER"))
     client.delete("/api/v1/policies/000002?expected_version=1")
     with Session(postgres_engine) as session:
@@ -95,7 +95,7 @@ def test_complete_register_round_trip_preserves_text_flags_archive_and_versions(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("old_head", ["0003", "0004"])
+@pytest.mark.parametrize("old_head", ["0003", "0004", "0005"])
 def test_legacy_csv_backups_remain_restorable_after_family_head_migration(client, postgres_engine, tmp_path, old_head):
     client.post("/api/v1/policies", json=example("000001"))
     path = tmp_path / "old-register.zip"
@@ -104,6 +104,16 @@ def test_legacy_csv_backups_remain_restorable_after_family_head_migration(client
     def older_manifest(files):
         manifest = json.loads(files["manifest.json"])
         manifest["migration_heads"] = [old_head]
+        columns = manifest["tables"]["policy_metadata"]["columns"]
+        index = columns.index("manual_status")
+        columns.pop(index)
+        rows = list(csv.reader(io.StringIO(files["policy_metadata.csv"].decode())))
+        for row in rows:
+            row.pop(index)
+        output = io.StringIO(newline="")
+        csv.writer(output).writerows(rows)
+        files["policy_metadata.csv"] = output.getvalue().encode()
+        manifest["tables"]["policy_metadata"]["sha256"] = hashlib.sha256(files["policy_metadata.csv"]).hexdigest()
         files["manifest.json"] = json.dumps(manifest).encode()
 
     rewrite_archive(path, older_manifest)

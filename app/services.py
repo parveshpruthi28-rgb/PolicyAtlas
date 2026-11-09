@@ -30,6 +30,7 @@ from app.models import (
     now,
 )
 from app.parser import PARSER_VERSION, ExtractionError, extract_nb
+from app.policy_status import calculate_status
 from app.schemas import POLICY_FIELDS, CommitRequest, DeleteAllPoliciesRequest, PolicyValues
 from app.storage import FileStorage, StorageError
 
@@ -42,13 +43,16 @@ def policy_values(policy: Policy) -> dict:
 
 
 def policy_response(policy: Policy, metadata: PolicyMetadata) -> dict:
+    values = policy_values(policy)
     return {
-        "values": policy_values(policy),
+        "values": values,
+        **calculate_status(values, metadata.manual_status),
         "metadata": {
             "version": metadata.version,
             "created_at": metadata.created_at,
             "updated_at": metadata.updated_at,
             "deleted_at": metadata.deleted_at,
+            "manual_status": metadata.manual_status,
             "last_import_id": metadata.last_import_id,
             "created_from_commission_bill": metadata.created_from_commission_bill,
             "updated_from_commission_bill": metadata.updated_from_commission_bill,

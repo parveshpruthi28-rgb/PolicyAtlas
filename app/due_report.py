@@ -31,6 +31,7 @@ from reportlab.platypus import (
 )
 
 from app.due_families import due_families
+from app.policy_status import STATUS_LABELS, calculate_status
 from app.schemas import POLICY_FIELDS
 
 DEFAULT_COLUMNS = "policy_number,policy_holder,plan,fup_date,total_premium,mode,mobile,status"
@@ -38,7 +39,7 @@ FAMILY_COLUMNS = "policy_holder,date_of_birth,mobile,policy_number,agent_code,co
 LABELS = {field: field.replace("_", " ").capitalize() for field in POLICY_FIELDS} | {
     "policy_holder": "Policyholder", "date_of_birth": "DOB", "f_code": "F Code",
     "fup_date": "FUP date", "commencement_date": "Com. date", "agent_code": "Ag. Cd.",
-    "sum_assured": "Sum assd.", "total_premium": "Premium", "mode": "Mode", "status": "Record",
+    "sum_assured": "Sum assd.", "total_premium": "Premium", "mode": "Mode", "status": "Status",
 }
 WEIGHTS = {
     "policy_holder": 2.8, "address": 3.5, "email": 2.5, "nominee": 2,
@@ -49,7 +50,7 @@ WEIGHTS = {
 MIN_WIDTHS = {
     "policy_number": 68, "policy_holder": 100, "mobile": 58, "agent_code": 50,
     "date_of_birth": 54, "commencement_date": 54, "fup_date": 54,
-    "plan": 24, "term": 24, "mode": 24, "status": 44,
+    "plan": 24, "term": 24, "mode": 24, "status": 68,
     "address": 140, "email": 130, "nominee": 110,
 }
 MARGIN = 24
@@ -247,8 +248,9 @@ def draw_header(canvas, doc, *, result, columns, widths, scope, generated, secti
 
 
 def policy_cells(policy, columns, size):
+    status = policy.get("status") or calculate_status(policy["values"], policy["metadata"].get("manual_status"))["status"]
     return [paragraph(
-        ("Archived" if policy["metadata"]["deleted_at"] else "Active") if field == "status" else policy["values"][field],
+        STATUS_LABELS[status] if field == "status" else policy["values"][field],
         align=TA_RIGHT if "premium" in field or field == "sum_assured" else
               TA_LEFT if field in {"policy_holder", "address", "nominee", "email"} else TA_CENTER,
         size=size,

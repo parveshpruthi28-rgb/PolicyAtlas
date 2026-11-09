@@ -50,9 +50,9 @@ from app.schemas import (
     DiscardImportResult,
     FCodeTransferRequest,
     FCodeTransferResult,
+    PolicyCreate,
     PolicyDepositRequest,
     PolicyPatch,
-    PolicyValues,
     VersionRequest,
 )
 from app.services import (
@@ -666,17 +666,20 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         return mark_policy_paid(session, policy_number, body, actor)
 
     @application.post("/api/v1/policies", status_code=201, tags=["policies"])
-    def create_policy(body: PolicyValues, session: SessionDep, actor: UserDep):
+    def create_policy(body: PolicyCreate, session: SessionDep, actor: UserDep):
         lock_policy(session, body.policy_number)
         if session.scalar(select(Policy).where(Policy.policy_number == body.policy_number)):
             raise HTTPException(409, "Policy number already exists, possibly archived")
-        policy = Policy(**body.model_dump())
-        metadata = PolicyMetadata(policy_number=body.policy_number)
+        policy = Policy(**body.model_dump(exclude={"manual_status"}))
+        metadata = PolicyMetadata(policy_number=body.policy_number, manual_status=body.manual_status)
         session.add(policy)
         session.flush()
         session.add(metadata)
         session.flush()
-        audit(session, body.policy_number, "create", actor, None, policy_values(policy))
+        snapshot = policy_values(policy)
+        if body.manual_status is not None:
+            snapshot["manual_status"] = body.manual_status
+        audit(session, body.policy_number, "create", actor, None, snapshot)
         session.commit()
         return policy_response(policy, metadata)
 
@@ -702,12 +705,23 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
                 },
             )
         before = policy_values(policy)
+        previous_status = metadata.manual_status
         for key, value in body.values.items():
             setattr(policy, key, value)
-        if policy_values(policy) != before:
+        if "manual_status" in body.model_fields_set:
+            metadata.manual_status = body.manual_status
+        status_changed = previous_status != metadata.manual_status
+        after = policy_values(policy)
+        if after != before or status_changed:
             metadata.version += 1
             metadata.updated_at = now()
-            audit(session, policy_number, "update", actor, before, policy_values(policy))
+            action = "update"
+            if status_changed:
+                if after == before:
+                    action = "update_status"
+                before = {**before, "manual_status": previous_status}
+                after = {**after, "manual_status": metadata.manual_status}
+            audit(session, policy_number, action, actor, before, after)
         session.commit()
         return policy_response(policy, metadata)
 

@@ -5,7 +5,8 @@ import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Columns3, Download, File
 import { useAuth } from '../auth'
 import { request } from '../lib'
 import { familyRoleLabel, fields, type DueFamily, type Field, type Page, type Policy } from '../types'
-import { Badge, Empty, ErrorNotice, Loading, Pagination } from './ui'
+import { Empty, ErrorNotice, Loading, Pagination } from './ui'
+import PolicyStatus from './PolicyStatus'
 import PolicyModal from './PolicyModal'
 import CommissionFlags from './CommissionFlags'
 import { agencyParams } from '../agency'
@@ -77,7 +78,7 @@ export default function Policies({ agency, creating, onCreatingChange, onUpload,
         : <span className={key.includes('premium') || key === 'sum_assured' ? 'numeric-text' : ''}>{String(getValue() || '—')}</span>,
     })),
     ...(!dateView ? [{ id: 'family_role', header: 'Family role', cell: ({ row }: { row: { original: Policy } }) => <span className={row.original.family_role === 'head' ? 'family-head-label' : ''}>{familyRoleLabel(row.original)}</span> }] : []),
-    { id: 'status', header: 'Record', cell: ({ row }) => <Badge value={row.original.metadata.deleted_at ? 'archived' : 'active'} /> },
+    { id: 'status', header: 'Status', cell: ({ row }) => <PolicyStatus policy={row.original} /> },
     { id: 'actions', header: '', cell: ({ row }) => <button className="icon-button" aria-label={`View policy ${row.original.values.policy_number}`} onClick={() => setSelected(row.original)}><ChevronRight size={18} /></button> },
   ], [sort, descending, dateField, dateView])
   const table = useReactTable({ data: policies.data?.items ?? [], columns, getCoreRowModel: getCoreRowModel(), state: { columnVisibility: visibility }, onColumnVisibilityChange: setVisibility, manualPagination: true })

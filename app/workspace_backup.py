@@ -186,7 +186,10 @@ def read_workspace_backup(path, key):
                 if name not in names:
                     continue
                 info = manifest["tables"][name]
-                if info["path"] != f"data/{name}.jsonl" or info["columns"] != list(table.c.keys()):
+                columns = list(table.c.keys())
+                if name == "policy_metadata" and manifest.get("migration_heads") in [["0004"], ["0005"]]:
+                    columns.remove("manual_status")
+                if info["path"] != f"data/{name}.jsonl" or info["columns"] != columns:
                     raise BackupError("Scoped backup columns do not match this app version")
                 data = archive.read(info["path"])
                 if len(data) != info["bytes"] or hashlib.sha256(data).hexdigest() != info["sha256"]:
@@ -194,7 +197,7 @@ def read_workspace_backup(path, key):
                 count = 0
                 for line in data.splitlines():
                     record = json.loads(line)
-                    if not isinstance(record, dict) or set(record) != set(table.c.keys()):
+                    if not isinstance(record, dict) or set(record) != set(columns):
                         raise BackupError("Scoped backup record columns do not match")
                     count += 1
                 if count != info["rows"]:

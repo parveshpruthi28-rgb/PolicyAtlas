@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import zipfile
@@ -113,6 +114,7 @@ def test_user_backup_includes_all_owned_workspaces_and_related_profiles_not_shar
 def test_exported_records_can_restore_policies_imports_and_history(client, accounts, administrator, key, postgres_engine, tmp_path):
     item = upload(client, accounts("bob"))
     assert client.post(f"/api/v1/imports/{item['import_id']}/commit", headers=accounts("bob"), json={}).status_code == 200
+    assert client.patch("/api/v1/policies/000000001", headers=accounts("bob"), json={"expected_version": 1, "manual_status": "death_claim"}).status_code == 200
     before = client.get("/api/v1/policies/000000001", headers=accounts("bob")).json()
     choice = client.post("/api/v1/family-heads", headers=accounts("bob"), json={
         "policy_number": "000000001", "expected_version": before["metadata"]["version"],
@@ -152,6 +154,7 @@ def test_checker_accepts_missing_family_heads_only_for_pre_feature_archives(clie
     files.pop("data/family_heads.jsonl")
     if old_archive:
         manifest["migration_heads"] = ["0004"]
+        manifest["tables"]["policy_metadata"]["columns"].remove("manual_status")
     files["manifest.json"] = json.dumps(manifest).encode()
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w") as archive:
@@ -165,6 +168,42 @@ def test_checker_accepts_missing_family_heads_only_for_pre_feature_archives(clie
     else:
         with pytest.raises(ValueError, match="Unexpected files"):
             read_workspace_backup(path, key)
+
+
+@pytest.mark.parametrize("head", ["0004", "0005", "0006"])
+def test_scoped_metadata_status_column_is_optional_only_in_older_archives(client, accounts, administrator, key, tmp_path, head):
+    assert client.post("/api/v1/policies", headers=accounts("bob"), json={"policy_number": "OLD", "f_code": "F1"}).status_code == 201
+    response = client.post(ENDPOINT, headers=administrator, json=payload(key, user_id="bob"))
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(Fernet(key).decrypt(response.content))) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    manifest = json.loads(files["manifest.json"])
+    manifest["migration_heads"] = [head]
+    if head == "0004":
+        manifest["tables"].pop("family_heads")
+        files.pop("data/family_heads.jsonl")
+    info = manifest["tables"]["policy_metadata"]
+    info["columns"].remove("manual_status")
+    rows = [json.loads(line) for line in files[info["path"]].splitlines()]
+    for row in rows:
+        row.pop("manual_status")
+    data = b"".join(json.dumps(row).encode() + b"\n" for row in rows)
+    files[info["path"]] = data
+    info["bytes"] = len(data)
+    info["sha256"] = hashlib.sha256(data).hexdigest()
+    files["manifest.json"] = json.dumps(manifest).encode()
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w") as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    path = tmp_path / "older-metadata.fernet"
+    path.write_bytes(Fernet(key).encrypt(output.getvalue()))
+    if head == "0006":
+        with pytest.raises(ValueError, match="columns"):
+            read_workspace_backup(path, key)
+    else:
+        checked, verified = read_workspace_backup(path, key)
+        assert checked == manifest and verified[info["path"]] == files[info["path"]]
 
 
 def test_exports_require_explicit_admin_permission_even_for_own_workspace(client, accounts, administrator, key):

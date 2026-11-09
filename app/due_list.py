@@ -1,6 +1,5 @@
 """Read-only due-list filtering while retaining original FUP text."""
 
-import re
 from calendar import monthrange
 from datetime import date, datetime, timedelta
 from typing import Literal
@@ -13,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.agencies import agency_predicate
 from app.family_heads import attach_family_heads
 from app.models import Policy, PolicyMetadata
+from app.policy_dates import parse_policy_date
 from app.services import policy_response
 
 
@@ -42,20 +42,6 @@ def due_range(start: date | None, end: date | None) -> tuple[date, date]:
     if end > maximum_end_date(start):
         raise HTTPException(422, "Date range cannot exceed three calendar months")
     return start, end
-
-
-def parse_policy_date(value: str) -> date | None:
-    value = value.strip()
-    if match := re.fullmatch(r"([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})", value):
-        day, month, year = map(int, match.groups())
-    elif match := re.fullmatch(r"([0-9]{4})-([0-9]{2})-([0-9]{2})", value):
-        year, month, day = map(int, match.groups())
-    else:
-        return None
-    try:
-        return date(year, month, day)
-    except ValueError:
-        return None
 
 
 def due_list_options(
