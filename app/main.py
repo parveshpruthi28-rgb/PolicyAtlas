@@ -39,6 +39,7 @@ from app.models import Import, Policy, PolicyChange, PolicyMetadata, UploadedFil
 from app.new_business import new_business_policies
 from app.policy_deposits import deposit_candidates, mark_policy_paid, preview_deposit
 from app.policy_form import family_members
+from app.policy_search import register_search
 from app.schemas import (
     ChooseFamilyHeadRequest,
     CommitRequest,
@@ -564,11 +565,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
                 | (PolicyMetadata.updated_from_commission_bill == "yes")
             )
         if search:
-            query = query.where(
-                Policy.policy_number.icontains(search, autoescape=True)
-                | Policy.policy_holder.icontains(search, autoescape=True)
-                | Policy.mobile.contains(search, autoescape=True)
-            )
+            query = query.where(register_search(session, search))
         if mode is not None:
             query = query.where(Policy.mode == mode)
         if fup_date is not None:

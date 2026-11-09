@@ -20,12 +20,13 @@ Open **Policies → Add policy**.
    agencies in your private register.
 2. Open **Existing family member** and select the person to reuse. Options show
    their name, saved date of birth when present, and a reference policy number.
-3. Review the copied **Policyholder, Mobile, Address, and Email**. Missing contact
+3. Review the copied **Policyholder, Date of birth, Mobile, Address, and Email**. Missing contact
    details become blank, so a previous selection's contacts are not retained.
 4. Enter the new policy's remaining details and click **Create policy**.
 
-Copied values are editable. Date of birth is shown only to help identify the
-member; it is not copied into the new policy. The source policy is not modified.
+Copied values are editable. Valid saved DOB values are populated in the calendar
+and saved as DD/MM/YYYY. If a saved DOB cannot be recognized, the form asks you
+to enter it manually. The source policy is not modified.
 
 Identical name/date-of-birth/contact snapshots from multiple policies appear
 once. Different contact details remain separate options with their reference

@@ -6,8 +6,8 @@ import App from '../App'
 import { calendarDate, policyDate } from '../policyForm'
 import { emptyValues, type FamilyMember } from '../types'
 
-const alice: FamilyMember = { policy_number: '000001', policy_holder: 'Alice Family', date_of_birth: '01/02/1980', mobile: '00012345', address: 'House 01\nGreen Lane', email: 'alice@example.test', policy_count: 2 }
-const bob: FamilyMember = { ...alice, policy_number: '000002', policy_holder: 'Bob Family', mobile: '00999', address: '', email: '' }
+const alice: FamilyMember = { policy_number: '000001', policy_holder: 'Alice Family', date_of_birth: '1/2/1980', mobile: '00012345', address: 'House 01\nGreen Lane', email: 'alice@example.test', policy_count: 2 }
+const bob: FamilyMember = { ...alice, policy_number: '000002', policy_holder: 'Bob Family', date_of_birth: '', mobile: '00999', address: '', email: '' }
 const record = { values: { ...emptyValues(), policy_number: 'EXISTING' }, metadata: { version: 1, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>
@@ -69,7 +69,7 @@ describe('Add Policy form', () => {
     await waitFor(() => expect(submitted).toMatchObject({ date_of_birth: '29/02/2000', commencement_date: '09/11/2026', fup_date: '01/02/2027', maturity_date: '' }))
   })
 
-  it('copies only the chosen member contacts, allows editing, and submits them on create', async () => {
+  it('copies the chosen member DOB and contacts, allows editing, and submits them on create', async () => {
     const { user, form } = await openForm()
     await user.type(form.getByLabelText('Policy number'), '000987')
     await user.type(form.getByLabelText('Total premium'), '00123.00')
@@ -81,14 +81,14 @@ describe('Add Policy form', () => {
     expect(form.getByLabelText('Mobile')).toHaveValue('00012345')
     expect(form.getByLabelText('Address')).toHaveValue(alice.address)
     expect(form.getByLabelText('Email')).toHaveValue(alice.email)
-    expect(form.getByLabelText('Date of birth')).toHaveValue('')
+    expect(form.getByLabelText('Date of birth')).toHaveValue('1980-02-01')
     expect(form.getByLabelText('Policy number')).toHaveValue('000987')
     expect(form.getByLabelText('Total premium')).toHaveValue('00123.00')
     await user.clear(form.getByLabelText('Mobile'))
     await user.type(form.getByLabelText('Mobile'), '001111')
     expect(submitted).toBeUndefined()
     await user.click(form.getByRole('button', { name: 'Create policy' }))
-    await waitFor(() => expect(submitted).toMatchObject({ f_code: 'F001', policy_holder: alice.policy_holder, mobile: '001111', address: alice.address, email: alice.email, total_premium: '00123.00' }))
+    await waitFor(() => expect(submitted).toMatchObject({ f_code: 'F001', policy_holder: alice.policy_holder, date_of_birth: '01/02/1980', mobile: '001111', address: alice.address, email: alice.email, total_premium: '00123.00' }))
   })
 
   it('clears stale contact values when a different member has missing details', async () => {
@@ -97,6 +97,7 @@ describe('Add Policy form', () => {
     await user.selectOptions(form.getByLabelText('Existing family member'), '000001')
     await user.selectOptions(form.getByLabelText('Existing family member'), '000002')
     expect(form.getByLabelText('Policyholder')).toHaveValue('Bob Family')
+    expect(form.getByLabelText('Date of birth')).toHaveValue('')
     expect(form.getByLabelText('Mobile')).toHaveValue('00999')
     expect(form.getByLabelText('Address')).toHaveValue('')
     expect(form.getByLabelText('Email')).toHaveValue('')
@@ -110,6 +111,7 @@ describe('Add Policy form', () => {
     await user.clear(form.getByLabelText('F. code'))
     expect(form.getByLabelText('Policyholder')).toHaveValue('')
     expect(form.getByLabelText('Address')).toHaveValue('')
+    expect(form.getByLabelText('Date of birth')).toHaveValue('')
     expect(form.getByLabelText('Email')).toHaveValue('new@example.test')
     expect(form.queryByLabelText('Existing family member')).not.toBeInTheDocument()
     await user.type(form.getByLabelText('F. code'), 'NEW')
@@ -130,6 +132,38 @@ describe('Add Policy form', () => {
     await waitFor(() => expect(form.queryByRole('option', { name: /Alice Family/ })).not.toBeInTheDocument())
     await user.selectOptions(form.getByLabelText('Existing family member'), '000002')
     expect(form.getByLabelText('Policyholder')).toHaveValue('Bob Family')
+  })
+
+  it('keeps a manually edited DOB when the family code changes', async () => {
+    const { user, form } = await openForm()
+    await user.type(form.getByLabelText('F. code'), 'F001'); await findAlice()
+    await user.selectOptions(form.getByLabelText('Existing family member'), '000001')
+    fireEvent.change(form.getByLabelText('Date of birth'), { target: { value: '1990-03-04' } })
+    await user.clear(form.getByLabelText('F. code'))
+    expect(form.getByLabelText('Date of birth')).toHaveValue('1990-03-04')
+    expect(form.getByLabelText('Policyholder')).toHaveValue('')
+  })
+
+  it('recognizes an ISO source DOB and saves the copied date in register format', async () => {
+    membersResponse = () => response({ total: 1, offset: 0, limit: 50, items: [{ ...alice, date_of_birth: ' 1980-02-01 ' }] })
+    const { user, form } = await openForm()
+    await user.type(form.getByLabelText('F. code'), 'F001'); await findAlice()
+    await user.selectOptions(form.getByLabelText('Existing family member'), '000001')
+    expect(form.getByLabelText('Date of birth')).toHaveValue('1980-02-01')
+    await user.type(form.getByLabelText('Policy number'), 'NEW')
+    await user.click(form.getByRole('button', { name: 'Create policy' }))
+    await waitFor(() => expect(submitted?.date_of_birth).toBe('01/02/1980'))
+  })
+
+  it('asks for manual entry of an unrecognized source DOB', async () => {
+    membersResponse = () => response({ total: 1, offset: 0, limit: 50, items: [{ ...alice, date_of_birth: 'Unknown' }] })
+    const { user, form } = await openForm()
+    await user.type(form.getByLabelText('F. code'), 'F001'); await findAlice()
+    await user.selectOptions(form.getByLabelText('Existing family member'), '000001')
+    expect(form.getByLabelText('Date of birth')).toHaveValue('')
+    expect(form.getByText(/saved DOB is not a recognized date/)).toBeInTheDocument()
+    fireEvent.change(form.getByLabelText('Date of birth'), { target: { value: '1990-03-04' } })
+    expect(form.queryByText(/saved DOB is not a recognized date/)).not.toBeInTheDocument()
   })
 
   it('loads later members and keeps a previous selection available', async () => {

@@ -4,7 +4,7 @@ from collections import Counter
 from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import delete, func, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.address_parser import PARSER_VERSION as ADDRESS_PARSER_VERSION
 from app.address_parser import extract_addresses
@@ -44,9 +44,10 @@ def policy_values(policy: Policy) -> dict:
 
 def policy_response(policy: Policy, metadata: PolicyMetadata) -> dict:
     values = policy_values(policy)
+    session = object_session(policy)
     return {
         "values": values,
-        **calculate_status(values, metadata.manual_status),
+        **calculate_status(values, metadata.manual_status, today=session.info.get("policy_status_date") if session else None),
         "metadata": {
             "version": metadata.version,
             "created_at": metadata.created_at,

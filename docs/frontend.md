@@ -185,3 +185,23 @@ References: [Vite environments](https://vite.dev/guide/env-and-mode),
 The shared **Agency / Agent code** selector defaults to **All agencies** and scopes policy counts, policy searches, Family View, and family premium totals. **Others** is always available for miscellaneous policies: select it, click **Add policy**, and the new form starts with **Agent code = Others**. New policies also inherit any other selected agency code. The Agent code field offers Others as a suggestion and still accepts custom codes. **No agent code** selects blank codes and remains separate from Others. Uploaded files remain workspace-wide. See [Family View](family-view.md#agency-selection) for exact matching and API behavior.
 
 Use **Actions → Update addresses** for address-only Policy List uploads. The review compares current/new addresses, automatically skips ineligible records, and requires final confirmation. See [address imports](address-imports.md). Deploy with backend migration 0003.
+
+
+The policy register search also matches **F Code** and the calculated **Status**
+label (including partial labels such as `paid up` or `claim`). Matching is
+case-insensitive; status codes such as `fully_paid_up` also work. Results combine
+matches across name, number, mobile, F Code, and status before counting, sorting,
+and pagination, within the selected agency and other filters. Date-based status
+search uses the same India date as the returned status.
+
+In every document upload review, the existing result counts are buttons:
+**All**, **New**, **Changes**, **Unchanged**, **Skipped**, **Archived**, **Invalid**,
+and **Conflict** appear when applicable. Click one to see that result category
+across the entire import, including rows beyond the first API page. Changing
+category returns to its first page. Click **All** to restore every row.
+
+These filters describe the original proposed result, independently of Apply/Skip
+choices. Choices are kept while switching filters and pages. Confirmation and
+saving still cover decisions for the entire import, including hidden rows. The
+same controls apply to NB statements, policy lists, commission bills, and saved
+or discarded import history.
