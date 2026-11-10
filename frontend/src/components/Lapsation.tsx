@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { type LapseUnit, type LapsationSelection, lapsePeriodError } from '../lapsationPeriod'
 import Policies from './Policies'
 
-const presets = [{ months: 3, label: '3 months' }, { months: 6, label: '6 months' }, { months: 12, label: '1 year' }, { months: 60, label: '5 years' }]
+const presets = [{ months: 6, label: '6 months' }, { months: 12, label: '1 year' }, { months: 60, label: '5 years' }]
 
 export default function Lapsation({ agency, notify }: { agency: string; notify: (message: string) => void }) {
   const [selection, setSelection] = useState<LapsationSelection>({ monthsAgo: 6, includeEarlier: false })
@@ -24,10 +24,10 @@ export default function Lapsation({ agency, notify }: { agency: string; notify: 
       event.preventDefault()
       if (!error) setSelection(previous => ({ ...previous, monthsAgo: Number(draft) * (unit === 'years' ? 12 : 1) }))
     }}>
-      <label className="field">Lapse period<input aria-label="Lapse period" type="number" min="1" max={unit === 'years' ? '100' : '1200'} step="1" required value={draft} onChange={event => setDraft(event.target.value)} aria-describedby="lapsation-help" /></label>
+      <label className="field">Lapse period<input aria-label="Lapse period" type="number" min={unit === 'years' ? '1' : '6'} max={unit === 'years' ? '100' : '1200'} step="1" required value={draft} onChange={event => setDraft(event.target.value)} aria-describedby="lapsation-help" /></label>
       <label className="field">Unit<select aria-label="Lapse period unit" value={unit} onChange={event => setUnit(event.target.value as LapseUnit)}><option value="months">Months</option><option value="years">Years</option></select></label>
       <button type="submit" className="button button-primary button-small" disabled={!!error}>Apply period</button>
-      <p id="lapsation-help" className="due-range-help">Complete calendar months · Calculated in India time</p>
+      <p id="lapsation-help" className="due-range-help">Minimum 6 months · Only Lapsed status · Calculated in India time</p>
       {error && <p className="due-range-error" role="alert">{error}</p>}
     </form>
     <div className="lapsation-match" role="group" aria-label="FUP month matching">

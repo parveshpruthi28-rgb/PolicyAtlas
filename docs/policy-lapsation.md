@@ -1,12 +1,12 @@
 # Policy lapsation by FUP month
 
 Open **Policy Lapsation** in the sidebar to find policies using their saved FUP
-dates. The view defines lapsation by the historical FUP month selected; it does
-not change the policy's stored values or archive status.
+dates. Only policies whose calculated business status is **Lapsed** appear.
+The selected historical FUP month narrows those results; the view does not
+change stored values or archive status.
 
-The default is **6 months → Exact month**. Presets select 3 months, 6 months,
-1 year or 5 years. For another period, enter a positive whole number, select
-Months or Years, and click **Apply period**. Limits are 1–1200 months or 1–100
+The default is **6 months → Exact month**. Presets select 6 months, 1 year or 5 years. For another period, enter a positive whole number, select
+Months or Years, and click **Apply period**. Limits are 6–1200 months or 1–100
 years. Editing the custom period does not apply it until submitted.
 
 The server calculates complete calendar months relative to today in
@@ -14,14 +14,20 @@ The server calculates complete calendar months relative to today in
 
 | Period | Exact month | Target month and earlier |
 | --- | --- | --- |
-| 3 months | 1–31 August 2026 | Every valid FUP on or before 31 August 2026 |
-| 6 months | 1–31 May 2026 | Every valid FUP on or before 31 May 2026 |
-| 5 years | 1–30 November 2021 | Every valid FUP on or before 30 November 2021 |
+| 6 months | Lapsed policies with FUP in May 2026 | Lapsed policies with FUP on or before 31 May 2026 |
+| 5 years | Lapsed policies with FUP in November 2021 | Lapsed policies with FUP on or before 30 November 2021 |
 
 The selected day of the current month does not shorten the historical month.
 Leap-year February and year transitions use actual calendar boundaries. All
-supported periods are at least one month back, so their target months are wholly
+supported periods are at least six months back, so their target months are wholly
 in the past. The UI displays the server's computed date range or inclusive cutoff.
+
+The existing status rule still applies **within** that month: on 4 November 2026,
+only FUP dates strictly before 4 May 2026 are Lapsed. FUP on 4–31 May is excluded
+from the six-month view while its status remains Active. Maturity, Fully paid up,
+Surrender, and Death claim take priority over overdue FUP dates and are excluded
+in both matching modes. Status filtering happens before totals and pagination,
+using the same India date as the status shown on each returned row.
 
 ## Filters and policy details
 
@@ -51,8 +57,8 @@ Authenticated `GET /api/v1/policy-lapsation` accepts:
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
-| `months_ago` | `6` | Whole months back, from 1 through 1200; five years is `60` |
-| `include_earlier` | `false` | Include all valid FUP dates through the target month's last day |
+| `months_ago` | `6` | Whole months back, from 6 through 1200; five years is `60` |
+| `include_earlier` | `false` | Include Lapsed policies with FUP through the target month's last day |
 | `mode` | Unset | Exact saved payment mode |
 | `agent_code`, `without_agent_code` | Unset / `false` | Same mutually exclusive agency filters as the register |
 | `search` | Empty | Policy number, policyholder or mobile search |
@@ -62,7 +68,7 @@ Authenticated `GET /api/v1/policy-lapsation` accepts:
 | `offset`, `limit` | `0` / `50` | Pagination; limit 1–200 |
 
 For example, `?months_ago=60&include_earlier=true&mode=M` selects monthly-mode
-records with FUP on or before the five-year target month's end.
+Lapsed records with FUP on or before the five-year target month's end.
 
 The response contains the normal paginated policy records plus `as_of`,
 `months_ago`, `include_earlier`, `target_month_from`, `target_month_to`, `date_from`,

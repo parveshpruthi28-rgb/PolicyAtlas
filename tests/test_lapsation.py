@@ -1,6 +1,7 @@
 from datetime import UTC, date, datetime
 
 import pytest
+from sqlalchemy import event, text
 
 from app.lapsation import current_date, target_month
 from tests.test_due_list import create
@@ -48,19 +49,28 @@ def test_current_date_uses_india_calendar(monkeypatch, instant, expected):
 
 @pytest.mark.parametrize("today,months,expected", [
     (date(2026, 11, 4), 6, (date(2026, 5, 1), date(2026, 5, 31))),
-    (date(2026, 11, 4), 3, (date(2026, 8, 1), date(2026, 8, 31))),
+    (date(2026, 11, 4), 12, (date(2025, 11, 1), date(2025, 11, 30))),
     (date(2026, 11, 4), 60, (date(2021, 11, 1), date(2021, 11, 30))),
-    (date(2024, 3, 31), 1, (date(2024, 2, 1), date(2024, 2, 29))),
-    (date(2025, 3, 1), 1, (date(2025, 2, 1), date(2025, 2, 28))),
-    (date(2026, 1, 1), 3, (date(2025, 10, 1), date(2025, 10, 31))),
+    (date(2024, 8, 31), 6, (date(2024, 2, 1), date(2024, 2, 29))),
+    (date(2025, 8, 1), 6, (date(2025, 2, 1), date(2025, 2, 28))),
+    (date(2026, 1, 1), 6, (date(2025, 7, 1), date(2025, 7, 31))),
 ])
 def test_target_is_complete_month_not_day_offset(today, months, expected):
     assert target_month(months, today) == expected
 
 
+@pytest.mark.parametrize("months", range(6))
+def test_period_helper_rejects_less_than_six_months(months):
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as error:
+        target_month(months, date(2026, 11, 4))
+    assert error.value.status_code == 422
+
+
 @pytest.mark.integration
-def test_exact_month_includes_both_boundaries_and_uses_fup_only(client):
-    for number, value in [("MAY1", " 1/5/2026 "), ("MAY31", "31/05/2026"),
+def test_exact_month_also_requires_lapsed_status(client):
+    for number, value in [("MAY1", " 1/5/2026 "), ("MAY3", "03/05/2026"), ("MAY4", "04/05/2026"), ("MAY31", "31/05/2026"),
                           ("AUG1", "2026-08-01"), ("AUG31", "31/08/2026"),
                           ("APRIL", "30/04/2026"), ("JUNE", "01/06/2026"),
                           ("TODAY", "04/11/2026"), ("FUTURE", "30/11/2026"),
@@ -72,14 +82,14 @@ def test_exact_month_includes_both_boundaries_and_uses_fup_only(client):
     assert (result["date_from"], result["date_to"]) == ("2026-05-01", "2026-05-31")
     assert (result["target_month_from"], result["target_month_to"]) == ("2026-05-01", "2026-05-31")
     assert result["include_earlier"] is False
-    assert numbers(result) == ["MAY1", "MAY31"]
+    assert numbers(result) == ["MAY1", "MAY3"]
     assert result["unavailable_fup_count"] == 2
     assert result["items"][0]["values"]["fup_date"] == " 1/5/2026 "
-    assert numbers(lapses(client, months_ago=3)) == ["AUG1", "AUG31"]
+    assert all(row["status"] == "lapsed" and row["status_as_of"] == "2026-11-04" for row in result["items"])
     assert numbers(lapses(client, months_ago=60)) == ["OLD1", "OLD30"]
     assert client.get("/api/v1/policies/MAY1").json()["values"]["fup_date"] == " 1/5/2026 "
     assert client.patch("/api/v1/policies/MAY1", json={"expected_version": 1, "values": {"fup_date": "01/11/2026"}}).status_code == 200
-    assert numbers(lapses(client)) == ["MAY31"]
+    assert numbers(lapses(client)) == ["MAY3"]
 
 
 @pytest.mark.integration
@@ -97,13 +107,13 @@ def test_five_years_and_earlier_includes_target_month_end_and_every_older_year(c
 
 @pytest.mark.integration
 def test_leap_month_and_calendar_underflow(client, monkeypatch):
-    monkeypatch.setattr("app.lapsation.current_date", lambda: date(2024, 3, 1))
+    monkeypatch.setattr("app.lapsation.current_date", lambda: date(2024, 9, 1))
     create(client, "LEAP", "29/02/2024")
     create(client, "BAD", "30/02/2024")
-    result = lapses(client, months_ago=1)
+    result = lapses(client, months_ago=7)
     assert numbers(result) == ["LEAP"] and result["date_to"] == "2024-02-29"
     monkeypatch.setattr("app.lapsation.current_date", lambda: date(1, 1, 1))
-    assert client.get(ENDPOINT, params={"months_ago": 1}).status_code == 422
+    assert client.get(ENDPOINT, params={"months_ago": 6}).status_code == 422
 
 
 @pytest.mark.integration
@@ -112,10 +122,10 @@ def test_filters_mode_agency_search_commission_and_mode_choices(client):
         ("M", "01/05/2026", {"agent_code": "0007", "mode": "M", "policy_holder": "Asha"}),
         ("Y", "02/05/2026", {"agent_code": "0007", "mode": "Y", "policy_holder": "Asha"}),
         ("Q", "03/05/2026", {"agent_code": "B02", "mode": "Q"}),
-        ("LEGACY", "04/05/2026", {"agent_code": "0007", "mode": "MLY"}),
-        ("NOAGENCY", "05/05/2026", {"agent_code": "", "mode": "OTHER", "mobile": "000123"}),
+        ("LEGACY", "03/05/2026", {"agent_code": "0007", "mode": "MLY"}),
+        ("NOAGENCY", "02/05/2026", {"agent_code": "", "mode": "OTHER", "mobile": "000123"}),
         ("BAD", "bad", {"agent_code": "0007", "mode": "M"}),
-        ("LITERAL", "06/05/2026", {"agent_code": "0007 ", "policy_holder": "100%_literal"}),
+        ("LITERAL", "03/05/2026", {"agent_code": "0007 ", "policy_holder": "100%_literal"}),
     ]:
         create(client, number, fup, **values)
     assert numbers(lapses(client, mode="M", agent_code="0007")) == ["M"]
@@ -131,7 +141,7 @@ def test_filters_mode_agency_search_commission_and_mode_choices(client):
 
 @pytest.mark.integration
 def test_sorting_pagination_archives_and_unknown_modes(client):
-    for number, value, name in [("001", "30/05/2026", "Asha"), ("002", "02/05/2026", "Zara"), ("003", "2026-05-02", "Bala")]:
+    for number, value, name in [("001", "03/05/2026", "Asha"), ("002", "02/05/2026", "Zara"), ("003", "2026-05-02", "Bala")]:
         create(client, number, value, mode=number, policy_holder=name)
     assert numbers(lapses(client)) == ["002", "003", "001"]
     assert numbers(lapses(client, descending=True)) == ["001", "002", "003"]
@@ -149,13 +159,13 @@ def test_sorting_pagination_archives_and_unknown_modes(client):
 @pytest.mark.integration
 def test_lapsation_and_mode_choices_cannot_cross_user_workspaces(client, accounts):
     alice = workspace(client, accounts, "alice")
-    for actor, fup, mode in [("alice", "31/05/2026", "M"), ("bob", "31/08/2026", "Q")]:
+    for actor, fup, mode in [("alice", "01/05/2026", "M"), ("bob", "30/04/2026", "Q")]:
         assert client.post("/api/v1/policies", headers=accounts(actor), json={
             "policy_number": "SAME", "fup_date": fup, "mode": mode,
         }).status_code == 201
     assert client.get(ENDPOINT, headers=accounts("alice")).json()["total"] == 1
     assert client.get(ENDPOINT, headers=accounts("bob")).json()["total"] == 0
-    assert client.get(ENDPOINT, headers=accounts("bob"), params={"months_ago": 3}).json()["total"] == 1
+    assert client.get(ENDPOINT, headers=accounts("bob"), params={"months_ago": 7}).json()["total"] == 1
     for path in [ENDPOINT, MODES]:
         assert client.get(path, headers=accounts("bob", alice)).status_code == 403
     assert client.get(MODES, headers=accounts("alice")).json()["items"] == ["M"]
@@ -164,7 +174,7 @@ def test_lapsation_and_mode_choices_cannot_cross_user_workspaces(client, account
 
 @pytest.mark.integration
 @pytest.mark.parametrize("params", [
-    {"months_ago": 0}, {"months_ago": -1}, {"months_ago": 1201}, {"months_ago": "1.5"},
+    *({"months_ago": months} for months in range(6)), {"months_ago": -1}, {"months_ago": 1201}, {"months_ago": "1.5"},
     {"months_ago": "invalid"}, {"include_earlier": "invalid"}, {"limit": 0}, {"limit": 201},
     {"offset": -1}, {"search": "x" * 201}, {"sort_by": "commencement_date"},
     {"commission_source": "invalid"}, {"agent_code": "A", "without_agent_code": True},
@@ -179,3 +189,50 @@ def test_endpoints_require_authentication_and_empty_results_are_valid(client):
         assert client.get(path, headers={"Authorization": ""}).status_code == 401
     assert lapses(client, months_ago=1200)["total"] == 0
     assert client.get(ENDPOINT + "/download").status_code == 404
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("include_earlier", [False, True])
+def test_only_lapsed_status_is_counted_and_paginated(client, include_earlier):
+    for number, fup, values in [
+        ("A-ACTIVE", "04/05/2026", {}),  # Exactly six months is still Active.
+        ("B-MATURE", "01/05/2026", {"commencement_date": "01/01/2000", "term": "20", "ppt": "10"}),
+        ("C-PAID", "01/05/2026", {"commencement_date": "01/01/2000", "term": "40", "ppt": "10"}),
+        ("D-SURRENDER", "01/05/2026", {"manual_status": "surrender"}),
+        ("E-DEATH", "01/05/2026", {"manual_status": "death_claim"}),
+        ("F-LAPSED", "01/05/2026", {}),
+        ("G-LAPSED", "03/05/2026", {}),
+        ("H-OLD-PAID", "01/01/2010", {"commencement_date": "01/01/2000", "term": "40", "ppt": "10"}),
+    ]:
+        create(client, number, fup, **values)
+    params = {"include_earlier": include_earlier, "sort_by": "policy_number"}
+    result = lapses(client, **params, limit=1, offset=1)
+    assert result["total"] == 2 and numbers(result) == ["G-LAPSED"]
+    assert result["items"][0]["status"] == "lapsed"
+    assert result["items"][0]["status_as_of"] == result["as_of"] == "2026-11-04"
+    assert numbers(lapses(client, **params)) == ["F-LAPSED", "G-LAPSED"]
+    # Ordinary due-list results still include other statuses in the same FUP month.
+    due = client.get("/api/v1/due-list", params={"date_from": "2026-05-01", "date_to": "2026-05-31"}).json()
+    assert due["total"] == 7
+
+
+@pytest.mark.integration
+def test_concurrent_status_edit_does_not_mix_statuses_with_lapsed_count(client, postgres_engine):
+    create(client, "SNAPSHOT", "01/05/2026")
+    edited = False
+
+    def edit_before_page(connection, cursor, statement, parameters, context, executemany):
+        nonlocal edited
+        if not edited and statement.startswith("SELECT policies.workspace_id"):
+            edited = True
+            with postgres_engine.begin() as writer:
+                writer.execute(text("UPDATE policy_metadata SET manual_status = 'surrender' WHERE policy_number = 'SNAPSHOT'"))
+
+    event.listen(postgres_engine, "before_cursor_execute", edit_before_page)
+    try:
+        result = lapses(client)
+    finally:
+        event.remove(postgres_engine, "before_cursor_execute", edit_before_page)
+    assert edited and result["total"] == 1
+    assert result["items"][0]["status"] == "lapsed"
+    assert lapses(client)["total"] == 0

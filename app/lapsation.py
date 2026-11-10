@@ -5,7 +5,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.agencies import agency_predicate
@@ -18,8 +18,8 @@ def current_date() -> date:
 
 
 def target_month(months_ago: int, today: date) -> tuple[date, date]:
-    if not 1 <= months_ago <= 1200:
-        raise HTTPException(422, "Choose a lapse period between 1 and 1200 months")
+    if not 6 <= months_ago <= 1200:
+        raise HTTPException(422, "Choose a lapse period between 6 and 1200 months")
     year, month = divmod(today.year * 12 + today.month - 1 - months_ago, 12)
     if year < 1:
         raise HTTPException(422, "The selected lapse period is earlier than the supported calendar")
@@ -32,7 +32,12 @@ def lapsation_policies(
 ) -> dict:
     today = current_date()
     start, end = target_month(months_ago, today)
-    result = due_policies(session, start=date.min if include_earlier else start, end=end, **filters)
+    # Status filtering, totals and the returned page must use one date/snapshot.
+    session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+    session.execute(text("SET TRANSACTION READ ONLY"))
+    session.info["policy_status_date"] = today
+    result = due_policies(session, start=date.min if include_earlier else start, end=end,
+                          lapsed_as_of=today, **filters)
     return {**result, "as_of": today.isoformat(), "months_ago": months_ago,
             "include_earlier": include_earlier,
             "target_month_from": start.isoformat(), "target_month_to": end.isoformat()}

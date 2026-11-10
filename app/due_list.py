@@ -13,6 +13,7 @@ from app.agencies import agency_predicate
 from app.family_heads import attach_family_heads
 from app.models import Policy, PolicyMetadata
 from app.policy_dates import parse_policy_date
+from app.policy_status import calculate_status
 from app.services import policy_response
 
 
@@ -87,6 +88,7 @@ def due_policies(
     sort_by: str = "fup_date",
     descending: bool = False,
     date_field: Literal["fup_date", "commencement_date"] = "fup_date",
+    lapsed_as_of: date | None = None,
 ) -> dict:
     predicates = [agency_predicate(agent_code, without_agent_code)]
     if not include_archived:
@@ -112,19 +114,25 @@ def due_policies(
     # Existing date fields are arbitrary source text. Read only IDs/dates to
     # recognize valid dates safely; invalid PostgreSQL date casts would abort
     # the whole query. Full policy values are fetched only for the selected page.
+    candidate_fields = [Policy.policy_number, getattr(Policy, date_field)]
+    if lapsed_as_of is not None:
+        candidate_fields.extend([Policy.commencement_date, Policy.term, Policy.ppt, PolicyMetadata.manual_status])
     candidates = session.execute(
-        select(Policy.policy_number, getattr(Policy, date_field))
+        select(*candidate_fields)
         .join(PolicyMetadata)
         .where(*predicates)
     )
     matching = {}
     unavailable = 0
-    for number, value in candidates:
-        parsed = parse_policy_date(value)
+    for row in candidates.mappings():
+        parsed = parse_policy_date(row[date_field])
         if parsed is None:
             unavailable += 1
-        elif start <= parsed <= end:
-            matching[number] = parsed
+        elif start <= parsed <= end and (
+            lapsed_as_of is None
+            or calculate_status(row, row["manual_status"], today=lapsed_as_of)["status"] == "lapsed"
+        ):
+            matching[row["policy_number"]] = parsed
 
     items = []
     if matching:

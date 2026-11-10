@@ -504,11 +504,11 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
     @application.get(
         "/api/v1/policy-lapsation", tags=["policies"],
         summary="Lapsed policies by historical FUP month or that month and earlier",
-        description="Uses complete calendar months relative to today in Asia/Kolkata. For November, months_ago=6 selects all of May, months_ago=3 selects August, and months_ago=60 selects November five years earlier. include_earlier=true includes every valid FUP through the end of that target month. Blank/invalid FUP dates are excluded and counted. Saved source text is retained.",
+        description="Returns only policies whose calculated business status is Lapsed. Choose 6–1200 months back, using complete calendar months relative to today in Asia/Kolkata. For November, months_ago=6 selects the May FUP cohort and months_ago=60 selects November five years earlier. include_earlier=true also considers older FUP dates. The strict six-month status cutoff still applies within the target month; Active, Fully paid up, Maturity, Surrender and Death claim are excluded. Blank/invalid FUP dates are excluded and counted. Saved source text is retained.",
     )
     def list_lapsed_policies(
         session: SessionDep, actor: UserDep,
-        months_ago: int = Query(6, ge=1, le=1200),
+        months_ago: int = Query(6, ge=6, le=1200),
         include_earlier: bool = False,
         offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200),
         search: str = Query("", max_length=200), mode: str | None = None,

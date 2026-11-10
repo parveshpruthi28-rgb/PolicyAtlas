@@ -7,6 +7,7 @@ import { lapsePeriodError, lapseRangeLabel } from '../lapsationPeriod'
 import { emptyValues, type Policy } from '../types'
 
 const record: Policy = {
+  status: 'lapsed', status_label: 'Lapsed',
   values: { ...emptyValues(), policy_number: '000123', policy_holder: 'Asha Sample', fup_date: '31/05/2026', total_premium: '00123.00', mode: 'M' },
   metadata: { version: 1, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', deleted_at: null, last_import_id: null },
 }
@@ -65,6 +66,7 @@ describe('Policy Lapsation', () => {
   it('defaults to the complete month six months ago and keeps policy details accessible', async () => {
     const user = await openLapsation()
     await screen.findByRole('button', { name: '000123' })
+    expect(screen.queryByRole('button', { name: '3 months' })).not.toBeInTheDocument()
     expect(latestParams().get('months_ago')).toBe('6')
     expect(latestParams().get('include_earlier')).toBe('false')
     expect(latestParams().get('sort_by')).toBe('fup_date')
@@ -80,16 +82,16 @@ describe('Policy Lapsation', () => {
     expect(within(await screen.findByRole('dialog')).getByText('31/05/2026')).toBeVisible()
   })
 
-  it('changes to August for three months and resets pagination', async () => {
+  it('changes to one year and resets pagination', async () => {
     const user = await openLapsation()
     await user.click(screen.getByRole('button', { name: 'Next page' }))
     await waitFor(() => expect(latestParams().get('offset')).toBe('25'))
-    await user.click(screen.getByRole('button', { name: '3 months' }))
+    await user.click(screen.getByRole('button', { name: '1 year' }))
     await waitFor(() => {
-      expect(latestParams().get('months_ago')).toBe('3')
+      expect(latestParams().get('months_ago')).toBe('12')
       expect(latestParams().get('offset')).toBe('0')
     })
-    expect(await screen.findByText('1 Aug 2026 – 31 Aug 2026')).toBeVisible()
+    expect(await screen.findByText('1 Nov 2025 – 30 Nov 2025')).toBeVisible()
   })
 
   it('selects five years and includes every FUP through the end of November 2021', async () => {
@@ -123,6 +125,24 @@ describe('Policy Lapsation', () => {
     await user.click(screen.getByRole('button', { name: 'Apply period' }))
     await waitFor(() => expect(latestParams().get('months_ago')).toBe('24'))
     expect(await screen.findByText('1 Nov 2024 – 30 Nov 2024')).toBeVisible()
+  })
+
+  it('rejects custom month periods below six without making a request', async () => {
+    const user = await openLapsation()
+    const input = screen.getByRole('spinbutton', { name: 'Lapse period' })
+    expect(input).toHaveAttribute('min', '6')
+    const count = requests().length
+    for (const value of ['1', '2', '3', '4', '5']) {
+      fireEvent.change(input, { target: { value } })
+      expect(screen.getByRole('button', { name: 'Apply period' })).toBeDisabled()
+      expect(screen.getByRole('alert')).toHaveTextContent('Enter a whole number between 6 and 1200 months.')
+      fireEvent.submit(screen.getByRole('form', { name: 'Custom lapse period' }))
+    }
+    expect(requests()).toHaveLength(count)
+    expect(latestParams().get('months_ago')).toBe('6')
+    fireEvent.change(input, { target: { value: '7' } })
+    await user.click(screen.getByRole('button', { name: 'Apply period' }))
+    await waitFor(() => expect(latestParams().get('months_ago')).toBe('7'))
   })
 
   it('combines saved payment modes with agency, search, archive, commission and sorting filters', async () => {
@@ -159,12 +179,12 @@ describe('Policy Lapsation', () => {
     await screen.findByRole('button', { name: '000123' })
     let finish: (value: Response) => void = () => {}
     lapseResponse = () => new Promise<Response>(resolve => { finish = resolve })
-    await user.click(screen.getByRole('button', { name: '3 months' }))
+    await user.click(screen.getByRole('button', { name: '1 year' }))
     await screen.findByText('Loading policies…')
     expect(screen.queryByRole('button', { name: '000123' })).not.toBeInTheDocument()
     expect(screen.queryByText('1 May 2026 – 31 May 2026')).not.toBeInTheDocument()
-    finish(response(result(new URL('http://localhost?months_ago=3'))))
-    expect(await screen.findByText('1 Aug 2026 – 31 Aug 2026')).toBeVisible()
+    finish(response(result(new URL('http://localhost?months_ago=12'))))
+    expect(await screen.findByText('1 Nov 2025 – 30 Nov 2025')).toBeVisible()
   })
 
   it('keeps period and payment controls usable with empty results and server errors', async () => {
@@ -172,7 +192,7 @@ describe('Policy Lapsation', () => {
     const user = await openLapsation()
     expect(await screen.findByText('No policies match this lapse period')).toBeVisible()
     lapseResponse = () => response({ detail: 'Unable to load lapsation records.' }, 503)
-    await user.click(screen.getByRole('button', { name: '3 months' }))
+    await user.click(screen.getByRole('button', { name: '1 year' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load lapsation records.')
     expect(screen.getByLabelText('Payment mode filter')).toBeEnabled()
     expect(screen.getByRole('button', { name: '5 years' })).toBeEnabled()
@@ -180,9 +200,9 @@ describe('Policy Lapsation', () => {
 })
 
 it('validates month/year limits and formats inclusive cutoff dates', () => {
-  for (const value of ['1', '6', '1200']) expect(lapsePeriodError(value, 'months')).toBe('')
+  for (const value of ['6', '7', '1200']) expect(lapsePeriodError(value, 'months')).toBe('')
   for (const value of ['1', '5', '100']) expect(lapsePeriodError(value, 'years')).toBe('')
-  for (const value of ['', '0', '-1', '1201', '1.5', '1e2']) expect(lapsePeriodError(value, 'months')).not.toBe('')
+  for (const value of ['', '0', '1', '2', '3', '4', '5', '-1', '1201', '1.5', '1e2']) expect(lapsePeriodError(value, 'months')).not.toBe('')
   expect(lapsePeriodError('101', 'years')).not.toBe('')
   expect(lapseRangeLabel('2021-11-01', '2021-11-30', true)).toBe('On or before 30 Nov 2021')
   expect(lapseRangeLabel('2024-02-01', '2024-02-29', false)).toBe('1 Feb 2024 – 29 Feb 2024')
