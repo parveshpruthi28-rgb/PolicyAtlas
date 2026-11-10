@@ -265,7 +265,8 @@ def restore_register(engine, path, confirmation, *, workspace_id=None):
         # the new nullable status override defaults to Automatic on restore.
         compatible_older_heads = {"0004": [["0003"]], "0005": [["0003"], ["0004"]],
                                   "0006": [["0003"], ["0004"], ["0005"]],
-                                  "0007": [["0003"], ["0004"], ["0005"], ["0006"]]}
+                                  "0007": [["0003"], ["0004"], ["0005"], ["0006"]],
+                                  "0008": [["0003"], ["0004"], ["0005"], ["0006"], ["0007"]]}
         if current_heads != manifest["migration_heads"] and manifest["migration_heads"] not in (
             compatible_older_heads.get(current_heads[0], []) if len(current_heads) == 1 else []
         ):

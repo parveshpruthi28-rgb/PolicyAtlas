@@ -62,11 +62,13 @@ from app.services import (
     delete_all_policies,
     discard_import,
     ensure_mutable_fields,
+    finish_fpr_create,
     get_policy,
     import_preview,
     lock_policy,
     policy_response,
     policy_values,
+    prepare_fpr_create,
     receive_file,
     upload_response,
 )
@@ -248,6 +250,13 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
                             actor: UserDep, workspace: WorkspaceDep):
         return receive_pdf_batch(request, files, actor, "policy_list", workspace)
 
+    @application.post("/api/v1/fpr-imports", tags=["imports"], summary="Upload First Premium Receipts",
+                      description="Stages one policy per receipt PDF. Existing-policy confirmation fills only blank requested fields. To create a new policy, link the staged FPR from Add Policy. No existing value is replaced.")
+    def upload_fpr_pdfs(request: Request,
+                        files: Annotated[list[PDFUpload], File(description="Select single-page First Premium Receipt PDFs.")],
+                        actor: UserDep, workspace: WorkspaceDep):
+        return receive_pdf_batch(request, files, actor, "fpr", workspace)
+
     @application.get("/api/v1/imports", tags=["imports"])
     def list_imports(
         session: SessionDep,
@@ -325,7 +334,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         limit: int = Query(50, ge=1, le=200),
         search: str = Query("", max_length=200),
         status: Literal["pending", "processed", "committed", "duplicate", "failed", "discarded"] | None = None,
-        document_type: Literal["nb_statement", "commission_bill", "policy_list"] | None = None,
+        document_type: Literal["nb_statement", "commission_bill", "policy_list", "fpr"] | None = None,
     ):
         query = select(UploadedFile)
         if search:
@@ -669,11 +678,13 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
 
     @application.post("/api/v1/policies", status_code=201, tags=["policies"])
     def create_policy(body: PolicyCreate, session: SessionDep, actor: UserDep):
+        fpr = prepare_fpr_create(session, str(body.fpr_import_id), body.policy_number) if body.fpr_import_id else None
         lock_policy(session, body.policy_number)
         if session.scalar(select(Policy).where(Policy.policy_number == body.policy_number)):
             raise HTTPException(409, "Policy number already exists, possibly archived")
-        policy = Policy(**body.model_dump(exclude={"manual_status"}))
-        metadata = PolicyMetadata(policy_number=body.policy_number, manual_status=body.manual_status)
+        policy = Policy(**body.model_dump(exclude={"manual_status", "fpr_import_id"}))
+        metadata = PolicyMetadata(policy_number=body.policy_number, manual_status=body.manual_status,
+                                  last_import_id=fpr.id if fpr else None)
         session.add(policy)
         session.flush()
         session.add(metadata)
@@ -681,7 +692,9 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         snapshot = policy_values(policy)
         if body.manual_status is not None:
             snapshot["manual_status"] = body.manual_status
-        audit(session, body.policy_number, "create", actor, None, snapshot)
+        audit(session, body.policy_number, "fpr_create" if fpr else "create", actor, None, snapshot, fpr.id if fpr else None)
+        if fpr:
+            finish_fpr_create(session, fpr, actor)
         session.commit()
         return policy_response(policy, metadata)
 

@@ -1,0 +1,112 @@
+"""Read the single-page LIC First Premium Receipt table layout."""
+
+import io
+import re
+
+import pdfplumber
+
+from app.parser import Extraction, ExtractionError
+from app.policy_dates import parse_policy_date
+from app.schemas import PolicyValues
+
+PARSER_VERSION = "lic-fpr-v1"
+FPR_FIELDS = frozenset({"date_of_birth", "term", "sum_assured", "mode", "fup_date",
+                        "nominee", "maturity_date", "address", "mobile", "commencement_date", "ppt"})
+LABELS = {
+    "policy number": "policy_number", "name": "policy_holder", "sum assured": "sum_assured",
+    "date of commencement": "commencement_date", "next premium due": "fup_date",
+    "mode of prem": "mode", "policy term": "term", "prem paying term": "ppt",
+    "date of maturity": "maturity_date", "proposer address": "address",
+    "mobile": "mobile", "mobile no": "mobile", "mobile number": "mobile",
+}
+
+
+def label(value):
+    return re.sub(r"[.:]", "", " ".join((value or "").split())).casefold()
+
+
+def extract_fpr(data: bytes, *, max_pages=100, max_rows=5000) -> Extraction:
+    try:
+        with pdfplumber.open(io.BytesIO(data)) as pdf:
+            if len(pdf.pages) != 1 or max_pages < 1 or max_rows < 1:
+                raise ExtractionError("Choose an FPR PDF containing one receipt on one page")
+            # Large diagonal LIC watermarks overlap the cells in this format.
+            page = pdf.pages[0].filter(lambda obj: obj.get("object_type") != "char" or obj.get("size", 0) <= 14)
+            if "first premium receipt" not in " ".join((page.extract_text() or "").split()).casefold():
+                raise ExtractionError("First Premium Receipt heading not found; scanned PDFs require OCR")
+            tables = page.extract_tables()
+            values = PolicyValues(policy_number="PENDING").model_dump()
+            values["policy_number"] = ""
+            warnings = []
+            raw = {}
+            nominees = []
+            for table in tables:
+                for row in table:
+                    for index in range(0, len(row) - 1, 2):
+                        field = LABELS.get(label(row[index]))
+                        if field:
+                            value = " ".join((row[index + 1] or "").split())
+                            if field in raw and raw[field] and value and raw[field] != value:
+                                raise ExtractionError(f"Conflicting FPR values for {field}; review the receipt manually")
+                            raw[field] = value
+                if table and len(table) > 1:
+                    for index, heading in enumerate(table[0]):
+                        if label(heading) == "life assured" and index < len(table[1]):
+                            dob = re.search(r"(?im)^DOB[ \t]*:[ \t]*([^\n]*)", table[1][index] or "")
+                            if dob:
+                                raw["date_of_birth"] = dob.group(1).strip()
+                        if re.fullmatch(r"nominee\s*[1-4]", label(heading)) and index < len(table[1]):
+                            name = re.search(r"(?im)^Name[ \t]*:[ \t]*([^\n]*)", table[1][index] or "")
+                            if name and name.group(1).strip():
+                                nominees.append(name.group(1).strip())
+                for index, row in enumerate(table):
+                    if row and label(row[0]) == "proposer address" and index + 1 < len(table):
+                        following = table[index + 1]
+                        if len(following) > 1 and label(following[0]) == "pin code" and following[1]:
+                            address = raw.get("address", "")
+                            pin = following[1].strip()
+                            if address and pin not in address:
+                                raw["address"] = address + ", " + pin
+            if not raw.get("policy_number") or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", raw["policy_number"]):
+                raise ExtractionError("A valid policy number was not found in the FPR table")
+            for field in {"policy_number", "policy_holder"} | FPR_FIELDS:
+                values[field] = raw.get(field, "")
+            values["nominee"] = "; ".join(dict.fromkeys(nominees))
+            for field in ["date_of_birth", "commencement_date", "maturity_date", "fup_date"]:
+                source = raw.get(field, "")
+                parsed = parse_policy_date(source)
+                if parsed is None and re.fullmatch(r"\d{1,2}-\d{1,2}-\d{4}", source):
+                    parsed = parse_policy_date(source.replace("-", "/"))
+                values[field] = f"{parsed.day:02d}/{parsed.month:02d}/{parsed.year:04d}" if parsed else ""
+                if source and not parsed:
+                    warnings.append(f"{field}: source {source!r} is incomplete or invalid; enter a full date manually. No day was inferred.")
+            mode = raw.get("mode", "")
+            known = {"M", "MLY", "Q", "QLY", "H", "HLY", "Y", "YLY", "SINGLE"}
+            values["mode"] = mode.upper() if mode.upper() in known else ""
+            if mode in {"1", "3", "6", "12"}:
+                start = parse_policy_date(values["commencement_date"])
+                due = parse_policy_date(values["fup_date"])
+                partial = re.fullmatch(r"(\d{1,2})/(\d{4})", raw.get("fup_date", ""))
+                year, month = (due.year, due.month) if due else (int(partial[2]), int(partial[1])) if partial and 1 <= int(partial[1]) <= 12 else (None, None)
+                if start and year and (year - start.year) * 12 + month - start.month == int(mode):
+                    values["mode"] = {"1": "M", "3": "Q", "6": "H", "12": "Y"}[mode]
+                    warnings.append(f"Mode of Prem. {mode} mapped to {values['mode']} using the commencement/next-due month interval; verify before saving.")
+            if mode and not values["mode"]:
+                warnings.append(f"Payment mode {mode!r} is ambiguous; select the payment mode manually.")
+            if not values["mobile"]:
+                warnings.append("No mobile number found in the FPR; saved mobile numbers will be kept.")
+            PolicyValues.model_validate(values)
+            return Extraction(rows=[values], warnings=[warnings], controls={"policies": 1},
+                              details=[{"fpr": {"next_premium_due": raw.get("fup_date", ""), "mode_of_premium": mode}}])
+    except ExtractionError:
+        raise
+    except Exception as exc:
+        raise ExtractionError("FPR PDF cannot be read in the supported receipt layout") from exc
+
+
+def fpr_values(values: dict, policy) -> dict:
+    """Existing-policy imports can fill only the requested blank source fields."""
+    if policy is None:
+        return dict(values)
+    return {field: values[field] if field in FPR_FIELDS and not (getattr(policy, field) or "").strip()
+            else getattr(policy, field) for field in values}

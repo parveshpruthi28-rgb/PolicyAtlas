@@ -18,6 +18,8 @@ from app.commission_parser import (
 )
 from app.config import Settings
 from app.file_locks import lock_file_operations
+from app.fpr_parser import PARSER_VERSION as FPR_PARSER_VERSION
+from app.fpr_parser import extract_fpr, fpr_values
 from app.import_rules import import_write_fields, nb_values
 from app.models import (
     Import,
@@ -40,6 +42,27 @@ POLICY_WRITE_LOCK = "policyatlas:policy-writes"
 
 def policy_values(policy: Policy) -> dict:
     return {field: getattr(policy, field) for field in POLICY_FIELDS}
+
+
+def prepare_fpr_create(session: Session, import_id: str, number: str) -> Import:
+    lock_file_operations(session)
+    draft = session.scalar(select(Import).where(Import.id == import_id).with_for_update())
+    if draft is None or draft.document_type != "fpr":
+        raise HTTPException(404, "FPR import not found")
+    if draft.status != "preview":
+        raise HTTPException(409, "FPR import is no longer ready; upload or review the receipt again")
+    rows = session.scalars(select(ImportRow).where(ImportRow.import_id == draft.id)).all()
+    if len(rows) != 1 or rows[0].errors or rows[0].policy_number != number:
+        raise HTTPException(422, "Policy number must match the linked FPR receipt")
+    return draft
+
+
+def finish_fpr_create(session: Session, draft: Import, actor: str):
+    draft.status = "committed"
+    draft.committed_at = now()
+    draft.committed_by = actor
+    draft.summary = {**draft.summary, "commit_result": {"inserted": 1, "updated": 0, "unchanged": 0, "skipped": 0}}
+    session.get(UploadedFile, draft.uploaded_file_id).status = "committed"
 
 
 def policy_response(policy: Policy, metadata: PolicyMetadata) -> dict:
@@ -196,6 +219,7 @@ def receive_file(
     session.add(upload)
     session.commit()  # Upload history survives extraction failures.
     current_parser_version = {"commission_bill": COMMISSION_PARSER_VERSION,
+                              "fpr": FPR_PARSER_VERSION,
                               "policy_list": ADDRESS_PARSER_VERSION}.get(document_type, PARSER_VERSION)
     import_id = None
     lock_file_operations(session)
@@ -247,7 +271,7 @@ def receive_file(
                 .limit(1)
             ) is not None
             outdated_parser = original_import.parser_version != current_parser_version
-            address_recheck = document_type == "policy_list" and original_import.status == "committed"
+            address_recheck = document_type in {"policy_list", "fpr"} and original_import.status == "committed"
             if original_import.status != "discarded" and not missing_policy and not outdated_parser and not address_recheck:
                 upload.status = "duplicate"
                 import_id = original_import.id
@@ -262,6 +286,7 @@ def receive_file(
             # Persist location before parsing so a failed extraction retains its original.
             session.flush()
             parser = {"commission_bill": extract_commission,
+                      "fpr": extract_fpr,
                       "policy_list": extract_addresses}.get(document_type, extract_nb)
             extracted = parser(
                 data, max_pages=settings.max_pdf_pages, max_rows=settings.max_policy_rows
@@ -369,6 +394,8 @@ def other_drafts(
         other_values = other.values
         if other_type == "commission_bill":
             other_values, _, _ = commission_values(other.values, other.source_details or {}, policy)
+        elif other_type == "fpr":
+            other_values = fpr_values(other.values, policy)
         else:
             other_values, _ = nb_values(other.values, policy, metadata)
         # Compare the effective candidates, including calculated FUP, rather
@@ -400,7 +427,9 @@ def import_preview(session: Session, import_id: str, *, offset: int = 0, limit: 
         messages = list(row.warnings)
         details = row.source_details or {}
         preserved = {}
-        if draft.document_type == "commission_bill":
+        if draft.document_type == "fpr":
+            values = fpr_values(values, policy)
+        elif draft.document_type == "commission_bill":
             values, date_warnings, calculation = commission_values(values, details, policy)
             messages.extend(date_warnings)
             details = {**details, "fup_calculation": calculation}
@@ -430,6 +459,9 @@ def import_preview(session: Session, import_id: str, *, offset: int = 0, limit: 
             action = "skipped" if not row.errors else "invalid"
             messages.append("Policy number not found; no policy will be created." if not policy
                             else "Blank address; saved address will be kept.")
+        if draft.document_type == "fpr" and not policy and not row.errors:
+            action = "skipped"
+            messages.append("Policy number not found. To create this policy, upload the FPR inside Add Policy.")
         counts[action] += 1
         result.append(
             {
@@ -513,6 +545,8 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
     for row in selected:
         decision = decisions.get(row.id)
         overrides = decision.overrides if decision else {}
+        if draft.document_type == "fpr" and overrides:
+            raise HTTPException(422, "FPR updates accept only extracted values for blank fields; overrides are not allowed")
         if draft.document_type == "policy_list":
             if overrides:
                 raise HTTPException(422, "Address imports accept only addresses extracted from the Policy List PDF; overrides are not allowed")
@@ -564,7 +598,12 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
                 result["skipped"] += 1
                 continue  # Address imports can never create or restore policies.
             incoming = {**policy_values(policy), "address": row.values["address"]}
-        if draft.document_type == "commission_bill":
+        if draft.document_type == "fpr":
+            if policy is None:
+                result["skipped"] += 1
+                continue
+            incoming = fpr_values(incoming, policy)
+        elif draft.document_type == "commission_bill":
             incoming, _, _ = commission_values(incoming, row.source_details or {}, policy)
         elif draft.document_type != "policy_list":
             incoming, _ = nb_values(incoming, policy, metadata)
@@ -630,7 +669,7 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
             metadata.last_import_id = draft.id
             if draft.document_type == "commission_bill":
                 metadata.updated_from_commission_bill = "yes"
-            action = {"commission_bill": "commission_update", "policy_list": "address_update"}.get(draft.document_type, "import_update")
+            action = {"commission_bill": "commission_update", "policy_list": "address_update", "fpr": "fpr_update"}.get(draft.document_type, "import_update")
             audit(session, number, action, actor, before, after, draft.id)
             result["updated"] += 1
         else:

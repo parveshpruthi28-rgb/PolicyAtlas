@@ -1,0 +1,161 @@
+import os
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.fpr_parser import FPR_FIELDS, extract_fpr
+from app.models import DEFAULT_WORKSPACE_ID, ImportRow, PolicyMetadata
+from app.parser import ExtractionError
+from tests.fpr_factory import make_fpr
+from tests.pdf_factory import example, make_pdf
+from tests.test_commission_api import apply, commit, preview
+from tests.test_workspaces import accounts as accounts
+from tests.test_workspaces import workspace
+
+
+def upload_fpr(client, *, data=None, **kwargs):
+    response = client.post("/api/v1/fpr-imports", files=[("files", ("receipt.pdf", data or make_fpr(), "application/pdf"))], **kwargs)
+    assert response.status_code == 200, response.text
+    file = response.json()["files"][0]
+    assert file["status"] in {"processed", "duplicate"}, file
+    return file
+
+
+@pytest.mark.parametrize("watermark", [False, True])
+def test_extracts_life_assured_dob_not_proposer_and_preserves_incomplete_due(watermark):
+    result = extract_fpr(make_fpr(watermark=watermark))
+    row = result.rows[0]
+    assert row["policy_number"] == "000123456" and row["date_of_birth"] == "30/07/1990"
+    assert row["commencement_date"] == "15/05/2026" and row["maturity_date"] == "15/05/2042"
+    assert row["term"] == "016" and row["ppt"] == "010" and row["sum_assured"] == "00300000"
+    assert row["mode"] == "H" and row["fup_date"] == "" and row["mobile"] == ""
+    assert row["nominee"] == "Sample Nominee" and row["address"] == "House 01, Sample Lane, 001234"
+    assert result.details[0]["fpr"]["next_premium_due"] == "11/2026"
+    assert any("No day was inferred" in warning for warning in result.warnings[0])
+
+
+def test_full_dates_mobile_and_ambiguous_mode_handling():
+    row = extract_fpr(make_fpr(due="15-11-2026", mobile="0001234567")).rows[0]
+    assert row["fup_date"] == "15/11/2026" and row["mobile"] == "0001234567"
+    result = extract_fpr(make_fpr(due="11/2026", mode="12", dob="31-02-1990"))
+    assert result.rows[0]["mode"] == result.rows[0]["date_of_birth"] == ""
+    assert any("ambiguous" in warning for warning in result.warnings[0])
+    assert extract_fpr(make_fpr(mode="Q")).rows[0]["mode"] == "Q"
+
+
+@pytest.mark.parametrize("data", [b"not-pdf", make_pdf([example()])])
+def test_wrong_documents_are_rejected(data):
+    with pytest.raises(ExtractionError):
+        extract_fpr(data)
+
+
+def test_private_fpr_sample_if_supplied():
+    sample = os.environ.get("FPR_SAMPLE_PDF")
+    if not sample:
+        pytest.skip("Set FPR_SAMPLE_PDF for the private receipt acceptance check")
+    result = extract_fpr(Path(sample).read_bytes())
+    assert len(result.rows) == 1 and result.rows[0]["policy_number"]
+    assert result.rows[0]["date_of_birth"] and result.rows[0]["address"]
+
+
+@pytest.mark.integration
+def test_existing_policy_fills_only_blank_fields_and_keeps_flags_fc_code_and_history(client, postgres_engine):
+    original = client.post("/api/v1/policies", json={"policy_number": "000123456", "policy_holder": "Keep Name", "date_of_birth": "01/01/1980", "address": "Keep Address", "mobile": "KEEP", "term": "0", "ppt": " \t", "manual_status": "surrender", "f_code": "FKEEP"}).json()
+    with Session(postgres_engine) as session:
+        metadata = session.get(PolicyMetadata, (DEFAULT_WORKSPACE_ID, "000123456"))
+        metadata.created_from_commission_bill = metadata.updated_from_commission_bill = "yes"
+        session.commit()
+    original = client.get("/api/v1/policies/000123456").json()
+    file = upload_fpr(client)
+    row = preview(client, file)["rows"][0]
+    assert row["proposed_action"] == "update"
+    assert "date_of_birth" not in row["changes"] and "address" not in row["changes"]
+    assert "ppt" in row["changes"]
+    assert commit(client, file).status_code == 409
+    response = commit(client, file, [apply(row)])
+    assert response.status_code == 200, response.text
+    assert response.json()["updated"] == 1
+    after = client.get("/api/v1/policies/000123456").json()
+    for field, value in original["values"].items():
+        if field not in FPR_FIELDS or value.strip():
+            assert after["values"][field] == value
+    assert after["values"]["ppt"] == "010" and after["values"]["fup_date"] == ""
+    assert after["fc_code"] == original["fc_code"] and after["status"] == "surrender"
+    assert after["metadata"]["created_from_commission_bill"] == original["metadata"]["created_from_commission_bill"]
+    assert commit(client, file, [apply(row)]).json() == response.json()
+    history = client.get("/api/v1/policies/000123456/history").json()["items"][0]
+    assert history["action"] == "fpr_update" and history["source_document_type"] == "fpr"
+    assert client.get("/api/v1/uploaded-files", params={"document_type": "fpr"}).json()["total"] == 1
+
+
+@pytest.mark.integration
+def test_new_policy_requires_add_policy_link_and_preserves_original_receipt(client):
+    file = upload_fpr(client)
+    staged = preview(client, file)["rows"][0]
+    assert staged["proposed_action"] == "skipped"
+    assert client.get("/api/v1/policies").json()["total"] == 0
+    response = client.post("/api/v1/policies", json={**staged["values"], "fpr_import_id": file["import_id"], "fup_date": "15/11/2026"})
+    assert response.status_code == 201, response.text
+    assert response.json()["fc_code"] == "fc001"
+    assert response.json()["metadata"]["last_import_id"] == file["import_id"]
+    assert preview(client, file)["status"] == "committed"
+    assert commit(client, file).json()["inserted"] == 1
+    history = client.get("/api/v1/policies/000123456/history").json()["items"]
+    assert history[0]["action"] == "fpr_create" and history[0]["source_filename"] == "receipt.pdf"
+    assert client.get(f"/api/v1/uploaded-files/{file['id']}/download").content.startswith(b"%PDF-")
+
+
+@pytest.mark.integration
+def test_unmatched_outside_upload_does_not_create_and_can_be_reuploaded(client):
+    file = upload_fpr(client)
+    assert commit(client, file).json()["skipped"] == 1
+    assert client.get("/api/v1/policies").json()["total"] == 0
+    fresh = upload_fpr(client)
+    assert fresh["import_id"] != file["import_id"]
+
+
+@pytest.mark.integration
+def test_stale_version_and_overrides_never_overwrite_values(client):
+    client.post("/api/v1/policies", json={"policy_number": "000123456"})
+    file = upload_fpr(client)
+    row = preview(client, file)["rows"][0]
+    injected = commit(client, file, [{**apply(row), "overrides": {"term": "999"}}])
+    assert injected.status_code == 422
+    client.patch("/api/v1/policies/000123456", json={"expected_version": 1, "values": {"date_of_birth": "MANUAL"}})
+    assert commit(client, file, [apply(row)]).status_code == 409
+    updated = preview(client, file)["rows"][0]
+    assert commit(client, file, [apply(updated)]).status_code == 200
+    assert client.get("/api/v1/policies/000123456").json()["values"]["date_of_birth"] == "MANUAL"
+
+
+@pytest.mark.integration
+def test_creation_rejects_mismatched_discarded_and_foreign_receipts(client, accounts):
+    alice = workspace(client, accounts, "alice")
+    file = upload_fpr(client, headers=accounts("alice"))
+    body = {"policy_number": "WRONG", "fpr_import_id": file["import_id"]}
+    assert client.post("/api/v1/policies", headers=accounts("alice"), json=body).status_code == 422
+    body["policy_number"] = "000123456"
+    assert client.post("/api/v1/policies", headers=accounts("bob"), json=body).status_code == 404
+    assert client.post("/api/v1/fpr-imports", headers=accounts("bob", alice), files=[("files", ("fpr.pdf", make_fpr()))]).status_code == 403
+    assert client.post(f"/api/v1/imports/{file['import_id']}/discard", headers=accounts("alice"), json={}).status_code == 200
+    assert client.post("/api/v1/policies", headers=accounts("alice"), json=body).status_code == 409
+
+
+@pytest.mark.integration
+def test_archived_policy_and_tampered_extra_fields_are_protected(client, postgres_engine):
+    client.post("/api/v1/policies", json={"policy_number": "000123456"})
+    file = upload_fpr(client)
+    with Session(postgres_engine) as session:
+        row = session.scalar(select(ImportRow).where(ImportRow.import_id == file["import_id"]))
+        row.values = {**row.values, "f_code": "BAD", "base_premium": "999", "agent_code": "BAD"}
+        session.commit()
+    row = preview(client, file)["rows"][0]
+    assert commit(client, file, [apply(row)]).status_code == 200
+    policy = client.get("/api/v1/policies/000123456").json()
+    assert policy["values"]["f_code"] == policy["values"]["base_premium"] == policy["values"]["agent_code"] == ""
+    assert client.delete(f"/api/v1/policies/000123456?expected_version={policy['metadata']['version']}").status_code == 200
+    fresh = upload_fpr(client)
+    assert preview(client, fresh)["rows"][0]["proposed_action"] == "archived"
+    assert commit(client, fresh).status_code == 409

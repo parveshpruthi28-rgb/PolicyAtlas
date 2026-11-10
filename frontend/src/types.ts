@@ -11,8 +11,8 @@ export const fields = [
 ] as const
 export type Field = typeof fields[number][0]
 export type Values = Record<Field, string>
-export type DocumentType = 'nb_statement' | 'commission_bill' | 'policy_list'
-export const documentLabel = (value?: DocumentType) => value === 'policy_list' ? 'Policy list · addresses' : value === 'commission_bill' ? 'Commission bill' : 'NB statement'
+export type DocumentType = 'nb_statement' | 'commission_bill' | 'policy_list' | 'fpr'
+export const documentLabel = (value?: DocumentType) => value === 'fpr' ? 'First Premium Receipt' : value === 'policy_list' ? 'Policy list · addresses' : value === 'commission_bill' ? 'Commission bill' : 'NB statement'
 export const emptyValues = (): Values => Object.fromEntries(fields.map(([key]) => [key, ''])) as Values
 export const fieldLabel = (key: string) => fields.find(([field]) => field === key)?.[1] ?? key
 export interface Policy {
@@ -79,6 +79,7 @@ export interface ImportRow {
   current_address?: string | null
   preserved_commission_fields?: Partial<Record<Field, { current: string; incoming: string }>>
   source_details?: {
+    fpr?: { next_premium_due: string; mode_of_premium: string }
     address_sources?: { serial: number; page: number; policy_number: string; address: string }[]
     selected_serial: number; selected_page: number; selected_adjustment_date?: string
     conflicting_fields: string[]

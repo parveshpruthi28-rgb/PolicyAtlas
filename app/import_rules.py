@@ -1,6 +1,7 @@
 """Field precedence for reviewed policy imports."""
 
 from app.commission_parser import COMMISSION_FIELDS
+from app.fpr_parser import FPR_FIELDS
 from app.models import Policy, PolicyMetadata
 from app.schemas import POLICY_FIELDS
 
@@ -31,6 +32,8 @@ def nb_values(values: dict, policy: Policy | None, metadata: PolicyMetadata | No
 
 
 def import_write_fields(document_type: str, metadata: PolicyMetadata | None) -> set[str]:
+    if document_type == "fpr":
+        return set(FPR_FIELDS)
     if document_type == "policy_list":
         return {"policy_number", "address"}
     if document_type == "commission_bill":

@@ -49,6 +49,7 @@ ManualStatus = Literal["surrender", "death_claim"] | None
 
 class PolicyCreate(PolicyValues):
     manual_status: ManualStatus = None
+    fpr_import_id: UUID | None = None
 
 
 class PolicyPatch(BaseModel):
