@@ -266,7 +266,8 @@ def restore_register(engine, path, confirmation, *, workspace_id=None):
         compatible_older_heads = {"0004": [["0003"]], "0005": [["0003"], ["0004"]],
                                   "0006": [["0003"], ["0004"], ["0005"]],
                                   "0007": [["0003"], ["0004"], ["0005"], ["0006"]],
-                                  "0008": [["0003"], ["0004"], ["0005"], ["0006"], ["0007"]]}
+                                  "0008": [["0003"], ["0004"], ["0005"], ["0006"], ["0007"]],
+                                  "0009": [["0003"], ["0004"], ["0005"], ["0006"], ["0007"], ["0008"]]}
         if current_heads != manifest["migration_heads"] and manifest["migration_heads"] not in (
             compatible_older_heads.get(current_heads[0], []) if len(current_heads) == 1 else []
         ):
@@ -292,6 +293,20 @@ def restore_register(engine, path, confirmation, *, workspace_id=None):
                     batch.clear()
             if batch:
                 connection.execute(insert(model), batch)
+        if current_heads == ["0009"] and manifest["migration_heads"] != ["0009"]:
+            connection.execute(text("""
+                WITH families AS (
+                    SELECT p.f_code,
+                           (array_agg(m.fc_code ORDER BY substring(m.fc_code FROM 3)::numeric, m.fc_code))[1] AS code
+                    FROM policies p JOIN policy_metadata m USING (workspace_id, policy_number)
+                    WHERE p.workspace_id = :workspace AND btrim(p.f_code, E' \t\r\n') <> ''
+                    GROUP BY p.f_code
+                )
+                UPDATE policy_metadata m SET fc_code = f.code
+                FROM policies p JOIN families f USING (f_code)
+                WHERE p.workspace_id = :workspace AND m.workspace_id = p.workspace_id
+                      AND m.policy_number = p.policy_number
+            """), {"workspace": workspace_id})
     return manifest
 
 

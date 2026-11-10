@@ -71,7 +71,7 @@ export default function PolicyDepositModal({ onClose, notify }: { onClose: () =>
         <h3>Review policy details</h3><dl>{[
           ['Policy number', review.policy.values.policy_number], ['Policyholder', review.policy.values.policy_holder],
           ['Premium', review.policy.values.total_premium], ['Payment mode', review.policy.values.mode],
-          ['Agent code', review.policy.values.agent_code], ['F Code', review.policy.values.f_code],
+          ['Agent code', review.policy.values.agent_code], ['FC Code', review.policy.fc_code ?? ''],
         ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl>
         <div className="deposit-dates"><div><span>Current FUP</span><strong>{review.current_fup_date || '—'}</strong></div><ArrowRight size={20} /><div><span>Next FUP</span><strong>{review.next_fup_date || 'Unavailable'}</strong></div></div>
         {review.can_mark_paid ? <p className="subtle">One {review.interval_label?.toLowerCase()} installment · Advance the saved FUP by {review.months} {review.months === 1 ? 'month' : 'months'}.</p> : <p className="deposit-unavailable" role="status">{review.reason}</p>}

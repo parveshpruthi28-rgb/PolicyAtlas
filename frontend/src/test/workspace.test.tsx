@@ -82,7 +82,7 @@ describe('Policy workspace', () => {
   it('shares the agency selection across policy search, family totals, and overview while leaving files unfiltered', async () => {
     custom = url => {
       if (url.pathname.endsWith('/policies')) return jsonResponse({ total: 30, items: [record] })
-      if (url.pathname.endsWith('/families')) return jsonResponse({ total: 12, items: [{ id: 'family:F001', f_code: 'F001', policy_count: 1, matching_policy_count: 1, total_premium: url.searchParams.has('without_agent_code') ? '45.00' : '123.00', premium_unavailable_count: 0, policies: [{ ...record, matches_search: true, matched_fields: ['policy_holder'] }] }] })
+      if (url.pathname.endsWith('/families')) return jsonResponse({ total: 12, items: [{ id: 'family:F001', fc_code: 'F001', policy_count: 1, matching_policy_count: 1, total_premium: url.searchParams.has('without_agent_code') ? '45.00' : '123.00', premium_unavailable_count: 0, policies: [{ ...record, matches_search: true, matched_fields: ['policy_holder'] }] }] })
     }
     const user = await openWorkspace()
     const selector = screen.getByRole('combobox', { name: 'Agency / Agent code' })
@@ -502,15 +502,15 @@ describe('Policy workspace', () => {
   })
   it('shows whole families, highlights search matches, and edits a relative using the existing policy form', async () => {
     let patched: unknown
-    let moved = false
+    const moved = false
     const matched = { ...record, values: { ...record.values, f_code: 'F001' }, matches_search: true, matched_fields: ['policy_holder'] }
     const relative = { ...record, values: { ...record.values, policy_number: '000456', policy_holder: 'Ravi Relative', f_code: 'F001' }, matches_search: false, matched_fields: [] }
     custom = (url, init) => {
       if (url.pathname.endsWith('/families')) return jsonResponse({ total: moved ? 2 : 1, items: [
-        { id: 'family:F001', f_code: 'F001', policy_count: moved ? 1 : 2, matching_policy_count: 1, policies: moved ? [matched] : [matched, relative] },
-        ...(moved ? [{ id: 'family:F002', f_code: 'F002', policy_count: 1, matching_policy_count: 0, policies: [{ ...relative, values: { ...relative.values, f_code: 'F002' } }] }] : []),
+        { id: 'family:F001', fc_code: 'F001', policy_count: moved ? 1 : 2, matching_policy_count: 1, policies: moved ? [matched] : [matched, relative] },
+        ...(moved ? [{ id: 'family:F002', fc_code: 'F002', policy_count: 1, matching_policy_count: 0, policies: [{ ...relative, values: { ...relative.values, f_code: 'F002' } }] }] : []),
       ] })
-      if (url.pathname.endsWith('/policies/000456') && init.method === 'PATCH') { patched = JSON.parse(init.body as string); moved = true; return jsonResponse(relative) }
+      if (url.pathname.endsWith('/policies/000456') && init.method === 'PATCH') { patched = JSON.parse(init.body as string); return jsonResponse(relative) }
     }
     const user = await openWorkspace()
     await user.click(screen.getByRole('button', { name: 'Family View' }))
@@ -525,17 +525,17 @@ describe('Policy workspace', () => {
     expect(within(family).getByRole('button', { name: '000456' }).closest('tr')).not.toHaveClass('family-match')
     await user.click(within(family).getByRole('button', { name: 'View policy 000456' }))
     await user.click(screen.getByRole('button', { name: 'Edit policy' }))
-    await user.clear(screen.getByLabelText('F. code'))
-    await user.type(screen.getByLabelText('F. code'), 'F002')
+    await user.clear(screen.getByLabelText('Imported F Code'))
+    await user.type(screen.getByLabelText('Imported F Code'), 'F002')
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(patched).toEqual({ expected_version: 7, values: { f_code: 'F002' } }))
-    expect(await screen.findByRole('article', { name: 'Family F002' })).toHaveTextContent('Ravi Relative')
+    expect(await screen.findByRole('article', { name: 'Family F001' })).toHaveTextContent('Ravi Relative')
   })
   it('shows exact family premium totals and clearly labels incomplete totals', async () => {
     custom = url => url.pathname.endsWith('/families') ? jsonResponse({ total: 3, items: [
-      { id: 'family:F001', f_code: 'F001', policy_count: 2, matching_policy_count: 1, total_premium: '9007199254740993.301', premium_unavailable_count: 0, policies: [{ ...record, matches_search: true, matched_fields: [] }] },
-      { id: 'family:F002', f_code: 'F002', policy_count: 3, matching_policy_count: 0, total_premium: '1234.50', premium_unavailable_count: 1, policies: [{ ...record, matches_search: false, matched_fields: [] }] },
-      { id: 'policy:000456', f_code: null, policy_count: 1, matching_policy_count: 0, total_premium: '0.00', premium_unavailable_count: 1, policies: [{ ...record, values: { ...record.values, policy_number: '000456' }, matches_search: false, matched_fields: [] }] },
+      { id: 'family:F001', fc_code: 'F001', policy_count: 2, matching_policy_count: 1, total_premium: '9007199254740993.301', premium_unavailable_count: 0, policies: [{ ...record, matches_search: true, matched_fields: [] }] },
+      { id: 'family:F002', fc_code: 'F002', policy_count: 3, matching_policy_count: 0, total_premium: '1234.50', premium_unavailable_count: 1, policies: [{ ...record, matches_search: false, matched_fields: [] }] },
+      { id: 'policy:000456', fc_code: null, policy_count: 1, matching_policy_count: 0, total_premium: '0.00', premium_unavailable_count: 1, policies: [{ ...record, values: { ...record.values, policy_number: '000456' }, matches_search: false, matched_fields: [] }] },
     ] }) : undefined
     const user = await openWorkspace()
     await user.click(screen.getByRole('button', { name: 'Family View' }))
@@ -545,12 +545,12 @@ describe('Policy workspace', () => {
     const partial = screen.getByRole('article', { name: 'Family F002' })
     expect(within(partial).getByText('1,234.50')).toBeVisible()
     expect(within(partial).getByText('1 policy without numeric premium · Partial total')).toBeVisible()
-    const unavailable = screen.getByRole('article', { name: 'No F Code · 000456' })
+    const unavailable = screen.getByRole('article', { name: 'No FC Code · 000456' })
     expect(within(unavailable).getByText('1 policy without numeric premium · Total unavailable')).toBeVisible()
     expect(unavailable.querySelector('.family-premium strong')).toHaveTextContent('—')
   })
   it('sends family search, archive inclusion, and family pagination to the backend', async () => {
-    custom = (url) => url.pathname.endsWith('/families') ? jsonResponse({ total: 6, items: [{ id: 'family:F001', f_code: 'F001', policy_count: 1, matching_policy_count: 1, policies: [{ ...record, matches_search: true, matched_fields: ['email'] }] }] }) : undefined
+    custom = (url) => url.pathname.endsWith('/families') ? jsonResponse({ total: 6, items: [{ id: 'family:F001', fc_code: 'F001', policy_count: 1, matching_policy_count: 1, policies: [{ ...record, matches_search: true, matched_fields: ['email'] }] }] }) : undefined
     const user = await openWorkspace()
     await user.click(screen.getByRole('button', { name: 'Family View' }))
     await user.type(screen.getByLabelText('Search families'), 'asha@example.com')
@@ -577,18 +577,18 @@ describe('Policy workspace', () => {
       if (!url.pathname.endsWith('/families')) return
       if (failed) return jsonResponse({ detail: 'Database is unavailable' }, 503)
       if (url.searchParams.get('search')) return jsonResponse({ total: 0, items: [] })
-      return jsonResponse({ total: 2, items: ['000123', '000456'].map(number => ({ id: `policy:${number}`, f_code: null, policy_count: 1, matching_policy_count: 0, policies: [{ ...record, values: { ...record.values, policy_number: number }, matches_search: false, matched_fields: [] }] })) })
+      return jsonResponse({ total: 2, items: ['000123', '000456'].map(number => ({ id: `policy:${number}`, fc_code: null, policy_count: 1, matching_policy_count: 0, policies: [{ ...record, values: { ...record.values, policy_number: number }, matches_search: false, matched_fields: [] }] })) })
     }
     const user = await openWorkspace()
     await user.click(screen.getByRole('button', { name: 'Family View' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Database is unavailable')
     failed = false
     await user.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByRole('article', { name: 'No F Code · 000123' })).toBeVisible()
-    expect(screen.getByRole('article', { name: 'No F Code · 000456' })).toBeVisible()
+    expect(await screen.findByRole('article', { name: 'No FC Code · 000123' })).toBeVisible()
+    expect(screen.getByRole('article', { name: 'No FC Code · 000456' })).toBeVisible()
     await user.type(screen.getByLabelText('Search families'), 'missing')
     expect(await screen.findByText('No matching families')).toBeVisible()
-    expect(screen.queryByRole('article', { name: 'No F Code · 000123' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('article', { name: 'No FC Code · 000123' })).not.toBeInTheDocument()
   })
 })
 describe('Upload boundaries', () => {

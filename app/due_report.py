@@ -37,7 +37,7 @@ from app.schemas import POLICY_FIELDS
 DEFAULT_COLUMNS = "policy_number,policy_holder,plan,fup_date,total_premium,mode,mobile,status"
 FAMILY_COLUMNS = "policy_holder,date_of_birth,mobile,policy_number,agent_code,commencement_date,plan,term,sum_assured,mode,fup_date,total_premium"
 LABELS = {field: field.replace("_", " ").capitalize() for field in POLICY_FIELDS} | {
-    "policy_holder": "Policyholder", "date_of_birth": "DOB", "f_code": "F Code",
+    "policy_holder": "Policyholder", "date_of_birth": "DOB", "f_code": "Imported F Code", "fc_code": "FC Code",
     "fup_date": "FUP date", "commencement_date": "Com. date", "agent_code": "Ag. Cd.",
     "sum_assured": "Sum assd.", "total_premium": "Premium", "mode": "Mode", "status": "Status",
 }
@@ -250,7 +250,7 @@ def draw_header(canvas, doc, *, result, columns, widths, scope, generated, secti
 def policy_cells(policy, columns, size):
     status = policy.get("status") or calculate_status(policy["values"], policy["metadata"].get("manual_status"))["status"]
     return [paragraph(
-        STATUS_LABELS[status] if field == "status" else policy["values"][field],
+        STATUS_LABELS[status] if field == "status" else policy["fc_code"] if field == "fc_code" else policy["values"][field],
         align=TA_RIGHT if "premium" in field or field == "sum_assured" else
               TA_LEFT if field in {"policy_holder", "address", "nominee", "email"} else TA_CENTER,
         size=size,
@@ -306,7 +306,7 @@ def due_document(result: dict, columns: list[str], options: dict, *, view="polic
             story.append(table)
             continue
         for family in families:
-            code = family["f_code"] or "No F Code"
+            code = family["fc_code"] or "No FC Code"
             heading = (code[:120] + ("..." if len(code) > 120 else "")) + "  |  " + family["name"][:120]
             rows = [[paragraph(heading, bold=True, size=10)] + [""] * (len(fields) - 1)]
             rows.extend(policy_cells(policy, fields, BODY_SIZE) for policy in family["policies"])

@@ -18,7 +18,7 @@ def agency_policies(client):
         ("008", "%_", "Literal wildcard", "9"),
         ("009", "ARCHIVED", "Archive only", "50"),
     ]:
-        create(client, number, agent_code=code, policy_holder=name, f_code="F001", total_premium=premium)
+        create(client, number, agent_code=code, policy_holder=name, family="fc001", total_premium=premium)
     assert client.delete("/api/v1/policies/009?expected_version=1").status_code == 200
 
 
@@ -36,9 +36,9 @@ def test_empty_agent_options(client):
 
 def test_manual_others_policies_are_saved_and_filtered_separately(client):
     saved = create(client, "MISC001", agent_code="Others", policy_holder="Miscellaneous policy",
-                   f_code="F001", total_premium="00125.00")
-    create(client, "AGENCY001", agent_code="0007", f_code="F001", total_premium="500")
-    create(client, "BLANK001", agent_code="", f_code="F001", total_premium="50")
+                   family="fc001", total_premium="00125.00")
+    create(client, "AGENCY001", agent_code="0007", family="fc001", total_premium="500")
+    create(client, "BLANK001", agent_code="", family="fc001", total_premium="50")
     assert saved["values"]["agent_code"] == "Others"
     assert client.get("/api/v1/policies/MISC001").json()["values"]["total_premium"] == "00125.00"
     assert client.get("/api/v1/agent-codes").json() == {"items": ["0007", "Others"], "has_unassigned": True}

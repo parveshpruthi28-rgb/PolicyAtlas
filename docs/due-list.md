@@ -35,18 +35,18 @@ with policy number as a stable tie-breaker. FUP, policy number, and policyholder
 headers can change the sort order.
 
 Choose **Policy view** (the default) for the existing policy table or **Family view**
-for due policies grouped by F Code. Both views share the applied dates, agency,
+for due policies grouped by FC Code. Both views share the applied dates, agency,
 search, payment mode, commission source, archive setting, and sorting. Switching
 views resets pagination while keeping those filters. Each view keeps its own
 column selections. Family headers can sort by policy number, policyholder, or FUP.
 
 Family view defaults to twelve separate columns: Policyholder, Date of birth,
 Mobile, Policy number, Agent code, Commencement date, Plan, Term, Sum assured,
-Payment mode, FUP date, and Total premium. Each group shows its F Code, first
+Payment mode, FUP date, and Total premium. Each group shows its FC Code, first
 matching policyholder as a heading, distinct phone numbers and addresses, and
 premium subtotal. Only policies matching the period and all filters contribute;
 this view does not expand to nonmatching relatives like the general Family View.
-Blank F Codes remain separate individual policy groups. Family order follows the
+New policies begin in separate FC families until manually assigned to a shared code. Family order follows the
 first matching policy in the applied sort; policies within each family keep that
 sort. Pagination selects complete families rather than splitting a family's rows.
 Non-numeric or blank premiums are excluded and clearly flagged as partial or
@@ -134,7 +134,7 @@ Authenticated `GET /api/v1/due-list/payment-modes` returns saved mode choices as
 Authenticated `GET /api/v1/due-list/families` accepts the same filter and sort
 parameters. `offset` and `limit` apply to complete families (default 0/25, maximum
 200). `total` is the family count; `policy_total` is the matching policy count.
-Each family includes `id`, `f_code`, `name`, `policies`, `policy_count`, `phones`,
+Each family includes `id`, `fc_code`, `name`, `policies`, `policy_count`, `phones`,
 `addresses`, `total_premium`, and `premium_unavailable_count`. All queries remain
 restricted to the current user's register.
 

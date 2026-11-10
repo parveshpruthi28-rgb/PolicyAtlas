@@ -50,6 +50,7 @@ ManualStatus = Literal["surrender", "death_claim"] | None
 class PolicyCreate(PolicyValues):
     manual_status: ManualStatus = None
     fpr_import_id: UUID | None = None
+    fc_code: str | None = Field(default=None, pattern=r"^fc[0-9]{3,19}$", max_length=21)
 
 
 class PolicyPatch(BaseModel):
@@ -158,7 +159,28 @@ class FCodeTransferRequest(BaseModel):
         return value
 
 
-class ChooseFamilyHeadRequest(TransferPolicySelection):
+class FCTransferSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    policy_number: PolicyNumber
+    expected_version: int = Field(ge=1, strict=True)
+    expected_fc_code: str = Field(pattern=r"^fc[0-9]{3,19}$", max_length=21)
+
+
+class FCCodeTransferRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    destination_fc_code: str = Field(pattern=r"^fc[0-9]{3,19}$", max_length=21)
+    policies: list[FCTransferSelection] = Field(min_length=1, max_length=500)
+    destination_policy: FCTransferSelection | None = None
+
+    @field_validator("destination_fc_code")
+    @classmethod
+    def valid_fc_number(cls, value: str) -> str:
+        if not 0 < int(value[2:]) <= 9223372036854775807:
+            raise ValueError("FC Code number is out of range")
+        return value
+
+
+class ChooseFamilyHeadRequest(FCTransferSelection):
     expected_head_revision: str | None = Field(max_length=36)
 
 
@@ -174,3 +196,17 @@ class FCodeTransferResult(BaseModel):
     updated: int
     unchanged: int
     policies: list[FCodeTransferItem]
+
+
+class FCCodeTransferItem(BaseModel):
+    policy_number: str
+    from_fc_code: str
+    to_fc_code: str
+    version: int
+
+
+class FCCodeTransferResult(BaseModel):
+    destination_fc_code: str
+    updated: int
+    unchanged: int
+    policies: list[FCCodeTransferItem]

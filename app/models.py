@@ -116,8 +116,8 @@ class FamilyHead(WorkspaceOwned, Base):
         String(36), ForeignKey("workspaces.id"), primary_key=True,
         default=DEFAULT_WORKSPACE_ID, server_default=DEFAULT_WORKSPACE_ID,
     )
-    # Hash the index key so even a 10,000-character source code fits PostgreSQL's
-    # index-entry limit. Keep the exact original code separately for comparison.
+    # Legacy column names retained for backup compatibility. From migration 0009,
+    # these store the shared FC Code and its hash, rather than imported F Code.
     f_code_key: Mapped[str] = mapped_column(
         String(64), primary_key=True,
         default=lambda context: hashlib.sha256(context.get_current_parameters()["f_code"].encode()).hexdigest(),
@@ -207,7 +207,7 @@ class ImportRow(WorkspaceOwned, Base):
 class PolicyMetadata(WorkspaceOwned, Base):
     __tablename__ = "policy_metadata"
     __table_args__ = (
-        UniqueConstraint("workspace_id", "fc_code", name="uq_policy_fc_code"),
+        Index("ix_policy_family_fc_code", "workspace_id", "fc_code"),
         CheckConstraint("fc_code ~ '^fc[0-9]{3,19}$' AND substring(fc_code FROM 3)::numeric > 0", name="ck_policy_fc_code"),
         CheckConstraint("manual_status IS NULL OR manual_status IN ('surrender', 'death_claim')", name="ck_policy_manual_status"),
         ForeignKeyConstraint(

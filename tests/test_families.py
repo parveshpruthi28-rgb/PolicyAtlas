@@ -1,4 +1,5 @@
 import pytest
+from sqlalchemy import text
 
 from app.schemas import POLICY_FIELDS
 
@@ -6,9 +7,15 @@ pytestmark = pytest.mark.integration
 ENDPOINT = "/api/v1/families"
 
 
-def create(client, number, **values):
+def create(client, number, *, family=None, **values):
     response = client.post("/api/v1/policies", json={"policy_number": number, **values})
     assert response.status_code == 201, response.text
+    if family:
+        # Explicit fixture family assignment, separate from imported F Code.
+        with client.app.state.engine.begin() as connection:
+            connection.execute(text("UPDATE policy_metadata SET fc_code = :code WHERE policy_number = :number AND workspace_id = :workspace"),
+                               {"code": family, "number": number, "workspace": response.json().get("workspace_id", "00000000-0000-0000-0000-000000000001")})
+        return client.get(f"/api/v1/policies/{number}").json()
     return response.json()
 
 
@@ -24,21 +31,21 @@ def numbers(group):
 
 @pytest.fixture
 def household(client):
-    create(client, "001", f_code="F001", policy_holder="Asha", mobile="+91 (98765)-43210",
+    create(client, "001", family="fc001", policy_holder="Asha", mobile="+91 (98765)-43210",
            address="Green Lane", total_premium="00123.00")
-    create(client, "002", f_code="F001", policy_holder="Ravi", mobile="000001")
-    create(client, "003", f_code="F002", policy_holder="Asha Other")
+    create(client, "002", family="fc001", policy_holder="Ravi", mobile="000001")
+    create(client, "003", family="fc002", policy_holder="Asha Other")
     create(client, "004", policy_holder="Asha Unlinked")
     create(client, "005", policy_holder="Unrelated Unlinked")
-    create(client, "006", f_code=" \t\n", policy_holder="Whitespace Code")
+    create(client, "006",  policy_holder="Whitespace Code")
 
 
 def test_matching_policy_expands_family_and_keeps_unlinked_records_separate(client, household):
     result = families(client, search="aShA")
     assert result["total"] == 3
     groups = {group["id"]: group for group in result["items"]}
-    assert set(groups) == {"family:F001", "family:F002", "policy:004"}
-    family = groups["family:F001"]
+    assert set(groups) == {"family:fc001", "family:fc002", "family:fc004"}
+    family = groups["family:fc001"]
     assert numbers(family) == {"001", "002"}
     assert family["policy_count"] == 2 and family["matching_policy_count"] == 1
     matched, relative = family["policies"]
@@ -46,16 +53,16 @@ def test_matching_policy_expands_family_and_keeps_unlinked_records_separate(clie
     assert matched["matched_fields"] == ["policy_holder"]
     assert matched["values"]["total_premium"] == "00123.00"
     assert relative["matches_search"] is False and relative["matched_fields"] == []
-    assert groups["policy:004"]["f_code"] is None
-    assert numbers(groups["policy:004"]) == {"004"}
+    assert groups["family:fc004"]["fc_code"] == "fc004"
+    assert numbers(groups["family:fc004"]) == {"004"}
 
 
 @pytest.mark.parametrize("field", POLICY_FIELDS)
 def test_every_policy_field_can_find_the_entire_family(client, field):
-    values = {"f_code": "F001", field: "Needle"}
+    values = {"f_code": "Imported", field: "Needle"}
     number = values.pop("policy_number", "001")
-    create(client, number, **values)
-    create(client, "002", f_code=values["f_code"], policy_holder="Relative")
+    create(client, number, family="fc001", **values)
+    create(client, "002", family="fc001", policy_holder="Relative")
     result = families(client, search="needle")
     assert result["total"] == 1
     assert numbers(result["items"][0]) == {number, "002"}
@@ -66,7 +73,7 @@ def test_every_policy_field_can_find_the_entire_family(client, field):
 @pytest.mark.parametrize("search", ["9876543210", "(98765) 43210", "+91-98765-43210", "001"])
 def test_phone_formatting_and_policy_number_search(client, household, search):
     result = families(client, search=search)
-    family = next(group for group in result["items"] if group["f_code"] == "F001")
+    family = next(group for group in result["items"] if group["fc_code"] == "fc001")
     assert numbers(family) == {"001", "002"}
     assert family["matching_policy_count"] >= 1
 
@@ -76,7 +83,7 @@ def test_browsing_and_pagination_keep_whole_families(client, household):
     assert result["total"] == 5
     assert sum(group["policy_count"] for group in result["items"]) == 6
     assert all(not policy["matches_search"] for group in result["items"] for policy in group["policies"])
-    assert numbers(next(group for group in result["items"] if group["id"] == "policy:006")) == {"006"}
+    assert numbers(next(group for group in result["items"] if group["id"] == "family:fc006")) == {"006"}
     pages = [families(client, search="Asha", limit=1, offset=offset) for offset in range(3)]
     assert all(page["total"] == 3 and len(page["items"]) == 1 for page in pages)
     assert len({page["items"][0]["id"] for page in pages}) == 3
@@ -84,18 +91,18 @@ def test_browsing_and_pagination_keep_whole_families(client, household):
     assert families(client, offset=100)["items"] == []
 
 
-def test_family_code_comparison_is_exact_and_preserves_source_text(client):
-    for number, code in [("001", "F001"), ("002", "f001"), ("003", "F001 "), ("004", "family:F001")]:
+def test_imported_codes_do_not_control_family_membership(client):
+    for number, code in [("001", "F001"), ("002", "F001"), ("003", "F001 "), ("004", "family:F001")]:
         create(client, number, f_code=code)
-    result = families(client, search="001")
-    assert result["total"] == 4  # Search is case-insensitive; family membership is exact.
+    result = families(client)
+    assert result["total"] == 4
     assert all(group["policy_count"] == 1 for group in result["items"])
-    assert {group["f_code"] for group in result["items"]} == {"F001", "f001", "F001 ", "family:F001"}
+    assert {group["fc_code"] for group in result["items"]} == {"fc001", "fc002", "fc003", "fc004"}
 
 
 def test_archived_match_does_not_expose_family_unless_requested(client):
-    create(client, "001", f_code="F001", policy_holder="Archived match")
-    create(client, "002", f_code="F001", policy_holder="Active relative")
+    create(client, "001", family="fc001", policy_holder="Archived match")
+    create(client, "002", family="fc001", policy_holder="Active relative")
     assert client.delete("/api/v1/policies/001?expected_version=1").status_code == 200
     assert families(client, search="Archived match")["total"] == 0
     active = families(client, search="Active relative")["items"][0]
@@ -107,8 +114,8 @@ def test_archived_match_does_not_expose_family_unless_requested(client):
 
 
 def test_search_wildcards_are_literal_and_no_results_are_empty(client):
-    create(client, "001", f_code="F001", address=r"100%_literal\text")
-    create(client, "002", f_code="F002", address="100ABliteral text")
+    create(client, "001", family="fc001", address=r"100%_literal\text")
+    create(client, "002", family="fc002", address="100ABliteral text")
     assert families(client, search="%_")["total"] == 1
     assert families(client, search=r"\text")["total"] == 1
     assert families(client, search="' OR true --")["items"] == []
@@ -116,9 +123,7 @@ def test_search_wildcards_are_literal_and_no_results_are_empty(client):
 
 
 def test_family_results_follow_policy_edits(client, household):
-    assert client.patch("/api/v1/policies/002", json={
-        "expected_version": 1, "values": {"f_code": "F002"},
-    }).status_code == 200
+    assert client.post("/api/v1/fc-code-transfers", json={"destination_fc_code": "fc002", "policies": [{"policy_number": "002", "expected_version": 1, "expected_fc_code": "fc001"}]}).status_code == 200
     assert numbers(families(client, search="Green Lane")["items"][0]) == {"001"}
     assert numbers(families(client, search="Ravi")["items"][0]) == {"002", "003"}
 
@@ -134,10 +139,10 @@ def test_family_parameters_are_bounded(client, params):
 
 
 def test_family_premium_sums_all_relatives_without_changing_source_text(client):
-    create(client, "001", f_code="F001", policy_holder="Find me", total_premium="00123.10")
-    create(client, "002", f_code="F001", total_premium="1,23,456.20")
-    create(client, "003", f_code="F001", total_premium="0.001")
-    create(client, "004", f_code="F002", total_premium="999.00")
+    create(client, "001", family="fc001", policy_holder="Find me", total_premium="00123.10")
+    create(client, "002", family="fc001", total_premium="1,23,456.20")
+    create(client, "003", family="fc001", total_premium="0.001")
+    create(client, "004", family="fc002", total_premium="999.00")
     group = families(client, search="Find me", limit=1)["items"][0]
     assert group["total_premium"] == "123579.301"
     assert group["premium_unavailable_count"] == 0
@@ -147,22 +152,20 @@ def test_family_premium_sums_all_relatives_without_changing_source_text(client):
     assert client.delete("/api/v1/policies/002?expected_version=1").status_code == 200
     assert families(client, search="Find me")["items"][0]["total_premium"] == "123.101"
     assert families(client, search="Find me", include_archived=True)["items"][0]["total_premium"] == "123579.301"
-    assert client.patch("/api/v1/policies/003", json={
-        "expected_version": 1, "values": {"f_code": "F002"},
-    }).status_code == 200
+    assert client.post("/api/v1/fc-code-transfers", json={"destination_fc_code": "fc002", "policies": [{"policy_number": "003", "expected_version": 1, "expected_fc_code": "fc001"}]}).status_code == 200
     assert families(client, search="Find me")["items"][0]["total_premium"] == "123.10"
 
 
 def test_unavailable_premiums_are_flagged_and_blank_fcodes_stay_separate(client):
     amounts = ["10.10", "1,234.20", "", "N/A", "NaN", "Infinity", "1e3", "12,34", "1.2.3"]
     for index, amount in enumerate(amounts):
-        create(client, str(index), f_code="F001", total_premium=amount)
-    group = families(client, search="F001")["items"][0]
+        create(client, str(index), family="fc001", total_premium=amount)
+    group = families(client, search="fc001")["items"][0]
     assert group["total_premium"] == "1244.30"
     assert group["premium_unavailable_count"] == 7
     create(client, "blank1", total_premium="50")
     create(client, "blank2", total_premium="unknown")
     groups = {g["id"]: g for g in families(client)["items"]}
-    assert groups["policy:blank1"]["total_premium"] == "50.00"
-    assert groups["policy:blank2"]["total_premium"] == "0.00"
-    assert groups["policy:blank2"]["premium_unavailable_count"] == 1
+    assert groups["family:" + client.get("/api/v1/policies/blank1").json()["fc_code"]]["total_premium"] == "50.00"
+    assert groups["family:" + client.get("/api/v1/policies/blank2").json()["fc_code"]]["total_premium"] == "0.00"
+    assert groups["family:" + client.get("/api/v1/policies/blank2").json()["fc_code"]]["premium_unavailable_count"] == 1

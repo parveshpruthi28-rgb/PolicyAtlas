@@ -49,6 +49,8 @@ from app.schemas import (
     DeleteAllPoliciesRequest,
     DeleteAllPoliciesResult,
     DiscardImportResult,
+    FCCodeTransferRequest,
+    FCCodeTransferResult,
     FCodeTransferRequest,
     FCodeTransferResult,
     PolicyCreate,
@@ -73,7 +75,12 @@ from app.services import (
     upload_response,
 )
 from app.storage import FileStorage, StorageError
-from app.transfers import transfer_candidates, transfer_fcode
+from app.transfers import (
+    fc_transfer_candidates,
+    transfer_candidates,
+    transfer_fc_code,
+    transfer_fcode,
+)
 from app.workspace_backup import register_backup_routes
 from app.workspace_session import WorkspaceSession
 from app.workspaces import WorkspaceDep, register_workspace_routes
@@ -424,10 +431,10 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
     @application.get("/api/v1/family-members", tags=["families"])
     def list_family_members(
         session: SessionDep, actor: UserDep,
-        f_code: str = Query(..., max_length=10000),
+        fc_code: str = Query(..., max_length=10000),
         offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200),
     ):
-        return family_members(session, f_code=f_code, offset=offset, limit=limit)
+        return family_members(session, fc_code=fc_code, offset=offset, limit=limit)
 
     @application.get(
         "/api/v1/due-list", tags=["policies"],
@@ -628,11 +635,11 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         session: SessionDep, actor: UserDep,
         name: str = Query("", max_length=200),
         policy_number: str = Query("", max_length=100),
-        f_code: str = Query("", max_length=200),
+        fc_code: str = Query("", max_length=200),
         offset: int = Query(0, ge=0), limit: int = Query(10, ge=1, le=50),
     ):
         return family_search(session, search="", include_archived=False, offset=offset, limit=limit,
-                             name=name, policy_number=policy_number, f_code=f_code, head_candidates=True)
+                             name=name, policy_number=policy_number, fc_code=fc_code, head_candidates=True)
 
     @application.post("/api/v1/family-heads", tags=["families"])
     def save_family_head(body: ChooseFamilyHeadRequest, session: SessionDep, actor: UserDep):
@@ -651,12 +658,31 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
             f_code=f_code, without_fcode=without_fcode, offset=offset, limit=limit)
 
     @application.post(
-        "/api/v1/fcode-transfers", tags=["families"], response_model=FCodeTransferResult,
-        summary="Transfer selected policies to an existing or new F Code",
-        description="Changes only F Code, with policy audit history and version checks. All selected policies must be active. An optional destination policy validates an existing family selection. The transfer is atomic.",
+        "/api/v1/fcode-transfers", tags=["families"], response_model=FCodeTransferResult, deprecated=True,
+        summary="Edit imported source F Codes (legacy)",
+        description="Changes only the imported source F Code. Family membership uses FC Code; use /fc-code-transfers to move families. Version checks and audit history apply atomically.",
     )
     def transfer_family(body: FCodeTransferRequest, session: SessionDep, actor: UserDep):
         return transfer_fcode(session, body, actor)
+
+    @application.get("/api/v1/fc-code-transfers/candidates", tags=["families"])
+    def fc_code_candidates(
+        session: SessionDep, actor: UserDep,
+        name: str = Query("", max_length=200),
+        policy_number: str = Query("", max_length=100),
+        fc_code: str | None = Query(None, max_length=10000),
+        offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100),
+    ):
+        return fc_transfer_candidates(session, name=name, policy_number=policy_number,
+            fc_code=fc_code, offset=offset, limit=limit)
+
+    @application.post(
+        "/api/v1/fc-code-transfers", tags=["families"], response_model=FCCodeTransferResult,
+        summary="Transfer selected policies to an existing or new FC Code",
+        description="Changes only FC Code, with policy audit history and version checks. All selected policies must be active. An optional destination policy validates an existing family selection. The transfer is atomic.",
+    )
+    def transfer_fc_family(body: FCCodeTransferRequest, session: SessionDep, actor: UserDep):
+        return transfer_fc_code(session, body, actor)
 
     @application.get("/api/v1/policy-deposits/candidates", tags=["policies"])
     def policy_deposit_candidates(
@@ -682,9 +708,12 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         lock_policy(session, body.policy_number)
         if session.scalar(select(Policy).where(Policy.policy_number == body.policy_number)):
             raise HTTPException(409, "Policy number already exists, possibly archived")
-        policy = Policy(**body.model_dump(exclude={"manual_status", "fpr_import_id"}))
+        policy = Policy(**body.model_dump(exclude={"manual_status", "fpr_import_id", "fc_code"}))
+        if body.fc_code is not None and session.scalar(select(PolicyMetadata.policy_number).where(
+                PolicyMetadata.fc_code == body.fc_code, PolicyMetadata.deleted_at.is_(None)).limit(1)) is None:
+            raise HTTPException(422, "Choose an existing active FC Code or leave it blank for a new family")
         metadata = PolicyMetadata(policy_number=body.policy_number, manual_status=body.manual_status,
-                                  last_import_id=fpr.id if fpr else None)
+                                  last_import_id=fpr.id if fpr else None, **({"fc_code": body.fc_code} if body.fc_code else {}))
         session.add(policy)
         session.flush()
         session.add(metadata)

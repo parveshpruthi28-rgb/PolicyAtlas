@@ -132,7 +132,7 @@ def test_exported_records_can_restore_policies_imports_and_history(client, accou
     before = client.get("/api/v1/policies/000000001", headers=accounts("bob")).json()
     choice = client.post("/api/v1/family-heads", headers=accounts("bob"), json={
         "policy_number": "000000001", "expected_version": before["metadata"]["version"],
-        "expected_f_code": before["values"]["f_code"], "expected_head_revision": None,
+        "expected_fc_code": before["fc_code"], "expected_head_revision": None,
     })
     assert choice.status_code == 200, choice.text
     before_history = client.get("/api/v1/policies/000000001/history", headers=accounts("bob")).json()

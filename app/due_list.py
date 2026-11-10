@@ -103,6 +103,7 @@ def due_policies(
             Policy.policy_number.icontains(search, autoescape=True)
             | Policy.policy_holder.icontains(search, autoescape=True)
             | Policy.mobile.contains(search, autoescape=True)
+            | PolicyMetadata.fc_code.icontains(search, autoescape=True)
         )
     if mode is not None:
         predicates.append(Policy.mode == mode)

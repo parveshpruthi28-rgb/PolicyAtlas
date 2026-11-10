@@ -7,9 +7,10 @@ saving. Existing policies use the separate **Actions → Upload FPR** flow, whic
 fills only blank fields. See [FPR uploads](fpr-uploads.md) for supported fields,
 FUP day calculation, agency code, premiums, and review rules.
 
-**FC Code** is assigned automatically when saving and cannot be edited. It is
-separate from **F Code**, which you enter to group family members. See
-[FC Codes](fc-codes.md) for numbering, migration, and import behavior.
+**FC Code** groups policies into families. Leave it blank to allocate a new
+family when saving, or enter an existing FC Code to join that family. Saved
+policies move through **Actions → Transfer FC Code**. **Imported F Code** is
+retained separately as document data. See [FC Codes](fc-codes.md).
 
 - **Payment mode** offers M, Q, H, Y, their MLY/QLY/HLY/YLY variants, SINGLE,
   and any other mode already saved in your register (including archived policies).
@@ -24,8 +25,7 @@ separate from **F Code**, which you enter to group family members. See
 
 ## Reuse a family member's details
 
-1. Enter the family's exact **F. code**. Matching is case-sensitive and preserves
-   spaces, as in Family View. Suggestions include active policies across all
+1. Enter the family's exact **FC Code**, such as `fc001`. Suggestions include active policies across all
    agencies in your private register.
 2. Open **Existing family member** and select the person to reuse. Options show
    their name, saved date of birth when present, and a reference policy number.
@@ -42,18 +42,17 @@ once. Different contact details remain separate options with their reference
 policy numbers, so the app does not silently merge conflicting contacts. For
 large families, **Load more members** reveals subsequent suggestions.
 
-Changing the F Code clears copied fields that have not been manually edited.
+Changing the FC Code clears copied fields that have not been manually edited.
 Manual edits are preserved. Choosing the manual-entry dropdown option keeps the
-current form values for further editing. A new or unmatched F Code still allows
-manual entry of a new member.
+current form values for further editing. You can enter a new member manually in an existing family. For a new family,
+leave FC Code blank; an unmatched code is rejected.
 
 ## API and deployment
 
 - `GET /api/v1/payment-modes` returns distinct nonblank saved mode strings.
-- `GET /api/v1/family-members?f_code=F001` returns matching active member/contact
+- `GET /api/v1/family-members?fc_code=fc001` returns matching active member/contact
   snapshots with `total`, `offset`, `limit`, and `items`. The default page size is
   50; `limit` accepts 1–200. All requests require normal workspace authentication.
 - The existing `GET /api/v1/agent-codes` supplies agency choices.
 
-Deploy the updated backend and frontend together. This feature adds read-only
-lookup endpoints and form controls; it requires no new database migration.
+Deploy the updated backend and frontend together. Apply migration **0009** for FC family grouping; see [FC Codes](fc-codes.md).

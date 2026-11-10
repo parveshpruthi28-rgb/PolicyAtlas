@@ -59,7 +59,7 @@ def scope_writes(session, flush_context, instances):
     invalidated = []
     for record in session.dirty:
         state = inspect(record)
-        if isinstance(record, Policy) and state.attrs.f_code.history.has_changes():
+        if isinstance(record, PolicyMetadata) and state.attrs.fc_code.history.has_changes():
             invalidated.append(record.policy_number)
         elif (isinstance(record, PolicyMetadata) and record.deleted_at is not None
               and state.attrs.deleted_at.history.has_changes()):

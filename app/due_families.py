@@ -7,10 +7,10 @@ def due_families(policies: list[dict]) -> list[dict]:
     groups = {}
     for policy in policies:
         values = policy["values"]
-        code = values["f_code"]
+        code = policy["fc_code"]
         key = "family:" + code if code.strip() else "policy:" + values["policy_number"]
         group = groups.setdefault(key, {
-            "id": key, "f_code": code if code.strip() else None,
+            "id": key, "fc_code": code if code.strip() else None,
             "name": values["policy_holder"], "policies": [],
         })
         group["policies"].append(policy)

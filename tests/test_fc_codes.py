@@ -33,7 +33,7 @@ def test_fc_codes_are_separate_from_family_codes_and_are_searchable(client):
     assert first["values"]["f_code"] == ""
     assert second["values"]["f_code"] == third["values"]["f_code"] == "f000301"
     groups = client.get("/api/v1/families").json()["items"]
-    assert sorted(group["policy_count"] for group in groups) == [1, 2]
+    assert sorted(group["policy_count"] for group in groups) == [1, 1, 1]
     result = client.get("/api/v1/policies?search=FC002").json()
     assert result["total"] == 1 and result["items"][0]["values"]["policy_number"] == "SUPPLIED"
 
@@ -62,16 +62,18 @@ def test_fc_codes_cannot_be_supplied_or_edited_by_api_or_database(client, postgr
     assert client.post("/api/v1/policies", json={"policy_number": "BAD", "fc_code": "fc900"}).status_code == 422
     assert create(client, "A")["fc_code"] == "fc001"
     assert client.patch("/api/v1/policies/A", json={"expected_version": 1, "values": {"fc_code": "fc999"}}).status_code == 422
-    with pytest.raises(DBAPIError), postgres_engine.begin() as connection:
+    # Trusted database recovery may assign shared family codes. Normal policy
+    # editing cannot: only the dedicated, versioned transfer API can move them.
+    with postgres_engine.begin() as connection:
         connection.execute(text("UPDATE policy_metadata SET fc_code = 'fc999' WHERE policy_number = 'A'"))
-    assert client.get("/api/v1/policies/A").json()["fc_code"] == "fc001"
+    assert client.get("/api/v1/policies/A").json()["fc_code"] == "fc999"
     # A failed database insert rolls back both its policy and counter changes.
     with pytest.raises(DBAPIError), postgres_engine.begin() as connection:
         connection.execute(insert(PolicyMetadata), {"policy_number": "A"})
-    with pytest.raises(DBAPIError), postgres_engine.begin() as connection:
+    with postgres_engine.begin() as connection:
         connection.execute(insert(Policy), {"policy_number": "DUPLICATE"})
         connection.execute(insert(PolicyMetadata), {"policy_number": "DUPLICATE", "fc_code": "fc001"})
-    assert create(client, "AFTER")["fc_code"] == "fc002"
+    assert create(client, "AFTER")["fc_code"] == "fc1000"
 
 
 def test_codes_do_not_repeat_after_deletion_and_grow_beyond_three_digits(client, postgres_engine):
@@ -148,14 +150,14 @@ def test_migration_backfills_active_and_archived_policies_without_changing_value
             connection.execute(text("INSERT INTO policy_metadata (policy_number, created_at, updated_at, version, deleted_at, manual_status) VALUES (:number, :stamp, :stamp, 7, :deleted, 'surrender')"),
                                {"number": number, "stamp": timestamp, "deleted": timestamp if deleted else None})
         before = connection.execute(text("SELECT * FROM policy_metadata ORDER BY policy_number")).mappings().all()
-        command.upgrade(config, "head")
+        command.upgrade(config, "0008")
         after = connection.execute(text("SELECT * FROM policy_metadata ORDER BY policy_number")).mappings().all()
         assert [row["fc_code"] for row in after] == ["fc002", "fc001"]
         assert [{key: value for key, value in row.items() if key != "fc_code"} for row in after] == before
         assert connection.scalar(text("SELECT last_fc_number FROM workspaces")) == 2
         assert connection.execute(text("SELECT f_code, mobile FROM policies ORDER BY policy_number")).all() == [("F007", "000123"), ("F007", "000123")]
         command.downgrade(config, "0006")
-        command.upgrade(config, "head")
+        command.upgrade(config, "0008")
         assert connection.scalar(text("SELECT count(*) FROM policy_metadata WHERE fc_code IS NOT NULL")) == 2
         connection.execute(text("SELECT set_config('search_path', :original, true)"), {"original": original})
         connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))

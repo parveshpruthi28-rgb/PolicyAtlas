@@ -20,7 +20,7 @@ let modesResponse: () => Response
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-15T09:00:00Z'))
-  familyResponse = () => response({ total: 1, policy_total: 1, unavailable_fup_count: 2, items: [{ id: 'family:F001', f_code: 'F001', name: 'Asha Sample', policy_count: 1, policies: [record], phones: ['0012345678'], addresses: ['Sample family address'], total_premium: '123.00', premium_unavailable_count: 0 }] })
+  familyResponse = () => response({ total: 1, policy_total: 1, unavailable_fup_count: 2, items: [{ id: 'family:F001', fc_code: 'F001', name: 'Asha Sample', policy_count: 1, policies: [record], phones: ['0012345678'], addresses: ['Sample family address'], total_premium: '123.00', premium_unavailable_count: 0 }] })
   dueResponse = () => response({ total: 60, unavailable_fup_count: 2, items: [record] })
   downloadResponse = () => new Response('%PDF-test-file', { headers: { 'Content-Type': 'application/pdf' } })
   modesResponse = () => response({ items: ['M', 'MLY', 'Q', 'H', 'Y', 'YLY', 'SPECIAL'] })

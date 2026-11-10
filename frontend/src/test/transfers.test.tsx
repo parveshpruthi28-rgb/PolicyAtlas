@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import { emptyValues, type Policy } from '../types'
 
-const source: Policy = { values: { ...emptyValues(), policy_number: '000123', policy_holder: 'Asha Sample', f_code: 'F001' }, metadata: { version: 7, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
-const blank: Policy = { ...source, values: { ...source.values, policy_number: '000456', policy_holder: 'Ravi Unlinked', f_code: '' }, metadata: { ...source.metadata, version: 3 } }
-const target: Policy = { ...source, values: { ...source.values, policy_number: '000789', policy_holder: 'Maya Destination', f_code: 'F002' }, metadata: { ...source.metadata, version: 9 } }
+const source: Policy = { fc_code: 'fc001', values: { ...emptyValues(), policy_number: '000123', policy_holder: 'Asha Sample', f_code: 'Imported' }, metadata: { version: 7, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
+const blank: Policy = { ...source, fc_code: 'fc003', values: { ...source.values, policy_number: '000456', policy_holder: 'Ravi Unlinked', f_code: '' }, metadata: { ...source.metadata, version: 3 } }
+const target: Policy = { ...source, fc_code: 'fc002', values: { ...source.values, policy_number: '000789', policy_holder: 'Maya Destination', f_code: 'Other' }, metadata: { ...source.metadata, version: 9 } }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 let fetchMock: ReturnType<typeof vi.fn>
 let submitted: unknown
@@ -17,17 +17,17 @@ beforeEach(() => {
   fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
     const url = new URL(input, 'http://localhost')
     if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
-    if (url.pathname.endsWith('/fcode-transfers') && init.method === 'POST') {
+    if (url.pathname.endsWith('/fc-code-transfers') && init.method === 'POST') {
       submitted = JSON.parse(init.body as string)
-      return fail ? response({ detail: 'A selected policy has changed; refresh and review the transfer' }, 409) : response({ destination_f_code: (submitted as { destination_f_code: string }).destination_f_code, updated: 2, unchanged: 0, policies: [] })
+      return fail ? response({ detail: 'A selected policy has changed; refresh and review the transfer' }, 409) : response({ destination_fc_code: (submitted as { destination_fc_code: string }).destination_fc_code, updated: 2, unchanged: 0, policies: [] })
     }
-    if (url.pathname.endsWith('/fcode-transfers/candidates')) {
+    if (url.pathname.endsWith('/fc-code-transfers/candidates')) {
       let items = [source, blank, target]
       if (url.searchParams.get('offset') === '25') items = [blank]
       if (url.searchParams.get('name')) items = items.filter(p => p.values.policy_holder.toLowerCase().includes(url.searchParams.get('name')!.toLowerCase()))
-      if (url.searchParams.get('without_fcode') === 'true') items = items.filter(p => !p.values.f_code)
-      if (url.searchParams.get('f_code')) items = items.filter(p => p.values.f_code === url.searchParams.get('f_code'))
-      return response({ total: url.searchParams.get('name') || url.searchParams.get('f_code') || url.searchParams.get('without_fcode') === 'true' ? items.length : 26, items })
+      if (url.searchParams.get('without_fccode') === 'true') items = items.filter(p => !p.fc_code)
+      if (url.searchParams.get('fc_code')) items = items.filter(p => p.fc_code === url.searchParams.get('fc_code'))
+      return response({ total: url.searchParams.get('name') || url.searchParams.get('fc_code') || url.searchParams.get('without_fccode') === 'true' ? items.length : 26, items })
     }
     if (url.pathname.endsWith('/agent-codes')) return response({ items: [], has_unassigned: true })
     if (url.pathname.endsWith('/policies')) return response({ total: 3, items: [source, blank, target] })
@@ -49,7 +49,7 @@ async function openTransfer() {
   return user
 }
 
-describe('F Code transfer', () => {
+describe('FC Code transfer', () => {
   it('moves only checked policies to an existing destination after confirmation', async () => {
     const user = await openTransfer()
     expect(screen.getByRole('button', { name: 'Review transfer' })).toBeDisabled()
@@ -57,17 +57,17 @@ describe('F Code transfer', () => {
     await user.click(screen.getByLabelText('Select policy 000456'))
     expect(screen.getByLabelText('Select policy 000789')).not.toBeChecked()
     await user.type(screen.getByLabelText('Destination name'), 'Maya')
-    await user.click(await screen.findByLabelText('Use F Code F002 from policy 000789'))
+    await user.click(await screen.findByLabelText('Use FC Code fc002 from policy 000789'))
     await user.click(screen.getByRole('button', { name: 'Review transfer' }))
     const confirm = screen.getByRole('dialog', { name: 'Transfer 2 policies?' })
-    expect(confirm).toHaveTextContent('No F Code')
+    expect(confirm).toHaveTextContent('fc003')
     expect(submitted).toBeUndefined()
     await user.click(within(confirm).getByRole('button', { name: 'Transfer policies' }))
-    await waitFor(() => expect(submitted).toEqual({ destination_f_code: 'F002', policies: [
-      { policy_number: '000123', expected_version: 7, expected_f_code: 'F001' },
-      { policy_number: '000456', expected_version: 3, expected_f_code: '' },
-    ], destination_policy: { policy_number: '000789', expected_version: 9, expected_f_code: 'F002' } }))
-    expect(await screen.findByRole('status')).toHaveTextContent('F Code transfer complete')
+    await waitFor(() => expect(submitted).toEqual({ destination_fc_code: 'fc002', policies: [
+      { policy_number: '000123', expected_version: 7, expected_fc_code: 'fc001' },
+      { policy_number: '000456', expected_version: 3, expected_fc_code: 'fc003' },
+    ], destination_policy: { policy_number: '000789', expected_version: 9, expected_fc_code: 'fc002' } }))
+    expect(await screen.findByRole('status')).toHaveTextContent('FC Code transfer complete')
   })
 
   it('keeps source selections across pages, can remove them, and accepts an exact manual code', async () => {
@@ -78,23 +78,23 @@ describe('F Code transfer', () => {
     await user.click(await screen.findByLabelText('Select policy 000456'))
     expect(screen.getByRole('region', { name: 'Selected policies' })).toHaveTextContent('2 policies selected')
     await user.click(screen.getByRole('button', { name: 'Remove selected policy 000123' }))
-    await user.click(screen.getByLabelText('Enter F Code'))
-    await user.type(screen.getByLabelText('Destination F Code'), ' 000F ')
+    await user.click(screen.getByLabelText('Enter FC Code'))
+    await user.type(screen.getByLabelText('Destination FC Code'), 'fc009')
     await user.click(screen.getByRole('button', { name: 'Review transfer' }))
     await user.click(screen.getByRole('button', { name: 'Back to selection' }))
     expect(submitted).toBeUndefined()
     await user.click(screen.getByRole('button', { name: 'Review transfer' }))
     await user.click(screen.getByRole('button', { name: 'Transfer policies' }))
-    await waitFor(() => expect(submitted).toEqual({ destination_f_code: ' 000F ', policies: [{ policy_number: '000456', expected_version: 3, expected_f_code: '' }] }))
+    await waitFor(() => expect(submitted).toEqual({ destination_fc_code: 'fc009', policies: [{ policy_number: '000456', expected_version: 3, expected_fc_code: 'fc003' }] }))
   })
 
   it('filters unlinked records, blocks whitespace destinations, and allows cancellation', async () => {
     const user = await openTransfer()
-    await user.click(screen.getByLabelText('Only policies without an F Code'))
+    await user.type(screen.getByLabelText('Source FC Code filter'), 'fc003')
     await waitFor(() => expect(screen.queryByLabelText('Select policy 000123')).not.toBeInTheDocument())
     await user.click(await screen.findByLabelText('Select policy 000456'))
-    await user.click(screen.getByLabelText('Enter F Code'))
-    await user.type(screen.getByLabelText('Destination F Code'), '   ')
+    await user.click(screen.getByLabelText('Enter FC Code'))
+    await user.type(screen.getByLabelText('Destination FC Code'), '   ')
     expect(screen.getByRole('button', { name: 'Review transfer' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(submitted).toBeUndefined()
@@ -105,8 +105,8 @@ describe('F Code transfer', () => {
     fail = true
     const user = await openTransfer()
     await user.click(screen.getByLabelText('Select policy 000123'))
-    await user.click(screen.getByLabelText('Enter F Code'))
-    await user.type(screen.getByLabelText('Destination F Code'), 'F003')
+    await user.click(screen.getByLabelText('Enter FC Code'))
+    await user.type(screen.getByLabelText('Destination FC Code'), 'fc003')
     await user.click(screen.getByRole('button', { name: 'Review transfer' }))
     await user.click(screen.getByRole('button', { name: 'Transfer policies' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('A selected policy has changed')

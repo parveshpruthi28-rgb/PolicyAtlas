@@ -71,16 +71,8 @@ def test_three_calendar_month_limit_is_inclusive_and_bounded_at_end_of_month():
 
 
 def create(client, number, fup, **values):
-    response = client.post(
-        "/api/v1/policies",
-        json={
-            "policy_number": number,
-            "fup_date": fup,
-            **values,
-        },
-    )
-    assert response.status_code == 201, response.text
-    return response.json()
+    from tests.test_families import create as create_family_policy
+    return create_family_policy(client, number, fup_date=fup, **values)
 
 
 def due(client, **params):

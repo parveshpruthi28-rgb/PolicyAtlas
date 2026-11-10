@@ -57,7 +57,7 @@ def test_transfer_selected_only_including_blank_codes_preserves_other_values_and
         assert history["before"] == previous["values"] and history["after"] == after["values"]
     assert read(client, "003") == untouched and read(client, "004") == destination
     groups = client.get("/api/v1/families?search=F002").json()["items"]
-    assert {p["values"]["policy_number"] for p in groups[0]["policies"]} == {"001", "002", "004"}
+    assert all(len(group["policies"]) == 1 for group in groups)  # Imported F Code no longer groups families.
 
 
 def test_manual_new_code_is_exact_and_already_matching_policies_are_noops(client):

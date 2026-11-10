@@ -17,9 +17,9 @@ ENDPOINT = "/api/v1/family-heads"
 PERIOD = {"date_from": "2026-11-01", "date_to": "2026-11-30"}
 
 
-def choose(client, number, code="F1", revision=None, version=1, **kwargs):
+def choose(client, number, code="fc001", revision=None, version=1, **kwargs):
     return client.post(ENDPOINT, json={"policy_number": number, "expected_version": version,
-                                      "expected_f_code": code, "expected_head_revision": revision}, **kwargs)
+                                      "expected_fc_code": code, "expected_head_revision": revision}, **kwargs)
 
 
 def register(client, **kwargs):
@@ -30,7 +30,7 @@ def register(client, **kwargs):
 
 def test_choose_replace_roles_order_and_audit_preserve_policy_values(client, postgres_engine):
     for number, name in [("A", "Alice"), ("Z", "Zoya")]:
-        create(client, number, f_code="F1", policy_holder=name, total_premium="001.20")
+        create(client, number, family="fc001", policy_holder=name, total_premium="001.20")
     create(client, "NONE", policy_holder="No code")
     originals = register(client)
     assert register(client)["A"]["family_role"] is None
@@ -63,13 +63,13 @@ def test_choose_replace_roles_order_and_audit_preserve_policy_values(client, pos
 
 
 def test_dialog_filters_expand_whole_active_family_and_paginate_families(client):
-    create(client, "001", f_code="F001", policy_holder="Asha", agent_code="A")
-    create(client, "002", f_code="F001", policy_holder="Zoya", agent_code="B")
-    create(client, "003", f_code="F002", policy_holder="Asha Other")
-    create(client, "004", f_code="F001", policy_holder="Archived")
+    create(client, "001", family="fc001", policy_holder="Asha", agent_code="A")
+    create(client, "002", family="fc001", policy_holder="Zoya", agent_code="B")
+    create(client, "003", family="fc002", policy_holder="Asha Other")
+    create(client, "004", family="fc001", policy_holder="Archived")
     create(client, "005", policy_holder="Asha Unlinked")
     client.delete("/api/v1/policies/004?expected_version=1")
-    result = client.get(ENDPOINT + "/candidates", params={"name": "aShA", "policy_number": "01", "f_code": "001"}).json()
+    result = client.get(ENDPOINT + "/candidates", params={"name": "aShA", "policy_number": "01", "fc_code": "001"}).json()
     assert result["total"] == 1
     assert {p["values"]["policy_number"] for p in result["items"][0]["policies"]} == {"001", "002"}
     # Name and number must match the same policy, rather than different relatives.
@@ -77,13 +77,13 @@ def test_dialog_filters_expand_whole_active_family_and_paginate_families(client)
     assert client.get(ENDPOINT + "/candidates?name=%25_").json()["total"] == 0
     page1 = client.get(ENDPOINT + "/candidates?limit=1").json()
     page2 = client.get(ENDPOINT + "/candidates?limit=1&offset=1").json()
-    assert page1["total"] == page2["total"] == 2
-    assert page1["items"][0]["f_code"] != page2["items"][0]["f_code"]
+    assert page1["total"] == page2["total"] == 3
+    assert page1["items"][0]["fc_code"] != page2["items"][0]["fc_code"]
 
 
 def test_due_family_head_outside_period_agency_and_search_does_not_expand_rows_or_totals(client):
-    create(client, "HEAD", f_code="F1", policy_holder="Zoya Head", fup_date="01/12/2026", agent_code="B", total_premium="9000")
-    create(client, "DUE", f_code="F1", policy_holder="Alice Due", fup_date="04/11/2026", agent_code="A", total_premium="123.45")
+    create(client, "HEAD", family="fc001", policy_holder="Zoya Head", fup_date="01/12/2026", agent_code="B", total_premium="9000")
+    create(client, "DUE", family="fc001", policy_holder="Alice Due", fup_date="04/11/2026", agent_code="A", total_premium="123.45")
     assert choose(client, "HEAD").status_code == 200
     params = {**PERIOD, "agent_code": "A", "search": "Alice"}
     result = client.get("/api/v1/due-list/families", params=params).json()
@@ -96,7 +96,7 @@ def test_due_family_head_outside_period_agency_and_search_does_not_expand_rows_o
     assert response.status_code == 200, response.text
     with pdfplumber.open(io.BytesIO(response.content)) as pdf:
         content = "\n".join(page.extract_text() or "" for page in pdf.pages)
-    assert "F1 | Zoya Head" in content
+    assert "fc001 | Zoya Head" in content
     assert "9000" not in content and "123.45" in content and "Total policies: 1" in content
     # Once due, the head is first even under another row sort direction.
     client.patch("/api/v1/policies/HEAD", json={"expected_version": 1, "values": {"fup_date": "30/11/2026"}})
@@ -104,35 +104,32 @@ def test_due_family_head_outside_period_agency_and_search_does_not_expand_rows_o
     assert [p["values"]["policy_number"] for p in family["policies"]] == ["HEAD", "DUE"]
 
 
-@pytest.mark.parametrize("change", ["edit_code", "transfer", "archive"])
+@pytest.mark.parametrize("change", ["transfer", "archive"])
 def test_moving_or_archiving_head_clears_choice_without_revival(client, change):
-    create(client, "HEAD", f_code="F1", policy_holder="Head")
-    create(client, "MEMBER", f_code="F1")
+    create(client, "HEAD", family="fc001", policy_holder="Head")
+    create(client, "MEMBER", family="fc001")
     assert choose(client, "HEAD").status_code == 200
     if change == "archive":
         assert client.delete("/api/v1/policies/HEAD?expected_version=1").status_code == 200
         assert register(client)["MEMBER"]["family_head"] is None
         assert client.post("/api/v1/policies/HEAD/restore", json={"expected_version": 2}).status_code == 200
     else:
-        if change == "edit_code":
-            result = client.patch("/api/v1/policies/HEAD", json={"expected_version": 1, "values": {"f_code": "F2"}})
-        else:
-            result = client.post("/api/v1/fcode-transfers", json={"destination_f_code": "F2", "policies": [{"policy_number": "HEAD", "expected_version": 1, "expected_f_code": "F1"}]})
+        result = client.post("/api/v1/fc-code-transfers", json={"destination_fc_code": "fc002", "policies": [{"policy_number": "HEAD", "expected_version": 1, "expected_fc_code": "fc001"}]})
         assert result.status_code == 200, result.text
         assert register(client)["MEMBER"]["family_head"] is None
-        assert register(client)["HEAD"]["family_head"] is None
-        client.patch("/api/v1/policies/HEAD", json={"expected_version": 2, "values": {"f_code": "F1"}})
+        result = client.post("/api/v1/fc-code-transfers", json={"destination_fc_code": "fc001", "policies": [{"policy_number": "HEAD", "expected_version": 2, "expected_fc_code": "fc002"}]})
+        assert result.status_code == 200
     assert register(client)["MEMBER"]["family_head"] is None
     assert register(client)["HEAD"]["family_head"] is None
 
 
 def test_name_edits_new_members_and_exact_code_matching(client):
-    create(client, "HEAD", f_code="F1", policy_holder="Original")
+    create(client, "HEAD", family="fc001", policy_holder="Original")
     assert choose(client, "HEAD").status_code == 200
     client.patch("/api/v1/policies/HEAD", json={"expected_version": 1, "values": {"policy_holder": "Renamed"}})
-    create(client, "NEW", f_code="F1")
-    create(client, "OTHER", f_code="f1")
-    create(client, "SPACE", f_code="F1 ")
+    create(client, "NEW", family="fc001")
+    create(client, "OTHER", family="fc002")
+    create(client, "SPACE", family="fc003")
     items = register(client)
     assert items["NEW"]["family_role"] == "member"
     assert items["NEW"]["family_head"]["name"] == "Renamed"
@@ -144,17 +141,17 @@ def test_long_exact_family_codes_fit_the_head_index(client):
     import hashlib
 
     code = "".join(hashlib.sha256(str(i).encode()).hexdigest() for i in range(157))[:10000]
-    create(client, "HEAD", f_code=code)
-    create(client, "MEMBER", f_code=code)
-    response = choose(client, "HEAD", code=code)
+    create(client, "HEAD", f_code=code, family="fc001")
+    create(client, "MEMBER", f_code=code, family="fc001")
+    response = choose(client, "HEAD", code="fc001")
     assert response.status_code == 200, response.text
     assert register(client)["MEMBER"]["family_role"] == "member"
 
 
-def test_importing_a_changed_head_code_clears_only_that_choice(client):
-    create(client, "000000001", **{k: v for k, v in example("000000001", f_code="F1").items() if k != "policy_number"})
+def test_imported_f_code_changes_preserve_fc_family_head(client):
+    create(client, "000000001", **{k: v for k, v in example("000000001", f_code="fc001").items() if k != "policy_number"})
     assert choose(client, "000000001").status_code == 200
-    response = client.post("/api/v1/imports", files=[("files", ("move.pdf", make_pdf([example("000000001", f_code="F2")]), "application/pdf"))])
+    response = client.post("/api/v1/imports", files=[("files", ("move.pdf", make_pdf([example("000000001", f_code="fc002")]), "application/pdf"))])
     assert response.status_code == 200, response.text
     import_id = response.json()["files"][0]["import_id"]
     preview = client.get(f"/api/v1/imports/{import_id}").json()
@@ -162,16 +159,16 @@ def test_importing_a_changed_head_code_clears_only_that_choice(client):
     result = client.post(f"/api/v1/imports/{import_id}/commit", json={"decisions": [{"row_id": row["row_id"], "action": "apply", "expected_version": 1}]})
     assert result.status_code == 200, result.text
     policy = register(client)["000000001"]
-    assert policy["values"]["f_code"] == "F2" and policy["family_head"] is None
+    assert policy["values"]["f_code"] == "fc002" and policy["family_role"] == "head"
 
 
 def test_stale_family_policy_and_invalid_choices_fail_without_changes(client):
-    create(client, "A", f_code="F1")
-    create(client, "B", f_code="F1")
+    create(client, "A", family="fc001")
+    create(client, "B", family="fc001")
     create(client, "BLANK")
     assert choose(client, "BLANK", code="").status_code == 422
     assert choose(client, "MISSING").status_code == 404
-    assert choose(client, "A", code="WRONG").status_code == 409
+    assert choose(client, "A", code="fc999").status_code == 409
     assert choose(client, "A", version=7).status_code == 409
     assert choose(client, "A").status_code == 200
     assert choose(client, "B").status_code == 409
@@ -184,7 +181,7 @@ def test_stale_family_policy_and_invalid_choices_fail_without_changes(client):
 
 def test_concurrent_choices_accept_only_one_reviewed_snapshot(client):
     for number in ["A", "B"]:
-        create(client, number, f_code="F1")
+        create(client, number, family="fc001")
     with ThreadPoolExecutor(max_workers=2) as pool:
         responses = list(pool.map(lambda number: choose(client, number), ["A", "B"]))
     assert sorted(r.status_code for r in responses) == [200, 409]
@@ -195,7 +192,7 @@ def test_identical_codes_and_policy_numbers_are_private_and_viewers_cannot_choos
     for actor in ["alice", "bob"]:
         workspace(client, accounts, actor)
         for number in ["A", "B"]:
-            assert client.post("/api/v1/policies", headers=accounts(actor), json={"policy_number": number, "f_code": "F1", "policy_holder": actor}).status_code == 201
+            assert client.post("/api/v1/policies", headers=accounts(actor), json={"policy_number": number, "f_code": "Imported", "policy_holder": actor, **({"fc_code": "fc001"} if number == "B" else {})}).status_code == 201
     assert choose(client, "A", headers=accounts("alice")).status_code == 200
     assert register(client, headers=accounts("bob"))["A"]["family_head"] is None
     assert choose(client, "B", headers=accounts("bob")).status_code == 200
@@ -211,7 +208,7 @@ def test_identical_codes_and_policy_numbers_are_private_and_viewers_cannot_choos
 
 
 def test_delete_all_policies_removes_head_choices(client, postgres_engine):
-    create(client, "A", f_code="F1")
+    create(client, "A", family="fc001")
     assert choose(client, "A").status_code == 200
     result = client.request(
         "DELETE", "/api/v1/maintenance/policies", json={"confirmation": "DELETE_ALL_POLICIES", "expected_policy_count": 1})

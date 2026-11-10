@@ -1,6 +1,6 @@
 export const fields = [
   ['policy_number', 'Policy number'], ['policy_holder', 'Policyholder'],
-  ['f_code', 'F. code'], ['date_of_birth', 'Date of birth'],
+  ['f_code', 'Imported F Code'], ['date_of_birth', 'Date of birth'],
   ['commencement_date', 'Commencement date'], ['fup_date', 'FUP date'],
   ['plan', 'Plan'], ['term', 'Term'], ['ppt', 'Premium paying term'],
   ['sum_assured', 'Sum assured'], ['base_premium', 'Base premium'],
@@ -14,7 +14,10 @@ export type Values = Record<Field, string>
 export type DocumentType = 'nb_statement' | 'commission_bill' | 'policy_list' | 'fpr'
 export const documentLabel = (value?: DocumentType) => value === 'fpr' ? 'First Premium Receipt' : value === 'policy_list' ? 'Policy list · addresses' : value === 'commission_bill' ? 'Commission bill' : 'NB statement'
 export const emptyValues = (): Values => Object.fromEntries(fields.map(([key]) => [key, ''])) as Values
-export const fieldLabel = (key: string) => fields.find(([field]) => field === key)?.[1] ?? key
+export type DisplayField = Field | 'fc_code'
+export const displayFields = [['fc_code', 'FC Code'] as const, ...fields]
+export const policyFieldValue = (policy: Policy, key: DisplayField) => key === 'fc_code' ? policy.fc_code ?? '' : policy.values[key]
+export const fieldLabel = (key: string) => key === 'fc_code' ? 'FC Code' : fields.find(([field]) => field === key)?.[1] ?? key
 export interface Policy {
   fc_code?: string
   status?: PolicyStatus
@@ -34,7 +37,7 @@ export interface FamilyMember {
   policy_number: string; policy_holder: string; date_of_birth: string
   mobile: string; address: string; email: string; policy_count: number
 }
-export const familyRoleLabel = (policy: Policy) => policy.family_role === 'head' ? 'Head' : policy.family_role === 'member' ? 'Member' : policy.values.f_code.trim() ? 'Not chosen' : 'No F Code'
+export const familyRoleLabel = (policy: Policy) => policy.family_role === 'head' ? 'Head' : policy.family_role === 'member' ? 'Member' : policy.fc_code?.trim() ? 'Not chosen' : 'No FC Code'
 export interface PolicyDepositPreview {
   policy: Policy; review_id: string; current_fup_date: string; next_fup_date: string | null
   months: number | null; interval_label: string | null; can_mark_paid: boolean; reason: string | null
@@ -48,18 +51,18 @@ export interface PolicyDepositResult {
   payment_mode: string; version: number
 }
 export interface Page<T> { total: number; items: T[]; offset?: number; limit?: number }
-export interface TransferSelection { policy_number: string; expected_version: number; expected_f_code: string }
-export interface FCodeTransferResult { destination_f_code: string; updated: number; unchanged: number; policies: { policy_number: string; from_f_code: string; to_f_code: string; version: number }[] }
-export interface FamilyPolicy extends Policy { matches_search: boolean; matched_fields: Field[] }
+export interface TransferSelection { policy_number: string; expected_version: number; expected_fc_code: string }
+export interface FCCodeTransferResult { destination_fc_code: string; updated: number; unchanged: number; policies: { policy_number: string; from_fc_code: string; to_fc_code: string; version: number }[] }
+export interface FamilyPolicy extends Policy { matches_search: boolean; matched_fields: DisplayField[] }
 export interface Family {
   family_head?: FamilyHead | null
-  id: string; f_code: string | null; policy_count: number; matching_policy_count: number
+  id: string; fc_code: string | null; policy_count: number; matching_policy_count: number
   total_premium: string; premium_unavailable_count: number
   policies: FamilyPolicy[]
 }
 export interface DueFamily {
   family_head?: FamilyHead | null
-  id: string; f_code: string | null; name: string; policy_count: number
+  id: string; fc_code: string | null; name: string; policy_count: number
   policies: Policy[]; phones: string[]; addresses: string[]
   total_premium: string; premium_unavailable_count: number
 }
@@ -96,4 +99,4 @@ export interface ImportPreview {
 export interface Decision { row_id: string; action: 'apply' | 'skip'; expected_version?: number }
 export interface CommitResult { inserted: number; updated: number; unchanged: number; skipped: number }
 export interface DiscardResult { id: string; status: 'discarded'; skipped: number; discarded_at: string }
-export interface Change { id: string; action: string; changed_at: string; changed_by: string; before: (Values & { family_head_policy_number?: string | null; manual_status?: ManualStatus }) | null; after: (Values & { family_head_policy_number?: string | null; manual_status?: ManualStatus }) | null; source_filename?: string | null; source_document_type?: DocumentType | null }
+export interface Change { id: string; action: string; changed_at: string; changed_by: string; before: (Values & { family_head_policy_number?: string | null; manual_status?: ManualStatus; fc_code?: string }) | null; after: (Values & { family_head_policy_number?: string | null; manual_status?: ManualStatus; fc_code?: string }) | null; source_filename?: string | null; source_document_type?: DocumentType | null }

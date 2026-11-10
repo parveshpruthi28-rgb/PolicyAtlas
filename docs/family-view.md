@@ -1,19 +1,18 @@
 # Family View
 
 Open **Family View** in the workspace navigation. Search any policy value, such
-as a name, policy number, F Code, mobile, email, address, plan, or FUP date. The
+as a name, policy number, FC Code, mobile, email, address, plan, or FUP date. The
 backend finds matching policy rows, then returns every visible policy with those
-rows' F Codes. Matching rows are highlighted and list the fields that matched;
+rows' FC Codes. Matching rows are highlighted and list the fields that matched;
 other policies are labelled **Family policy**. An empty search browses all groups.
 
-- Membership uses the exact stored, nonblank F Code. Codes are case-sensitive
-  and are not trimmed or rewritten. `F001`, `f001`, and `F001 ` are distinct.
-- Empty or whitespace-only F Codes never join unrelated policies. Each such
-  policy appears in its own **No F Code** card.
+- Membership uses the shared FC Code. Every policy receives one automatically;
+  new policies remain separate until assigned to an existing family during Add
+  Policy or moved using **Transfer FC Code**. Imported F Code never controls grouping.
 - Inside a family, policies are grouped for display by the exact policyholder
   name and date of birth. Unnamed policies remain separate. These headings do
   not establish identity or infer relationships such as parent or spouse.
-- Search is case-insensitive literal substring matching across all 21 source
+- Search is case-insensitive literal substring matching across FC Code and all 21 source
   fields, including dates and amounts as text. `%` and `_` are literal characters.
   For mobile searches containing digits, spaces, brackets, and hyphens are also
   ignored during comparison. Stored values remain unchanged.
@@ -28,10 +27,9 @@ other policies are labelled **Family policy**. An empty search browses all group
   recorded, without annualizing payment modes or changing stored text. Plain
   numeric amounts and Western/Indian comma grouping are accepted. Missing or
   unreadable amounts are excluded and a **Partial total** notice gives their
-  count; if none can be read, the total displays **—**. Blank F Code cards show
-  only their individual policy premium.
+  count; if none can be read, the total displays **—**. A family with one policy shows its individual premium.
 - Open any policy to use the existing detail, edit, history, archive, and restore
-  controls. Saved edits refresh the family results, including F Code changes.
+  controls. Saved edits refresh the family results, including manual FC Code transfers.
 
 ## Agency selection
 
@@ -42,7 +40,7 @@ Nonblank codes are matched exactly, preserving leading zeros, case, and spaces.
 
 Selecting an agency scopes policy counts, the policy list, family search,
 family expansion, and family premium totals. A relative under another agency
-is excluded even if its F Code matches. Search and other filters still apply
+is excluded even if its FC Code matches. Search and other filters still apply
 within that agency; changing agency resets pagination and retains search filters.
 The selection stays while switching workspace pages and resets to All agencies
 on a fresh app load. Uploaded files and upload/import/transfer actions remain
@@ -64,9 +62,8 @@ automatically assign the code to new or imported policies.
 
 The response contains `total`, `offset`, `limit`, and `items`. Each group has:
 
-- `id`: stable family identifier, prefixed `family:` for an F Code or `policy:`
-  for an individual record without a code.
-- `f_code`: exact source text, or `null` for a policy without a usable code.
+- `id`: family identifier, `family:` followed by its FC Code.
+- `fc_code`: shared family code.
 - `policy_count`: all visible policies in the group.
 - `matching_policy_count`: policies matching a nonempty search, or zero when browsing.
 - `total_premium`: exact decimal sum as a string, with at least two decimal
@@ -75,7 +72,7 @@ The response contains `total`, `offset`, `limit`, and `items`. Each group has:
   excluded from the sum; all unavailable returns `"0.00"` with this count equal
   to `policy_count` (the UI displays **—**).
 - `policies`: existing policy `values` and `metadata`, plus `matches_search` and
-  `matched_fields` (source field keys). Details remain available in the policy API.
+  `matched_fields` (source field keys or `fc_code`). Details remain available in the policy API.
 
 `GET /api/v1/policies` accepts the same `agent_code` and `without_agent_code`
 parameters, combined with its existing filters. Both APIs reject codes longer
@@ -98,14 +95,13 @@ fields contain `Green Lane`, then includes their families' other policies too.
 
 ## Deployment and verification
 
-Deploy the backend and frontend together. No schema migration, new table,
-dependency, or environment setting is needed. The existing policy list retains
-its current search behavior.
+Deploy the backend and frontend together. Apply migration **0009** before starting the updated backend. See
+[FC Codes](fc-codes.md) for conversion of existing families and recovery rules.
 
 Backend tests cover every searchable field, expansion to nonmatching relatives,
-multiple families, exact codes, blank-code isolation, phone formatting, archived
-rows, literal wildcards, pagination, authentication, and regrouping after edits.
+multiple families, exact codes, automatic singleton families, phone formatting, archived
+rows, literal wildcards, pagination, authentication, and regrouping after FC transfers.
 UI tests cover navigation, matching highlights, relative edits, query parameters,
-pagination, blank-code cards, empty results, and retrying a failed lookup.
+pagination, singleton family cards, empty results, and retrying a failed lookup.
 
 Family heads can be selected through **Actions → Choose Family Head**. See [family-heads.md](family-heads.md) for roles, ordering, and deployment.

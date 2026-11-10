@@ -8,8 +8,8 @@ from app.models import Policy, PolicyMetadata
 MEMBER_FIELDS = ("policy_holder", "date_of_birth", "mobile", "address", "email")
 
 
-def family_members(session: Session, *, f_code: str, offset: int, limit: int) -> dict:
-    if not f_code.strip():
+def family_members(session: Session, *, fc_code: str, offset: int, limit: int) -> dict:
+    if not fc_code.strip():
         return {"total": 0, "offset": offset, "limit": limit, "items": []}
     # Identical member/contact snapshots across several policies appear once.
     # Conflicting contacts remain separate choices, identified by source policy.
@@ -18,7 +18,7 @@ def family_members(session: Session, *, f_code: str, offset: int, limit: int) ->
         select(*columns, func.min(Policy.policy_number).label("policy_number"),
                func.count().label("policy_count"))
         .join(PolicyMetadata)
-        .where(Policy.f_code == f_code, PolicyMetadata.deleted_at.is_(None))
+        .where(PolicyMetadata.fc_code == fc_code, PolicyMetadata.deleted_at.is_(None))
         .group_by(*columns).subquery()
     )
     total = session.scalar(select(func.count()).select_from(members))
