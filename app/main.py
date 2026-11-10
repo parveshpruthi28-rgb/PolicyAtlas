@@ -28,7 +28,7 @@ from app.auth import current_user
 from app.config import Settings, get_settings
 from app.db import get_health_session, get_session, make_engine, make_session_factory
 from app.due_families import due_families
-from app.due_list import due_list_options, due_policies
+from app.due_list import due_list_options, due_list_policies
 from app.due_report import DEFAULT_COLUMNS, FAMILY_COLUMNS, due_document, report_columns
 from app.families import family_search
 from app.family_heads import attach_family_heads, choose_family_head
@@ -423,7 +423,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
     @application.get(
         "/api/v1/due-list", tags=["policies"],
         summary="Policies with FUP dates in an inclusive range of up to three calendar months",
-        description="Defaults to the current month in Asia/Kolkata. Recognizes day/month/year and ISO dates without rewriting source values. Blank and invalid dates are excluded and counted within the selected agency and other filters.",
+        description="Only Active and Lapsed policies are eligible. Defaults to the current month in Asia/Kolkata. Recognizes day/month/year and ISO dates without rewriting source values. Blank and invalid dates are excluded and counted within the selected agency and other filters. Payment mode matches exact saved text.",
     )
     def list_due_policies(
         session: SessionDep,
@@ -432,12 +432,21 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         offset: int = Query(0, ge=0),
         limit: int = Query(50, ge=1, le=200),
     ):
-        return due_policies(session, offset=offset, limit=limit, **options)
+        return due_list_policies(session, offset=offset, limit=limit, **options)
+
+    @application.get("/api/v1/due-list/payment-modes", tags=["policies"])
+    def list_due_payment_modes(
+        session: SessionDep, actor: UserDep,
+        agent_code: str | None = Query(None, max_length=10000), without_agent_code: bool = False,
+        include_archived: bool = False,
+    ):
+        return payment_modes(session, agent_code=agent_code, without_agent_code=without_agent_code,
+                             include_archived=include_archived)
 
     @application.get(
         "/api/v1/due-list/download", tags=["policies"], response_class=Response,
         summary="Download matching due policies as a PDF in policy or family layout",
-        description="Uses the same dates, agency, filters, and sorting as Due List. Exports all matching records independently of pagination. Family layout groups only matching due policies by F Code.",
+        description="Exports only Active and Lapsed policies, using the same dates, agency, payment mode, filters, and sorting as Due List. Exports all matching records independently of pagination. Family layout groups only matching due policies by F Code.",
     )
     def download_due_list(
         session: SessionDep, actor: UserDep, options: DueOptions,
@@ -446,9 +455,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
     ):
         selected = report_columns(columns if columns is not None else FAMILY_COLUMNS if view == "family" else DEFAULT_COLUMNS)
         # Count, FUP selection, and full rows must describe the same snapshot.
-        session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-        session.execute(text("SET TRANSACTION READ ONLY"))
-        result = due_policies(session, offset=0, limit=None, **options)
+        result = due_list_policies(session, offset=0, limit=None, **options)
         session.rollback()  # Release the read snapshot before formatting the document.
         if not result["items"]:
             raise HTTPException(404, "No policies match the selected period and filters")
@@ -466,9 +473,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         session: SessionDep, actor: UserDep, options: DueOptions,
         offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=200),
     ):
-        session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-        session.execute(text("SET TRANSACTION READ ONLY"))
-        result = due_policies(session, offset=0, limit=None, **options)
+        result = due_list_policies(session, offset=0, limit=None, **options)
         session.rollback()
         groups = due_families(result["items"])
         return {**result, "policy_total": result["total"], "total": len(groups),

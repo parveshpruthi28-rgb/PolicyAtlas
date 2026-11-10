@@ -37,7 +37,7 @@ def lapsation_policies(
     session.execute(text("SET TRANSACTION READ ONLY"))
     session.info["policy_status_date"] = today
     result = due_policies(session, start=date.min if include_earlier else start, end=end,
-                          lapsed_as_of=today, **filters)
+                          allowed_statuses=frozenset({"lapsed"}), status_as_of=today, **filters)
     return {**result, "as_of": today.isoformat(), "months_ago": months_ago,
             "include_earlier": include_earlier,
             "target_month_from": start.isoformat(), "target_month_to": end.isoformat()}

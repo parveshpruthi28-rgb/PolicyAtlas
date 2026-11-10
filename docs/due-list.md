@@ -1,7 +1,10 @@
 # Due List
 
 Open **Due List** in the workspace navigation to see policies whose FUP date falls
-within a selected date range. It uses the saved FUP date; it does not calculate
+within a selected date range and whose calculated status is **Active** or
+**Lapsed**. Maturity, Fully paid up, Surrender, and Death claim policies are
+excluded from policy view, family view, totals, and PDF downloads, even if their
+FUP falls in the selected range. It uses the saved FUP date; it does not calculate
 future installments from the payment mode or change any policy values.
 
 - Defaults to the current calendar month in **Asia/Kolkata**.
@@ -16,8 +19,17 @@ future installments from the payment mode or change any policy values.
   with the day clamped to the destination month's final day where necessary.
 
 The view follows the shared **Agency / Agent code** selector. Archived policies
-are excluded unless **Include archived** is checked. Search, payment-mode and
-commission-source filters, selectable columns, pagination, and policy details/edit
+are excluded unless **Include archived** is checked; the business-status
+restriction still applies when archived records are included.
+
+**Payment mode** is always visible as a dropdown. **All payment modes** includes
+blank modes. Other options are the distinct nonblank saved modes in the selected
+workspace and agency, following the archive setting (including custom modes).
+Modes match exactly: `M` and `MLY` remain separate. Selecting a mode resets
+pagination and applies to both views and PDFs. The option list is independent of
+the selected period and business status, so choosing a mode may give no results.
+
+Search and commission-source filters, selectable columns, pagination, and policy details/edit
 controls work as in the policy register. The default order is earliest FUP first,
 with policy number as a stable tie-breaker. FUP, policy number, and policyholder
 headers can change the sort order.
@@ -99,13 +111,23 @@ The response includes `date_from`, `date_to`, `total`, `offset`, `limit`, `items
 and `unavailable_fup_count`. It rejects invalid dates, reversed ranges, and ranges
 over three months with HTTP 422, even if the request bypasses the frontend controls.
 
-For the current text-based schema, the backend reads only policy IDs and FUP
-values within the selected filters to interpret dates safely, then retrieves full
+For the current text-based schema, the backend reads policy IDs, FUP dates,
+status dates/terms, and manual status within the selected filters to interpret
+dates and calculate eligibility safely. It filters statuses before counting,
+sorting, paginating, or grouping, then retrieves full
 policy records for the requested page. It does not cast arbitrary source strings
 to PostgreSQL dates or send the complete register to the browser. A typed,
 indexed derived FUP column can be introduced if register size warrants it.
+Status filtering and row serialization use one India date and one read-only,
+repeatable-read snapshot, including during concurrent edits.
 
 No database migration is required. Deploy the backend and frontend together.
+
+### Payment mode choices
+
+Authenticated `GET /api/v1/due-list/payment-modes` returns saved mode choices as
+`{"items":["M","Q","Y"]}`. It accepts `agent_code`, `without_agent_code`, and
+`include_archived`. Choices stay within the authorized workspace.
 
 ### Family API and PDF download
 

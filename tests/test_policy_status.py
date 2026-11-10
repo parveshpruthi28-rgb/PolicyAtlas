@@ -74,13 +74,16 @@ def test_status_is_computed_on_every_read_and_shared_by_register_and_family_view
     monkeypatch.setattr("app.policy_status.current_date", lambda: TODAY)
     create(client, "A", f_code="F1", commencement_date="10/11/2016", term="20", ppt="10", fup_date="09/11/2026")
     assert client.get("/api/v1/policies/A").json()["status"] == "active"
+    period = {"date_from": "2026-11-01", "date_to": "2026-11-30"}
+    assert client.get("/api/v1/due-list/families", params=period).json()["policy_total"] == 1
     monkeypatch.setattr("app.policy_status.current_date", lambda: date(2026, 11, 10))
-    for path in ["/api/v1/policies/A", "/api/v1/policies", "/api/v1/families", "/api/v1/due-list/families?date_from=2026-11-01&date_to=2026-11-30"]:
+    for path in ["/api/v1/policies/A", "/api/v1/policies", "/api/v1/families"]:
         result = client.get(path).json()
         record = result if "values" in result else result["items"][0]
         if "policies" in record:
             record = record["policies"][0]
         assert record["status"] == "fully_paid_up" and record["metadata"]["version"] == 1
+    assert client.get("/api/v1/due-list/families", params=period).json()["policy_total"] == 0
     assert len(client.get("/api/v1/policies/A/history").json()["items"]) == 1
 
 

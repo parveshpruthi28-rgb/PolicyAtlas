@@ -15,6 +15,7 @@ let fetchMock: ReturnType<typeof vi.fn>
 let dueResponse: (url: URL) => Response
 let familyResponse: (url: URL) => Response
 let downloadResponse: (url: URL) => Response
+let modesResponse: () => Response
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -22,6 +23,7 @@ beforeEach(() => {
   familyResponse = () => response({ total: 1, policy_total: 1, unavailable_fup_count: 2, items: [{ id: 'family:F001', f_code: 'F001', name: 'Asha Sample', policy_count: 1, policies: [record], phones: ['0012345678'], addresses: ['Sample family address'], total_premium: '123.00', premium_unavailable_count: 0 }] })
   dueResponse = () => response({ total: 60, unavailable_fup_count: 2, items: [record] })
   downloadResponse = () => new Response('%PDF-test-file', { headers: { 'Content-Type': 'application/pdf' } })
+  modesResponse = () => response({ items: ['M', 'MLY', 'Q', 'H', 'Y', 'YLY', 'SPECIAL'] })
   vi.stubGlobal('URL', class extends URL {
     static createObjectURL = vi.fn(() => 'blob:due-list-test')
     static revokeObjectURL = vi.fn()
@@ -29,6 +31,7 @@ beforeEach(() => {
   fetchMock = vi.fn(async (input: string, _init: RequestInit = {}) => {
     const url = new URL(input, 'http://localhost')
     if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
+    if (url.pathname.endsWith('/due-list/payment-modes')) return modesResponse()
     if (url.pathname.endsWith('/due-list/download')) return downloadResponse(url)
     if (url.pathname.endsWith('/due-list/families')) return familyResponse(url)
     if (url.pathname.endsWith('/due-list')) return dueResponse(url)
@@ -58,10 +61,66 @@ async function openDueList() {
   await user.click(screen.getByRole('button', { name: 'Due List' }))
   await screen.findByRole('heading', { name: /Due list/ })
   await screen.findByRole('button', { name: '000123' })
+  await waitFor(() => expect(screen.getByLabelText('Payment mode filter')).toBeEnabled())
   return user
 }
 
 describe('Due List', () => {
+  it('offers saved payment modes and keeps the selection across family view and PDF download', async () => {
+    const user = await openDueList()
+    const mode = screen.getByRole('combobox', { name: 'Payment mode filter' })
+    expect(mode).toHaveValue('')
+    expect(within(mode).getByRole('option', { name: 'SPECIAL' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Next page' }))
+    await waitFor(() => expect(latestParams().get('offset')).toBe('25'))
+    await user.selectOptions(mode, 'SPECIAL')
+    await waitFor(() => {
+      expect(latestParams().get('mode')).toBe('SPECIAL')
+      expect(latestParams().get('offset')).toBe('0')
+    })
+    await user.click(screen.getByRole('button', { name: 'Filters' }))
+    expect(screen.getAllByLabelText('Payment mode filter')).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: 'Family view' }))
+    await screen.findByRole('article', { name: 'Due family F001' })
+    const familyUrl = fetchMock.mock.calls.map(([url]) => new URL(url, 'http://localhost')).find(url => url.pathname.endsWith('/due-list/families'))!
+    expect(familyUrl.searchParams.get('mode')).toBe('SPECIAL')
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    await user.click(screen.getByRole('button', { name: 'Download PDF (.pdf)' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes('/due-list/download'))).toBe(true))
+    const download = new URL(fetchMock.mock.calls.find(([url]) => url.includes('/due-list/download'))![0], 'http://localhost')
+    expect(download.searchParams.get('mode')).toBe('SPECIAL')
+    await user.click(screen.getByRole('button', { name: 'Policy view' }))
+    expect(screen.getByLabelText('Payment mode filter')).toHaveValue('SPECIAL')
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+    await waitFor(() => expect(latestParams().has('mode')).toBe(false))
+    expect(screen.getByLabelText('Payment mode filter')).toHaveValue('')
+  })
+
+  it('refreshes payment mode choices for the selected agency and archive setting', async () => {
+    const user = await openDueList()
+    await user.selectOptions(screen.getByLabelText('Agency / Agent code'), 'code:0007')
+    await user.click(screen.getByLabelText('Include archived'))
+    await waitFor(() => {
+      const url = fetchMock.mock.calls.map(([url]) => new URL(url, 'http://localhost')).filter(url => url.pathname.endsWith('/due-list/payment-modes')).at(-1)!
+      expect(url.searchParams.get('agent_code')).toBe('0007')
+      expect(url.searchParams.get('include_archived')).toBe('true')
+    })
+  })
+
+  it('keeps the due list usable when mode choices fail and allows retry', async () => {
+    modesResponse = () => response({ detail: 'Unable to load payment modes.' }, 503)
+    const user = await openDueList()
+    expect(screen.getByRole('alert')).toHaveTextContent('Unable to load payment modes.')
+    expect(screen.getByRole('button', { name: '000123' })).toBeVisible()
+    expect(screen.getByLabelText('Payment mode filter')).toHaveValue('')
+    modesResponse = () => response({ items: ['M', 'Y'] })
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    await screen.findByRole('option', { name: 'Y' })
+    await user.selectOptions(screen.getByLabelText('Payment mode filter'), 'Y')
+    await waitFor(() => expect(latestParams().get('mode')).toBe('Y'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('downloads all filtered policies using the visible columns and a dated PDF filename', async () => {
     const user = await openDueList()
     let filename = ''
@@ -70,7 +129,7 @@ describe('Due List', () => {
     await user.type(screen.getByLabelText('Search policies'), 'Asha')
     await waitFor(() => expect(latestParams().get('search')).toBe('Asha'))
     await user.click(screen.getByRole('button', { name: 'Filters' }))
-    await user.type(screen.getByLabelText('Payment mode filter'), 'YLY')
+    await user.selectOptions(screen.getByLabelText('Payment mode filter'), 'YLY')
     await user.selectOptions(screen.getByLabelText('Commission source filter'), 'any')
     await user.click(screen.getByLabelText('Include archived'))
     await user.click(screen.getByRole('button', { name: 'Columns' }))
@@ -235,7 +294,7 @@ describe('Due List', () => {
     })
     await user.click(screen.getByRole('button', { name: 'Filters' }))
     expect(screen.queryByLabelText('FUP date filter')).not.toBeInTheDocument()
-    await user.type(screen.getByLabelText('Payment mode filter'), 'YLY')
+    await user.selectOptions(screen.getByLabelText('Payment mode filter'), 'YLY')
     await waitFor(() => expect(latestParams().get('mode')).toBe('YLY'))
   })
 

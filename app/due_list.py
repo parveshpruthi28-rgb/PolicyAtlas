@@ -6,9 +6,10 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app import policy_status
 from app.agencies import agency_predicate
 from app.family_heads import attach_family_heads
 from app.models import Policy, PolicyMetadata
@@ -88,8 +89,12 @@ def due_policies(
     sort_by: str = "fup_date",
     descending: bool = False,
     date_field: Literal["fup_date", "commencement_date"] = "fup_date",
-    lapsed_as_of: date | None = None,
+    allowed_statuses: frozenset[str] | None = None,
+    status_as_of: date | None = None,
 ) -> dict:
+    if allowed_statuses is not None:
+        status_as_of = status_as_of or policy_status.current_date()
+        session.info["policy_status_date"] = status_as_of
     predicates = [agency_predicate(agent_code, without_agent_code)]
     if not include_archived:
         predicates.append(PolicyMetadata.deleted_at.is_(None))
@@ -115,7 +120,7 @@ def due_policies(
     # recognize valid dates safely; invalid PostgreSQL date casts would abort
     # the whole query. Full policy values are fetched only for the selected page.
     candidate_fields = [Policy.policy_number, getattr(Policy, date_field)]
-    if lapsed_as_of is not None:
+    if allowed_statuses is not None:
         candidate_fields.extend([Policy.commencement_date, Policy.term, Policy.ppt, PolicyMetadata.manual_status])
     candidates = session.execute(
         select(*candidate_fields)
@@ -129,8 +134,8 @@ def due_policies(
         if parsed is None:
             unavailable += 1
         elif start <= parsed <= end and (
-            lapsed_as_of is None
-            or calculate_status(row, row["manual_status"], today=lapsed_as_of)["status"] == "lapsed"
+            allowed_statuses is None
+            or calculate_status(row, row["manual_status"], today=status_as_of)["status"] in allowed_statuses
         ):
             matching[row["policy_number"]] = parsed
 
@@ -168,3 +173,10 @@ def due_policies(
         if date_field == "fup_date"
         else "unavailable_commencement_count": unavailable,
     }
+
+
+def due_list_policies(session: Session, **filters) -> dict:
+    """Due List, its families and downloads all use the same eligible statuses."""
+    session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+    session.execute(text("SET TRANSACTION READ ONLY"))
+    return due_policies(session, allowed_statuses=frozenset({"active", "lapsed"}), **filters)

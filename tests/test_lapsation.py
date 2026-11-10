@@ -211,9 +211,9 @@ def test_only_lapsed_status_is_counted_and_paginated(client, include_earlier):
     assert result["items"][0]["status"] == "lapsed"
     assert result["items"][0]["status_as_of"] == result["as_of"] == "2026-11-04"
     assert numbers(lapses(client, **params)) == ["F-LAPSED", "G-LAPSED"]
-    # Ordinary due-list results still include other statuses in the same FUP month.
+    # Due List includes Active and Lapsed; Lapsation further restricts to Lapsed.
     due = client.get("/api/v1/due-list", params={"date_from": "2026-05-01", "date_to": "2026-05-31"}).json()
-    assert due["total"] == 7
+    assert due["total"] == 3
 
 
 @pytest.mark.integration

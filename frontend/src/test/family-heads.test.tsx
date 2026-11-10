@@ -32,6 +32,7 @@ beforeEach(() => {
       return response({ f_code: 'F001', ...head })
     }
     if (url.pathname.endsWith('/family-heads/candidates')) return response({ total: url.searchParams.get('name') === 'Missing' ? 0 : familyTotal, items: url.searchParams.get('name') === 'Missing' ? [] : [family()] })
+    if (url.pathname.endsWith('/due-list/payment-modes')) return response({ items: ['M', 'Q', 'Y'] })
     if (url.pathname.endsWith('/agent-codes')) return response({ items: [], has_unassigned: true })
     if (url.pathname.endsWith('/policies')) return response({ total: 2, items: records() })
     if (url.pathname.endsWith('/uploaded-files')) return response({ total: 0, items: [] })
