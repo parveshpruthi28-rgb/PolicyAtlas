@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.fpr_parser import FPR_FIELDS, extract_fpr
-from app.models import DEFAULT_WORKSPACE_ID, ImportRow, PolicyMetadata
+from app.models import DEFAULT_WORKSPACE_ID, Import, ImportRow, PolicyMetadata
 from app.parser import ExtractionError
 from tests.fpr_factory import make_fpr
 from tests.pdf_factory import example, make_pdf
@@ -47,6 +47,34 @@ def test_full_dates_mobile_and_ambiguous_mode_handling():
     assert extract_fpr(make_fpr(mode="Q")).rows[0]["mode"] == "Q"
 
 
+@pytest.mark.parametrize("source,expected", [
+    ("Monthly", "M"), ("monthly", "M"), (" MONTHLY ", "M"),
+    ("Quarterly", "Q"), ("Half Yearly", "H"), ("Half-Yearly", "H"),
+    ("Halfyearly", "H"), ("Semi-Annual", "H"), ("Semi Annually", "H"),
+    ("Yearly", "Y"), ("Annual", "Y"), ("Annually", "Y"),
+    ("Single Premium", "SINGLE"), ("Single", "SINGLE"),
+    ("MLY", "MLY"), ("QLY", "QLY"), ("HLY", "HLY"), ("YLY", "YLY"),
+])
+def test_full_payment_mode_names_are_recognized(source, expected):
+    result = extract_fpr(make_fpr(mode=source))
+    assert result.rows[0]["mode"] == expected
+    assert result.details[0]["fpr"]["mode_of_premium"] == source.strip()
+    assert not any("ambiguous" in warning for warning in result.warnings[0])
+
+
+@pytest.mark.parametrize("source", ["Bi Monthly", "Monthly/Quarterly", "Unknown", "2"])
+def test_unrecognized_payment_modes_still_require_manual_selection(source):
+    result = extract_fpr(make_fpr(mode=source))
+    assert result.rows[0]["mode"] == ""
+    assert any("ambiguous" in warning for warning in result.warnings[0])
+
+
+def test_monthly_fpr_with_next_due_in_following_month():
+    result = extract_fpr(make_fpr(mode="Monthly", commencement="25-09-2026", due="10/2026"))
+    assert result.rows[0]["mode"] == "M"
+    assert result.rows[0]["fup_date"] == "25/10/2026"
+
+
 @pytest.mark.parametrize("commencement,due", [("31-05-2026", "02/2027"), ("bad", "11/2026"), ("15-05-2026", "13/2026")])
 def test_invalid_doc_or_impossible_due_day_requires_review(commencement, due):
     result = extract_fpr(make_fpr(commencement=commencement, due=due))
@@ -68,6 +96,7 @@ def test_private_fpr_sample_if_supplied():
     assert len(result.rows) == 1 and result.rows[0]["policy_number"]
     assert result.rows[0]["date_of_birth"] and result.rows[0]["address"]
     assert result.rows[0]["agent_code"] and result.rows[0]["base_premium"]
+    assert result.rows[0]["mode"]
     assert result.rows[0]["total_premium"] == result.rows[0]["base_premium"]
     assert result.rows[0]["fup_date"].split("/")[0] == result.rows[0]["commencement_date"].split("/")[0]
 
@@ -186,3 +215,33 @@ def test_archived_policy_and_tampered_extra_fields_are_protected(client, postgre
     fresh = upload_fpr(client)
     assert preview(client, fresh)["rows"][0]["proposed_action"] == "archived"
     assert commit(client, fresh).status_code == 409
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("saved_mode,expected", [("", "M"), ("H", "H")])
+def test_monthly_upload_fills_blank_mode_and_preserves_saved_mode(client, saved_mode, expected):
+    client.post("/api/v1/policies", json={"policy_number": "000123456", "mode": saved_mode})
+    file = upload_fpr(client, data=make_fpr(mode="Monthly"))
+    row = preview(client, file)["rows"][0]
+    assert ("mode" in row["changes"]) == (not saved_mode)
+    response = commit(client, file, [apply(row)])
+    assert response.status_code == 200, response.text
+    assert client.get("/api/v1/policies/000123456").json()["values"]["mode"] == expected
+
+
+@pytest.mark.integration
+def test_reupload_reparses_old_payment_mode_preview_without_changing_original(client, postgres_engine):
+    data = make_fpr(mode="Monthly")
+    original = upload_fpr(client, data=data)
+    # Model a pending receipt extracted before full mode names were supported.
+    with Session(postgres_engine) as session:
+        draft = session.get(Import, original["import_id"])
+        draft.parser_version = "lic-fpr-v2"
+        row = session.scalar(select(ImportRow).where(ImportRow.import_id == draft.id))
+        row.values = {**row.values, "mode": ""}
+        session.commit()
+    fresh = upload_fpr(client, data=data)
+    assert fresh["import_id"] != original["import_id"]
+    assert preview(client, fresh)["rows"][0]["values"]["mode"] == "M"
+    assert preview(client, original)["rows"][0]["values"]["mode"] == ""
+    assert client.get(f"/api/v1/uploaded-files/{original['id']}/download").content == data

@@ -56,8 +56,11 @@ The original month/year remains visible in the form/review notes and receipt.
 An existing nonblank FUP is never replaced.
 
 Numeric payment modes 1/3/6/12 are mapped to M/Q/H/Y only when the receipt's DOC
-and next-due month confirm that interval. Known textual modes are recognized;
-ambiguous modes remain blank for manual selection. Review notes identify the
+and next-due month confirm that interval. Full names map to register codes:
+Monthly → M, Quarterly → Q, Half Yearly/Half-Yearly/Semi-Annual → H,
+Yearly/Annual/Annually → Y, and Single Premium → SINGLE. Existing recognized
+abbreviations remain supported. Ambiguous labels such as Bi Monthly remain
+blank for manual selection. Review notes identify the
 mapping. A missing mobile number never erases an entered/saved number.
 
 ## History, API, and deployment
@@ -95,3 +98,9 @@ Full/scoped application backups include FPR import history. Original PDF bytes
 follow the existing separate file-storage recovery process. Legacy register
 archives from schema 0003–0007 remain accepted for restoration into an empty
 register; their historical data is not rewritten.
+
+
+After updating from an older FPR parser, re-upload the PDF to extract a fresh
+review with the corrected payment mode. Old previews and committed receipts
+remain unchanged for history. Existing nonblank saved payment modes are still
+preserved by the blank-only update rule.

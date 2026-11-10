@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, ArrowUpRight, BriefcaseBusiness, CalendarClock, CalendarDays, Check, FileStack, Files, FolderUp, LayoutList, LogOut, Plus, RefreshCw, ShieldCheck, UsersRound, X } from 'lucide-react'
+import { Archive, BriefcaseBusiness, CalendarClock, CalendarDays, Check, FileStack, Files, FolderUp, LayoutList, LogOut, Plus, RefreshCw, ShieldCheck, UsersRound, X } from 'lucide-react'
 import { AuthGate, Brand, useAuth } from './auth'
 import { ApiError, request, timestamp } from './lib'
 import { agencyParams, OTHER_AGENCY_CODE } from './agency'
@@ -67,7 +67,6 @@ function Workspace() {
         <button className={`nav-item ${page === 'lapsation' ? 'selected' : ''}`} onClick={() => setPage('lapsation')}><CalendarClock size={19} />Policy Lapsation</button>
         <button className={`nav-item ${page === 'families' ? 'selected' : ''}`} onClick={() => setPage('families')}><UsersRound size={19} />Family View</button>
         <button className={`nav-item ${page === 'files' ? 'selected' : ''}`} onClick={() => setPage('files')}><Files size={19} />Uploaded files<span className="nav-count">{overview.data?.files ?? '—'}</span></button></nav>
-      <div className="sidebar-tip"><div className="tip-icon"><FolderUp size={23} /></div><h3>Less typing.<br />More clarity.</h3><p>Bring your PDF statements.<br />We’ll organize the details.</p><button disabled={!canWrite} onClick={() => setUploading('nb_statement')}>Upload a statement<ArrowUpRight size={16} /></button></div>
       <div className="sidebar-bottom"><div className="private-label"><span />Private workspace</div><div className="user-block"><span className="user-avatar">{(name || 'P').slice(0, 2).toUpperCase()}</span><span><strong title={email}>{name || 'Your account'}</strong><small>Your account</small></span><button className="icon-button" aria-label="Sign out" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button></div></div>
     </aside>
     <div className="workspace-main"><header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="breadcrumb-slash">/</span><strong>{pageDetails[page].label}</strong></div><div className="topbar-right"><span className="secure-label"><ShieldCheck size={15} />Private & secure</span><button className="icon-button" aria-label="Refresh workspace" onClick={() => void cache.invalidateQueries()}><RefreshCw size={17} className={overview.isFetching ? 'spin' : ''} /></button><button className="icon-button mobile-signout" aria-label="Sign out of workspace" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button><span className="topbar-avatar">{(name || 'P').slice(0, 1).toUpperCase()}</span></div></header>

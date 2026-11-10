@@ -10,7 +10,7 @@ from app.parser import Extraction, ExtractionError
 from app.policy_dates import parse_policy_date
 from app.schemas import PolicyValues
 
-PARSER_VERSION = "lic-fpr-v2"
+PARSER_VERSION = "lic-fpr-v3"
 FPR_FIELDS = frozenset({"date_of_birth", "term", "sum_assured", "mode", "fup_date",
                         "nominee", "maturity_date", "address", "mobile", "commencement_date", "ppt",
                         "agent_code", "base_premium", "total_premium"})
@@ -98,7 +98,14 @@ def extract_fpr(data: bytes, *, max_pages=100, max_rows=5000) -> Extraction:
                     warnings.append(f"{field}: source {source!r} is incomplete or invalid; enter a full date manually.")
             mode = raw.get("mode", "")
             known = {"M", "MLY", "Q", "QLY", "H", "HLY", "Y", "YLY", "SINGLE"}
-            values["mode"] = mode.upper() if mode.upper() in known else ""
+            # Receipts can print full names instead of register abbreviations.
+            # Match complete labels only: e.g. "Bi Monthly" stays ambiguous.
+            mode_name = re.sub(r"[\s.-]+", "", mode).casefold()
+            names = {"monthly": "M", "quarterly": "Q", "halfyearly": "H",
+                     "semiannual": "H", "semiannually": "H", "semiyearly": "H",
+                     "yearly": "Y", "annual": "Y", "annually": "Y",
+                     "singlepremium": "SINGLE"}
+            values["mode"] = mode.upper() if mode.upper() in known else names.get(mode_name, "")
             if mode in {"1", "3", "6", "12"}:
                 start = parse_policy_date(values["commencement_date"])
                 due = parse_policy_date(values["fup_date"])
