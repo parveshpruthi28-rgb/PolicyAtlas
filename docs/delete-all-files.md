@@ -1,10 +1,10 @@
-# Delete all uploaded files (backend only)
+# Delete all uploaded files
 
 `DELETE /api/v1/maintenance/files` permanently deletes every tracked uploaded
 PDF, upload-history row, import, and extracted import row across all agencies.
 This includes duplicates, failed uploads, committed imports, pending reviews,
-and discarded imports. It has no UI button and uses the normal approved-user
-bearer authentication.
+and discarded imports. Use **Actions → Delete all uploaded files…** in the UI, or the API with normal
+approved-user bearer authentication. Only the current authorized workspace is affected.
 
 Saved policies, archived policies, commission flags, policy versions, and audit
 before/after snapshots remain. The API clears `policy_metadata.last_import_id`
@@ -12,7 +12,27 @@ and `policy_changes.import_id` because their imports no longer exist. History
 still shows the action and actor, but the source filename/document link is gone.
 Do not use this endpoint if you need to retain source PDFs or import history.
 
-## Usage
+## UI
+
+Open **Actions → Delete all uploaded files…**. Review the workspace name and
+unfiltered file count, type `DELETE_ALL_FILES`, and confirm **Permanently delete
+uploaded files**. This is available to workspace owners and editors; viewers
+cannot delete data. Changing the main agency, search, or file-type filter does
+not limit this operation. A zero count disables deletion.
+
+**Actions → Delete all policies…** is a separate choice. It includes archived
+policies, metadata, family heads, and change history, and requires typing
+`DELETE_ALL_POLICIES`. It keeps uploaded files and imports. To clear both the
+register and its uploads, complete both operations; each has its own confirmation.
+FC numbering is retained rather than reset. Neither option deletes the workspace
+or its user memberships.
+
+The dialog loads a fresh total and sends it with the request. A changed count
+blocks deletion. After an error, **Refresh count and review again** clears the
+old confirmation and requires a fresh review. Deletes do not retry automatically.
+Successful deletion refreshes the workspace's lists and counts.
+
+## API usage
 
 1. Obtain the **unfiltered** `total` from `GET /api/v1/uploaded-files?limit=1`.
    It counts all upload-history entries, including duplicates and failed uploads;

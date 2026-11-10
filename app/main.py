@@ -391,7 +391,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         "/api/v1/maintenance/files", tags=["maintenance"], response_model=DeleteAllFilesResult,
         summary="Permanently delete all uploaded PDFs and import records",
         description=(
-            "Backend only, across all agencies. Deletes tracked PDF objects, upload history, "
+            "Across all agencies in the authorized workspace. Deletes tracked PDF objects, upload history, "
             "imports and extracted rows. Keeps policies and policy audit snapshots, clearing "
             "their import links. Requires DELETE_ALL_FILES and the unfiltered uploaded-files total. "
             "Storage and PostgreSQL are separate systems: a failed cleanup can remove some PDFs "
@@ -407,7 +407,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         response_model=DeleteAllPoliciesResult,
         summary="Permanently delete every policy, including archived records",
         description=(
-            "Backend maintenance operation; no UI action is provided. Permanently removes "
+            "Workspace maintenance operation, available from the UI Actions menu. Permanently removes "
             "policies and their dependent metadata and change history in one transaction. "
             "Uploaded PDFs, upload history, imports, and extracted import rows are retained. "
             "Requires normal bearer authentication, the literal confirmation DELETE_ALL_POLICIES, "
