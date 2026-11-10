@@ -30,7 +30,9 @@ def commission_values(values: dict, details: dict, policy: Policy | None) -> tup
         if "agent_code_headers" not in details:
             warnings.append("Agent code was not extracted by this older import. Existing agent codes are kept; re-upload the PDF to read its header.")
     if policy is None:
-        reason = "New policy: FUP uses the source DueDt without adding a payment interval."
+        incoming["fup_date"] = ""
+        reason = "New policy has no saved payment mode. FUP is left blank; source DueDt is retained for reference."
+        warnings.append(reason)
     else:
         incoming["term"] = policy.term
         incoming["fup_date"] = policy.fup_date

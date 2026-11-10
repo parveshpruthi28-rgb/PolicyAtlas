@@ -46,8 +46,10 @@ update it under the existing NB rules.
 
 ## FUP date rule
 
-- **New policy:** copy the selected source row's DueDt directly, whether or not
-  Adj.Date is present. No payment interval is added.
+- **New policy without a saved payment mode:** leave FUP blank, whether or not
+  Adj.Date is present. DueDt stays in the source details for reference. Add the
+  missing mode/FUP through FPR or manual editing; later commission updates use
+  the saved mode and the adjustment rule below.
 - **Existing policy, blank Adj.Date:** retain the saved FUP date. Other mapped
   commission fields can still update.
 - **Existing policy, Adj.Date present:** add the interval below to DueDt, using

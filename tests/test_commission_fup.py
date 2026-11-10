@@ -79,13 +79,15 @@ def test_preview_commit_audit_and_raw_source_agree(client, postgres_engine, mode
 
 @pytest.mark.integration
 @pytest.mark.parametrize("adjustment", ["", "28/08/2026"])
-def test_new_policy_fup_is_due_date_with_or_without_adj_date(client, adjustment):
+def test_new_policy_without_mode_leaves_fup_blank_with_or_without_adj_date(client, adjustment):
     file = commission_upload(client, [commission_row(adjustment=adjustment)])
     row = preview(client, file)["rows"][0]
-    assert row["values"]["fup_date"] == "28/08/2026"
+    assert row["values"]["fup_date"] == ""
+    assert row["source_details"]["fup_calculation"]["source_due_date"] == "28/08/2026"
+    assert any("no saved payment mode" in warning for warning in row["warnings"])
     assert commit(client, file).json()["inserted"] == 1
     policy = client.get("/api/v1/policies/000000001").json()
-    assert policy["values"]["fup_date"] == "28/08/2026"
+    assert policy["values"]["fup_date"] == ""
     assert policy["values"]["mode"] == ""
 
 
@@ -183,3 +185,39 @@ def test_effective_fup_comparison_avoids_false_conflicts_between_pending_bills(c
     row = preview(client, second)["rows"][0]
     assert row["proposed_action"] == "unchanged" and not row["conflicting_import_ids"]
     assert commit(client, second).json()["unchanged"] == 1
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("mode", ["", " \t", "UNKNOWN"])
+@pytest.mark.parametrize("saved_fup", ["", "01/01/2028"])
+def test_missing_or_unsupported_mode_never_copies_due_date_into_existing_fup(client, mode, saved_fup):
+    client.post("/api/v1/policies", json=example(mode=mode, fup_date=saved_fup))
+    file = commission_upload(client, [commission_row(due="28/08/2026", adjustment="02/09/2026")])
+    row = preview(client, file)["rows"][0]
+    assert row["values"]["fup_date"] == saved_fup
+    assert "fup_date" not in row["changes"]
+    assert commit(client, file, [apply(row)]).status_code == 200
+    assert client.get("/api/v1/policies/000000001").json()["values"]["fup_date"] == saved_fup
+
+
+@pytest.mark.integration
+def test_commission_first_then_fpr_then_commission_calculates_using_filled_mode(client):
+    from tests.fpr_factory import make_fpr
+    from tests.test_fpr import upload_fpr
+
+    first = commission_upload(client, [commission_row("000123456", due="15/10/2026", adjustment="20/10/2026")])
+    assert commit(client, first).status_code == 200
+    created = client.get("/api/v1/policies/000123456").json()
+    assert created["values"]["mode"] == created["values"]["fup_date"] == ""
+    fpr = upload_fpr(client, data=make_fpr(mode="Monthly", due="11/2026"))
+    row = preview(client, fpr)["rows"][0]
+    assert commit(client, fpr, [apply(row)]).status_code == 200
+    filled = client.get("/api/v1/policies/000123456").json()
+    assert filled["values"]["mode"] == "M" and filled["values"]["fup_date"] == "15/11/2026"
+    later = commission_upload(client, [commission_row("000123456", due="15/11/2026", adjustment="20/11/2026")])
+    row = preview(client, later)["rows"][0]
+    assert row["values"]["fup_date"] == "15/12/2026"
+    assert commit(client, later, [apply(row)]).status_code == 200
+    saved = client.get("/api/v1/policies/000123456").json()
+    assert saved["values"]["fup_date"] == "15/12/2026"
+    assert saved["fc_code"] == created["fc_code"]

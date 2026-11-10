@@ -85,7 +85,9 @@ def test_grouping_latest_due_and_source_conflict_cannot_bypass_review(client):
     file = commission_upload(client, [commission_row(due="15/01/2027"), commission_row(due="15/12/2026")])
     draft = preview(client, file)
     assert draft["total_rows"] == 1 and draft["source_totals"]["source_rows"] == 2
-    assert draft["rows"][0]["values"]["fup_date"] == "15/01/2027"
+    assert draft["rows"][0]["values"]["fup_date"] == ""
+    assert draft["rows"][0]["source_details"]["selected_serial"] == 1
+    assert draft["rows"][0]["source_details"]["fup_calculation"]["source_due_date"] == "15/01/2027"
     assert commit(client, file).json()["inserted"] == 1
     assert client.get("/api/v1/policies/000000001").json()["values"]["total_premium"] == "002283.00"
     conflict = commission_upload(client, [commission_row("000000002"), commission_row("000000002", name="DIFFERENT PERSON")])
