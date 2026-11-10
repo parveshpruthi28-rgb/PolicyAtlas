@@ -2,6 +2,10 @@
 
 Open **Policies → Add policy**.
 
+**FC Code** is assigned automatically when saving and cannot be edited. It is
+separate from **F Code**, which you enter to group family members. See
+[FC Codes](fc-codes.md) for numbering, migration, and import behavior.
+
 - **Payment mode** offers M, Q, H, Y, their MLY/QLY/HLY/YLY variants, SINGLE,
   and any other mode already saved in your register (including archived policies).
   The selected mode text is saved exactly, without converting existing aliases.

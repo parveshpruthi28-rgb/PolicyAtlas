@@ -16,6 +16,7 @@ export const documentLabel = (value?: DocumentType) => value === 'policy_list' ?
 export const emptyValues = (): Values => Object.fromEntries(fields.map(([key]) => [key, ''])) as Values
 export const fieldLabel = (key: string) => fields.find(([field]) => field === key)?.[1] ?? key
 export interface Policy {
+  fc_code?: string
   status?: PolicyStatus
   status_label?: string
   status_reason?: string

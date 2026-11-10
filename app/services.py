@@ -47,6 +47,7 @@ def policy_response(policy: Policy, metadata: PolicyMetadata) -> dict:
     session = object_session(policy)
     return {
         "values": values,
+        "fc_code": metadata.fc_code,
         **calculate_status(values, metadata.manual_status, today=session.info.get("policy_status_date") if session else None),
         "metadata": {
             "version": metadata.version,

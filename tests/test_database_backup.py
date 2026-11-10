@@ -12,6 +12,8 @@ from pathlib import Path
 import httpx
 import jwt
 import pytest
+from alembic import command
+from alembic.config import Config
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -39,7 +41,6 @@ from app.database_backup import (
 from app.main import create_app
 from app.models import (
     DEFAULT_WORKSPACE_ID,
-    Base,
     Membership,
     Policy,
     PolicyChange,
@@ -88,15 +89,18 @@ def empty_database(monkeypatch):
 @pytest.fixture
 def source_database(empty_database):
     engine = empty_database()
-    Base.metadata.create_all(engine)
+    # Include migration functions/triggers, which create_all does not install.
+    with engine.begin() as connection:
+        config = Config("alembic.ini")
+        config.attributes["connection"] = connection
+        command.upgrade(config, "head")
+        connection.execute(text("DELETE FROM workspaces"))
     alice, bob = [str(uuid.uuid4()) for _ in range(2)]
     first, second = DEFAULT_WORKSPACE_ID, str(uuid.uuid5(PERSONAL_WORKSPACE_NAMESPACE, bob))
     with engine.begin() as connection:
         connection.execute(text("CREATE SCHEMA auth"))
         connection.execute(text("CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, encrypted_password text)"))
         connection.execute(text("CREATE TABLE auth.identities (id uuid PRIMARY KEY, user_id uuid REFERENCES auth.users(id), provider text)"))
-        connection.execute(text("CREATE TABLE public.alembic_version (version_num text PRIMARY KEY)"))
-        connection.execute(text("INSERT INTO public.alembic_version VALUES ('0004')"))
         for identity in [alice, bob]:
             connection.execute(text("INSERT INTO auth.users VALUES (:id, :email, :password)"), {
                 "id": identity, "email": identity + "@example.test", "password": "synthetic-password-hash",
@@ -181,8 +185,11 @@ def test_encrypted_full_database_round_trip_preserves_accounts_mappings_and_isol
             assert policy["values"]["policy_holder"] == name
             assert policy["values"]["mobile"] == "000987"
             assert policy["metadata"]["version"] == 3
+            assert policy["fc_code"] == "fc001"
             history = client.get("/api/v1/policies/000123/history", headers=headers).json()["items"]
             assert len(history) == 1 and history[0]["changed_by"] == actor
+            created = client.post("/api/v1/policies", headers=headers, json={"policy_number": "RESTORENEXT"})
+            assert created.status_code == 201 and created.json()["fc_code"] == "fc002"
     with pytest.raises(BackupError, match="Wrong encryption key"):
         validate_database_archive(path, Fernet.generate_key())
     path.write_bytes(path.read_bytes()[:-10] + b"corruption")

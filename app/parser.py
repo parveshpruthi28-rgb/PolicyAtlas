@@ -9,7 +9,7 @@ from decimal import Decimal, InvalidOperation
 
 import pdfplumber
 
-PARSER_VERSION = "nb-statement-v2"
+PARSER_VERSION = "nb-statement-v3"
 TABLE_FIELDS = (
     "f_code",
     "policy_holder",
@@ -152,13 +152,23 @@ def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
                         raise ExtractionError(
                             f"Unsupported column positions on page {page.page_number}"
                         )
-                starts = sorted(
-                    [w for w in words if w["x0"] < 49 and re.fullmatch(r"F[A-Z0-9]+", w["text"])],
-                    key=lambda w: w["top"],
-                )
                 footer_top = min(
                     (w["top"] for w in words if w["text"] in {"When", "Total"}), default=page.height
                 )
+                # F Code is optional. Also recognize a policy number with numeric
+                # base/total premiums on the same line; ordinary contact text
+                # spanning these columns must not become a new policy row.
+                candidates = [w for w in words if header["top"] + 3 < w["top"] < footer_top and (
+                    (w["x0"] < 49 and re.fullmatch(r"[Ff][A-Za-z0-9]+", w["text"]))
+                    or (215 <= w["x0"] < 265 and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", w["text"])
+                        and all(any(lo <= cell["x0"] < hi and abs(cell["top"] - w["top"]) < 2
+                                    and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", cell["text"])
+                                    for cell in words) for lo, hi in [(500, 544), (544, 585)]))
+                )]
+                starts = []
+                for candidate in sorted(candidates, key=lambda w: w["top"]):
+                    if not starts or abs(candidate["top"] - starts[-1]["top"]) >= 2:
+                        starts.append(candidate)
                 first_top = starts[0]["top"] if starts else footer_top
                 contacts = contact_words(words)
                 leading = line_text([w for w in contacts if header["top"] + 3 < w["top"] < first_top - 2])

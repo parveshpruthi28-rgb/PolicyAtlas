@@ -38,5 +38,6 @@ def register_search(session: Session, search: str):
         Policy.policy_holder.icontains(search, autoescape=True),
         Policy.mobile.icontains(search, autoescape=True),
         Policy.f_code.icontains(search, autoescape=True),
+        PolicyMetadata.fc_code.icontains(search, autoescape=True),
         Policy.policy_number.in_(matching) if matching else false(),
     )

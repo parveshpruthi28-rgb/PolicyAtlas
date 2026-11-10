@@ -8,7 +8,7 @@ import { emptyValues, type FamilyMember } from '../types'
 
 const alice: FamilyMember = { policy_number: '000001', policy_holder: 'Alice Family', date_of_birth: '1/2/1980', mobile: '00012345', address: 'House 01\nGreen Lane', email: 'alice@example.test', policy_count: 2 }
 const bob: FamilyMember = { ...alice, policy_number: '000002', policy_holder: 'Bob Family', date_of_birth: '', mobile: '00999', address: '', email: '' }
-const record = { values: { ...emptyValues(), policy_number: 'EXISTING' }, metadata: { version: 1, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
+const record = { fc_code: 'fc007', values: { ...emptyValues(), policy_number: 'EXISTING' }, metadata: { version: 1, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>
 let fetchMock: ReturnType<typeof vi.fn<Fetch>>
@@ -43,8 +43,23 @@ async function openForm() {
 async function findAlice() { return screen.findByRole('option', { name: /Alice Family.*Policy 000001/ }) }
 
 describe('Add Policy form', () => {
+  it('shows the generated FC Code in the register and keeps it read-only while editing', async () => {
+    const { user, form } = await openForm()
+    await user.click(form.getByRole('button', { name: 'Close' }))
+    expect(screen.getByRole('columnheader', { name: 'FC Code' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: 'fc007' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'EXISTING' }))
+    const details = within(screen.getByRole('dialog', { name: 'Policy details' }))
+    expect(details.getByLabelText('FC Code')).toHaveValue('fc007')
+    await user.click(details.getByRole('button', { name: 'Edit policy' }))
+    expect(details.getByLabelText('FC Code')).toHaveAttribute('readonly')
+    expect(submitted).toBeUndefined()
+  })
+
   it('offers saved and common payment modes and every agency including Others', async () => {
     const { user, form } = await openForm()
+    expect(form.getByLabelText('FC Code')).toHaveValue('Assigned automatically when saved')
+    expect(form.getByLabelText('FC Code')).toHaveAttribute('readonly')
     const modes = form.getByRole('combobox', { name: 'Payment mode' })
     const agents = form.getByRole('combobox', { name: 'Agent code' })
     await waitFor(() => expect(within(modes).getByRole('option', { name: 'CUSTOM' })).toBeInTheDocument())
@@ -54,7 +69,8 @@ describe('Add Policy form', () => {
     await user.selectOptions(agents, '0007')
     await user.type(form.getByLabelText('Policy number'), '000987')
     await user.click(form.getByRole('button', { name: 'Create policy' }))
-    await waitFor(() => expect(submitted).toMatchObject({ policy_number: '000987', mode: 'CUSTOM', agent_code: '0007' }))
+    await waitFor(() => expect(submitted).toMatchObject({ policy_number: '000987', mode: 'CUSTOM', agent_code: '0007', f_code: '' }))
+    expect(submitted).not.toHaveProperty('fc_code')
   })
 
   it('saves calendar dates in DD/MM/YYYY and supports blank optional dates', async () => {

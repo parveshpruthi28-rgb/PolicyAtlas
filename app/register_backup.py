@@ -155,6 +155,8 @@ def archive_columns(name, manifest):
     columns = TABLES[name]
     if name == "policy_metadata" and manifest.get("migration_heads") in [["0003"], ["0004"], ["0005"]]:
         columns = [column for column in columns if column.name != "manual_status"]
+    if name == "policy_metadata" and manifest.get("migration_heads") in [["0003"], ["0004"], ["0005"], ["0006"]]:
+        columns = [column for column in columns if column.name != "fc_code"]
     return columns
 
 
@@ -217,6 +219,10 @@ def archive_rows(archive, name):
             if name == "policies":
                 PolicyValues.model_validate(row)
             else:
+                if "fc_code" in row and (not isinstance(row["fc_code"], str)
+                        or not re.fullmatch(r"fc[0-9]{3,19}", row["fc_code"])
+                        or not 0 < int(row["fc_code"][2:]) <= 9223372036854775807):
+                    raise BackupError("Invalid FC Code")
                 row.setdefault("manual_status", None)
                 if row["manual_status"] not in {None, "surrender", "death_claim"}:
                     raise BackupError("Invalid manual policy status")
@@ -258,7 +264,8 @@ def restore_register(engine, path, confirmation, *, workspace_id=None):
         # Earlier archives are validated against their original column layout;
         # the new nullable status override defaults to Automatic on restore.
         compatible_older_heads = {"0004": [["0003"]], "0005": [["0003"], ["0004"]],
-                                  "0006": [["0003"], ["0004"], ["0005"]]}
+                                  "0006": [["0003"], ["0004"], ["0005"]],
+                                  "0007": [["0003"], ["0004"], ["0005"], ["0006"]]}
         if current_heads != manifest["migration_heads"] and manifest["migration_heads"] not in (
             compatible_older_heads.get(current_heads[0], []) if len(current_heads) == 1 else []
         ):

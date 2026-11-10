@@ -50,6 +50,8 @@ describe('Document review result filters', () => {
   it.each(['nb_statement', 'commission_bill', 'policy_list'] as const)('filters every existing category in %s previews and restores All', async documentType => {
     type = documentType
     const user = await openReview()
+    if (documentType === 'policy_list') expect(screen.queryByText('Automatic FC Codes')).not.toBeInTheDocument()
+    else expect(screen.getByText('Automatic FC Codes')).toBeInTheDocument()
     for (const [label, number] of [['New', 1], ['Changes', 2], ['Unchanged', 3], ['Skipped', 4], ['Archived', 5], ['Invalid', 6], ['Conflict', 7]] as const) {
       const button = filters().getByRole('button', { name: new RegExp(`^${label}:`) })
       await user.click(button)

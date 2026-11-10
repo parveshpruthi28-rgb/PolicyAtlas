@@ -95,7 +95,7 @@ def test_complete_register_round_trip_preserves_text_flags_archive_and_versions(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("old_head", ["0003", "0004", "0005"])
+@pytest.mark.parametrize("old_head", ["0003", "0004", "0005", "0006"])
 def test_legacy_csv_backups_remain_restorable_after_family_head_migration(client, postgres_engine, tmp_path, old_head):
     client.post("/api/v1/policies", json=example("000001"))
     path = tmp_path / "old-register.zip"
@@ -105,11 +105,13 @@ def test_legacy_csv_backups_remain_restorable_after_family_head_migration(client
         manifest = json.loads(files["manifest.json"])
         manifest["migration_heads"] = [old_head]
         columns = manifest["tables"]["policy_metadata"]["columns"]
-        index = columns.index("manual_status")
-        columns.pop(index)
         rows = list(csv.reader(io.StringIO(files["policy_metadata.csv"].decode())))
-        for row in rows:
-            row.pop(index)
+        removed = ["fc_code"] + (["manual_status"] if old_head != "0006" else [])
+        for field in removed:
+            index = columns.index(field)
+            columns.pop(index)
+            for row in rows:
+                row.pop(index)
         output = io.StringIO(newline="")
         csv.writer(output).writerows(rows)
         files["policy_metadata.csv"] = output.getvalue().encode()

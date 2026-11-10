@@ -48,6 +48,20 @@ def read_response(response, key, tmp_path):
     return path, manifest, records
 
 
+def remove_columns(files, manifest, name, columns):
+    """Build a genuine older schema layout, including its checksums."""
+    info = manifest["tables"][name]
+    rows = [json.loads(line) for line in files[info["path"]].splitlines()]
+    for field in columns:
+        info["columns"].remove(field)
+        for row in rows:
+            row.pop(field)
+    data = b"".join(json.dumps(row).encode() + b"\n" for row in rows)
+    files[info["path"]] = data
+    info["bytes"] = len(data)
+    info["sha256"] = hashlib.sha256(data).hexdigest()
+
+
 def test_admin_can_export_other_workspace_with_all_application_records(client, accounts, administrator, key, postgres_engine, tmp_path):
     targets = {}
     for actor in ["alice", "bob"]:
@@ -154,7 +168,8 @@ def test_checker_accepts_missing_family_heads_only_for_pre_feature_archives(clie
     files.pop("data/family_heads.jsonl")
     if old_archive:
         manifest["migration_heads"] = ["0004"]
-        manifest["tables"]["policy_metadata"]["columns"].remove("manual_status")
+        remove_columns(files, manifest, "policy_metadata", ["manual_status", "fc_code"])
+        remove_columns(files, manifest, "workspaces", ["last_fc_number"])
     files["manifest.json"] = json.dumps(manifest).encode()
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w") as archive:
@@ -170,7 +185,7 @@ def test_checker_accepts_missing_family_heads_only_for_pre_feature_archives(clie
             read_workspace_backup(path, key)
 
 
-@pytest.mark.parametrize("head", ["0004", "0005", "0006"])
+@pytest.mark.parametrize("head", ["0004", "0005", "0006", "0007"])
 def test_scoped_metadata_status_column_is_optional_only_in_older_archives(client, accounts, administrator, key, tmp_path, head):
     assert client.post("/api/v1/policies", headers=accounts("bob"), json={"policy_number": "OLD", "f_code": "F1"}).status_code == 201
     response = client.post(ENDPOINT, headers=administrator, json=payload(key, user_id="bob"))
@@ -182,6 +197,9 @@ def test_scoped_metadata_status_column_is_optional_only_in_older_archives(client
     if head == "0004":
         manifest["tables"].pop("family_heads")
         files.pop("data/family_heads.jsonl")
+    if head != "0007":
+        remove_columns(files, manifest, "policy_metadata", ["fc_code"])
+        remove_columns(files, manifest, "workspaces", ["last_fc_number"])
     info = manifest["tables"]["policy_metadata"]
     info["columns"].remove("manual_status")
     rows = [json.loads(line) for line in files[info["path"]].splitlines()]
@@ -198,7 +216,7 @@ def test_scoped_metadata_status_column_is_optional_only_in_older_archives(client
             archive.writestr(name, data)
     path = tmp_path / "older-metadata.fernet"
     path.write_bytes(Fernet(key).encrypt(output.getvalue()))
-    if head == "0006":
+    if head in {"0006", "0007"}:
         with pytest.raises(ValueError, match="columns"):
             read_workspace_backup(path, key)
     else:
@@ -215,6 +233,37 @@ def test_exports_require_explicit_admin_permission_even_for_own_workspace(client
     assert denied.status_code == 403 and "administrator" in denied.json()["detail"]
     client.app.state.settings.backup_admin_user_ids = []
     assert client.post(ENDPOINT, headers=administrator, json=body).status_code == 403
+
+
+@pytest.mark.parametrize("head", ["0004", "0005", "0006", "0007"])
+def test_fc_code_columns_are_optional_only_in_pre_fc_archives(client, accounts, administrator, key, tmp_path, head):
+    assert client.post("/api/v1/policies", headers=accounts("bob"), json={"policy_number": "OLD"}).status_code == 201
+    response = client.post(ENDPOINT, headers=administrator, json=payload(key, user_id="bob"))
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(Fernet(key).decrypt(response.content))) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    manifest = json.loads(files["manifest.json"])
+    manifest["migration_heads"] = [head]
+    remove_columns(files, manifest, "policy_metadata", ["fc_code"])
+    remove_columns(files, manifest, "workspaces", ["last_fc_number"])
+    if head in {"0004", "0005"}:
+        remove_columns(files, manifest, "policy_metadata", ["manual_status"])
+    if head == "0004":
+        manifest["tables"].pop("family_heads")
+        files.pop("data/family_heads.jsonl")
+    files["manifest.json"] = json.dumps(manifest).encode()
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    path = tmp_path / "pre-fc.fernet"
+    path.write_bytes(Fernet(key).encrypt(output.getvalue()))
+    if head == "0007":
+        with pytest.raises(ValueError, match="columns"):
+            read_workspace_backup(path, key)
+    else:
+        checked, _ = read_workspace_backup(path, key)
+        assert checked == manifest
 
 
 @pytest.mark.parametrize("selection", [{}, {"workspace_id": str(uuid4()), "user_id": "bob"},
