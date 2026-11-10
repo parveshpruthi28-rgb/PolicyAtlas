@@ -24,25 +24,34 @@ def upload_fpr(client, *, data=None, **kwargs):
 
 
 @pytest.mark.parametrize("watermark", [False, True])
-def test_extracts_life_assured_dob_not_proposer_and_preserves_incomplete_due(watermark):
+def test_extracts_life_assured_dob_and_completes_due_day_from_commencement(watermark):
     result = extract_fpr(make_fpr(watermark=watermark))
     row = result.rows[0]
     assert row["policy_number"] == "000123456" and row["date_of_birth"] == "30/07/1990"
     assert row["commencement_date"] == "15/05/2026" and row["maturity_date"] == "15/05/2042"
     assert row["term"] == "016" and row["ppt"] == "010" and row["sum_assured"] == "00300000"
-    assert row["mode"] == "H" and row["fup_date"] == "" and row["mobile"] == ""
+    assert row["mode"] == "H" and row["fup_date"] == "15/11/2026" and row["mobile"] == ""
+    assert row["agent_code"] == "0007123R"
+    assert row["base_premium"] == row["total_premium"] == "0013753"
     assert row["nominee"] == "Sample Nominee" and row["address"] == "House 01, Sample Lane, 001234"
     assert result.details[0]["fpr"]["next_premium_due"] == "11/2026"
-    assert any("No day was inferred" in warning for warning in result.warnings[0])
+    assert any("FUP day taken" in warning for warning in result.warnings[0])
 
 
 def test_full_dates_mobile_and_ambiguous_mode_handling():
-    row = extract_fpr(make_fpr(due="15-11-2026", mobile="0001234567")).rows[0]
-    assert row["fup_date"] == "15/11/2026" and row["mobile"] == "0001234567"
+    row = extract_fpr(make_fpr(due="20-11-2026", mobile="0001234567")).rows[0]
+    assert row["fup_date"] == "20/11/2026" and row["mobile"] == "0001234567"
     result = extract_fpr(make_fpr(due="11/2026", mode="12", dob="31-02-1990"))
     assert result.rows[0]["mode"] == result.rows[0]["date_of_birth"] == ""
     assert any("ambiguous" in warning for warning in result.warnings[0])
     assert extract_fpr(make_fpr(mode="Q")).rows[0]["mode"] == "Q"
+
+
+@pytest.mark.parametrize("commencement,due", [("31-05-2026", "02/2027"), ("bad", "11/2026"), ("15-05-2026", "13/2026")])
+def test_invalid_doc_or_impossible_due_day_requires_review(commencement, due):
+    result = extract_fpr(make_fpr(commencement=commencement, due=due))
+    assert result.rows[0]["fup_date"] == ""
+    assert any("fup_date" in note or "day does not exist" in note for note in result.warnings[0])
 
 
 @pytest.mark.parametrize("data", [b"not-pdf", make_pdf([example()])])
@@ -58,6 +67,9 @@ def test_private_fpr_sample_if_supplied():
     result = extract_fpr(Path(sample).read_bytes())
     assert len(result.rows) == 1 and result.rows[0]["policy_number"]
     assert result.rows[0]["date_of_birth"] and result.rows[0]["address"]
+    assert result.rows[0]["agent_code"] and result.rows[0]["base_premium"]
+    assert result.rows[0]["total_premium"] == result.rows[0]["base_premium"]
+    assert result.rows[0]["fup_date"].split("/")[0] == result.rows[0]["commencement_date"].split("/")[0]
 
 
 @pytest.mark.integration
@@ -81,7 +93,9 @@ def test_existing_policy_fills_only_blank_fields_and_keeps_flags_fc_code_and_his
     for field, value in original["values"].items():
         if field not in FPR_FIELDS or value.strip():
             assert after["values"][field] == value
-    assert after["values"]["ppt"] == "010" and after["values"]["fup_date"] == ""
+    assert after["values"]["ppt"] == "010" and after["values"]["fup_date"] == "15/11/2026"
+    assert after["values"]["agent_code"] == "0007123R"
+    assert after["values"]["base_premium"] == after["values"]["total_premium"] == "0013753"
     assert after["fc_code"] == original["fc_code"] and after["status"] == "surrender"
     assert after["metadata"]["created_from_commission_bill"] == original["metadata"]["created_from_commission_bill"]
     assert commit(client, file, [apply(row)]).json() == response.json()
@@ -131,6 +145,19 @@ def test_stale_version_and_overrides_never_overwrite_values(client):
 
 
 @pytest.mark.integration
+def test_saved_agency_premiums_and_doc_are_kept_and_due_day_uses_receipt_doc(client):
+    saved = {"policy_number": "000123456", "agent_code": "KEEP-AGENCY", "base_premium": "0", "total_premium": "00001", "commencement_date": "01/05/2026"}
+    assert client.post("/api/v1/policies", json=saved).status_code == 201
+    file = upload_fpr(client)
+    row = preview(client, file)["rows"][0]
+    assert all(field not in row["changes"] for field in ["agent_code", "base_premium", "total_premium", "commencement_date"])
+    assert commit(client, file, [apply(row)]).status_code == 200
+    values = client.get("/api/v1/policies/000123456").json()["values"]
+    assert all(values[field] == value for field, value in saved.items())
+    assert values["fup_date"] == "15/11/2026"
+
+
+@pytest.mark.integration
 def test_creation_rejects_mismatched_discarded_and_foreign_receipts(client, accounts):
     alice = workspace(client, accounts, "alice")
     file = upload_fpr(client, headers=accounts("alice"))
@@ -149,12 +176,12 @@ def test_archived_policy_and_tampered_extra_fields_are_protected(client, postgre
     file = upload_fpr(client)
     with Session(postgres_engine) as session:
         row = session.scalar(select(ImportRow).where(ImportRow.import_id == file["import_id"]))
-        row.values = {**row.values, "f_code": "BAD", "base_premium": "999", "agent_code": "BAD"}
+        row.values = {**row.values, "f_code": "BAD", "plan": "BAD", "source_page": "BAD"}
         session.commit()
     row = preview(client, file)["rows"][0]
     assert commit(client, file, [apply(row)]).status_code == 200
     policy = client.get("/api/v1/policies/000123456").json()
-    assert policy["values"]["f_code"] == policy["values"]["base_premium"] == policy["values"]["agent_code"] == ""
+    assert policy["values"]["f_code"] == policy["values"]["plan"] == policy["values"]["source_page"] == ""
     assert client.delete(f"/api/v1/policies/000123456?expected_version={policy['metadata']['version']}").status_code == 200
     fresh = upload_fpr(client)
     assert preview(client, fresh)["rows"][0]["proposed_action"] == "archived"

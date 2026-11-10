@@ -2,6 +2,7 @@
 
 import io
 import re
+from datetime import date
 
 import pdfplumber
 
@@ -9,15 +10,18 @@ from app.parser import Extraction, ExtractionError
 from app.policy_dates import parse_policy_date
 from app.schemas import PolicyValues
 
-PARSER_VERSION = "lic-fpr-v1"
+PARSER_VERSION = "lic-fpr-v2"
 FPR_FIELDS = frozenset({"date_of_birth", "term", "sum_assured", "mode", "fup_date",
-                        "nominee", "maturity_date", "address", "mobile", "commencement_date", "ppt"})
+                        "nominee", "maturity_date", "address", "mobile", "commencement_date", "ppt",
+                        "agent_code", "base_premium", "total_premium"})
 LABELS = {
     "policy number": "policy_number", "name": "policy_holder", "sum assured": "sum_assured",
     "date of commencement": "commencement_date", "next premium due": "fup_date",
     "mode of prem": "mode", "policy term": "term", "prem paying term": "ppt",
     "date of maturity": "maturity_date", "proposer address": "address",
     "mobile": "mobile", "mobile no": "mobile", "mobile number": "mobile",
+    "agency code": "agent_code", "installment prem": "base_premium",
+    "instalment prem": "base_premium", "installment premium": "base_premium",
 }
 
 
@@ -72,14 +76,26 @@ def extract_fpr(data: bytes, *, max_pages=100, max_rows=5000) -> Extraction:
             for field in {"policy_number", "policy_holder"} | FPR_FIELDS:
                 values[field] = raw.get(field, "")
             values["nominee"] = "; ".join(dict.fromkeys(nominees))
+            # Receipt totals may contain taxes/other amounts. Use the explicitly
+            # labelled installment premium for both app premium fields.
+            values["total_premium"] = values["base_premium"]
             for field in ["date_of_birth", "commencement_date", "maturity_date", "fup_date"]:
                 source = raw.get(field, "")
                 parsed = parse_policy_date(source)
                 if parsed is None and re.fullmatch(r"\d{1,2}-\d{1,2}-\d{4}", source):
                     parsed = parse_policy_date(source.replace("-", "/"))
+                if field == "fup_date" and parsed is None:
+                    partial = re.fullmatch(r"(\d{1,2})/(\d{4})", source)
+                    commencement = parse_policy_date(values["commencement_date"])
+                    if partial and commencement:
+                        try:
+                            parsed = date(int(partial[2]), int(partial[1]), commencement.day)
+                            warnings.append("FUP day taken from the receipt's commencement date; month/year taken from Next Premium Due. Verify before saving.")
+                        except ValueError:
+                            warnings.append("The commencement day does not exist in the next-due month; FUP was left blank for manual review.")
                 values[field] = f"{parsed.day:02d}/{parsed.month:02d}/{parsed.year:04d}" if parsed else ""
                 if source and not parsed:
-                    warnings.append(f"{field}: source {source!r} is incomplete or invalid; enter a full date manually. No day was inferred.")
+                    warnings.append(f"{field}: source {source!r} is incomplete or invalid; enter a full date manually.")
             mode = raw.get("mode", "")
             known = {"M", "MLY", "Q", "QLY", "H", "HLY", "Y", "YLY", "SINGLE"}
             values["mode"] = mode.upper() if mode.upper() in known else ""

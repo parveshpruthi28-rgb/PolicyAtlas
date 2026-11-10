@@ -2,6 +2,11 @@
 
 Open **Policies → Add policy**.
 
+Use **FPR PDF** to autofill a new policy from a First Premium Receipt before
+saving. Existing policies use the separate **Actions → Upload FPR** flow, which
+fills only blank fields. See [FPR uploads](fpr-uploads.md) for supported fields,
+FUP day calculation, agency code, premiums, and review rules.
+
 **FC Code** is assigned automatically when saving and cannot be edited. It is
 separate from **F Code**, which you enter to group family members. See
 [FC Codes](fc-codes.md) for numbering, migration, and import behavior.

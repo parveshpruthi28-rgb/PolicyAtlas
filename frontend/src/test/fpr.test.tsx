@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import { emptyValues } from '../types'
 
-const values = { ...emptyValues(), policy_number: '000123456', policy_holder: 'Receipt Holder', date_of_birth: '30/07/1990', commencement_date: '15/05/2026', maturity_date: '15/05/2042', term: '016', ppt: '010', sum_assured: '00300000', mode: 'H', address: 'Sample Lane' }
+const values = { ...emptyValues(), policy_number: '000123456', policy_holder: 'Receipt Holder', date_of_birth: '30/07/1990', commencement_date: '15/05/2026', maturity_date: '15/05/2042', term: '016', ppt: '010', sum_assured: '00300000', mode: 'H', address: 'Sample Lane', fup_date: '15/11/2026', agent_code: '0007123R', base_premium: '0013753', total_premium: '0013753' }
 const record = { values: { ...emptyValues(), policy_number: 'EXISTING' }, fc_code: 'fc001', metadata: { version: 7, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
 const response = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
 let existing: boolean
@@ -21,7 +21,7 @@ beforeEach(() => {
     if (url.pathname.endsWith('/agent-codes') || url.pathname.endsWith('/payment-modes')) return response({ items: [] })
     if (url.pathname.endsWith('/fpr-imports')) return response({ files: [{ id: 'file', original_filename: 'receipt.pdf', document_type: 'fpr', status: uploadFails ? 'failed' : 'processed', error_message: uploadFails ? 'Unsupported FPR layout' : null, import_id: uploadFails ? null : 'fpr-test' }] })
     if (url.pathname.endsWith('/imports/fpr-test/commit')) { decisions = JSON.parse(init.body as string); return response({ inserted: 0, updated: 1, unchanged: 0, skipped: 0 }) }
-    if (url.pathname.endsWith('/imports/fpr-test')) return response({ id: 'fpr-test', document_type: 'fpr', status: 'preview', uploaded_file: { original_filename: 'receipt.pdf' }, total_rows: 1, counts: existing ? { update: 1 } : { skipped: 1 }, rows: [{ row_id: 'row-1', row_number: 1, values, warnings: ['FUP has only month/year; enter a full date manually.'], errors: [], proposed_action: existing ? 'update' : 'skipped', current_version: existing ? 7 : null, changes: existing ? { term: { current: '', incoming: '016' } } : {}, conflicting_import_ids: [], requires_decision: existing, source_details: { fpr: { next_premium_due: '11/2026', mode_of_premium: '6' } } }] })
+    if (url.pathname.endsWith('/imports/fpr-test')) return response({ id: 'fpr-test', document_type: 'fpr', status: 'preview', uploaded_file: { original_filename: 'receipt.pdf' }, total_rows: 1, counts: existing ? { update: 1 } : { skipped: 1 }, rows: [{ row_id: 'row-1', row_number: 1, values, warnings: ['FUP day taken from commencement date; verify before saving.'], errors: [], proposed_action: existing ? 'update' : 'skipped', current_version: existing ? 7 : null, changes: existing ? { term: { current: '', incoming: '016' } } : {}, conflicting_import_ids: [], requires_decision: existing, source_details: { fpr: { next_premium_due: '11/2026', mode_of_premium: '6' } } }] })
     if (url.pathname.endsWith('/policies') && init.method === 'POST') { submitted = JSON.parse(init.body as string); return response({ ...record, values: submitted }, 201) }
     if (url.pathname.endsWith('/policies')) return response({ total: 1, items: [record] })
     if (url.pathname.endsWith('/uploaded-files')) return response({ total: 0, items: [] })
@@ -52,13 +52,13 @@ describe('FPR uploads', () => {
     expect(form.getByLabelText('Policy number')).toHaveValue('000123456')
     expect(form.getByLabelText('Policy number')).toHaveAttribute('readonly')
     expect(form.getByLabelText('Date of birth')).toHaveValue('1990-07-30')
-    expect(form.getByLabelText('FUP date')).toHaveValue('')
-    expect(form.getByText(/FUP has only month\/year/)).toBeInTheDocument()
+    expect(form.getByLabelText('FUP date')).toHaveValue('2026-11-15')
+    expect(form.getByText(/FUP day taken from commencement/)).toBeInTheDocument()
     expect(form.getByText('Receipt Next Premium Due: 11/2026')).toBeInTheDocument()
     expect(form.getByLabelText('Payment mode')).toHaveValue('H')
     expect(submitted).toBeUndefined()
     await user.click(form.getByRole('button', { name: 'Create policy' }))
-    await waitFor(() => expect(submitted).toMatchObject({ fpr_import_id: 'fpr-test', policy_number: '000123456', policy_holder: 'Manual Holder', date_of_birth: '30/07/1990', fup_date: '', f_code: '' }))
+    await waitFor(() => expect(submitted).toMatchObject({ fpr_import_id: 'fpr-test', policy_number: '000123456', policy_holder: 'Manual Holder', date_of_birth: '30/07/1990', fup_date: '15/11/2026', f_code: '', agent_code: '0007123R', base_premium: '0013753', total_premium: '0013753' }))
   })
 
   it.each(['mismatch', 'existing', 'unreadable'])('keeps the form intact for a %s receipt', async failure => {
