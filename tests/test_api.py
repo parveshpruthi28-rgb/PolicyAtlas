@@ -363,4 +363,4 @@ def test_deployment_migrations_and_preflight_use_the_configured_database(client,
     monkeypatch.setattr(deployment, "get_settings", lambda: settings)
     deployment.apply_migrations()
     deployment.apply_migrations()  # A repeat deploy is a no-op at the current head.
-    assert deployment.check_database(settings) == {"database": "ready", "migration_heads": ["0009"]}
+    assert deployment.check_database(settings) == {"database": "ready", "migration_heads": ["0010"]}

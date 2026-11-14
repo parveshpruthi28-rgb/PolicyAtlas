@@ -38,6 +38,7 @@ def import_write_fields(document_type: str, metadata: PolicyMetadata | None) -> 
         return {"policy_number", "address"}
     if document_type == "commission_bill":
         return set(COMMISSION_FIELDS)
+    fields = set(POLICY_FIELDS) - ({"f_code", "source_page"} if document_type == "xlsx" else set())
     if has_commission_source(metadata):
-        return set(POLICY_FIELDS) - COMMISSION_PROTECTED_FIELDS
-    return set(POLICY_FIELDS)
+        return fields - COMMISSION_PROTECTED_FIELDS
+    return fields

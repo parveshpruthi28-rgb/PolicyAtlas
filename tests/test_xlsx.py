@@ -1,0 +1,171 @@
+import os
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import DEFAULT_WORKSPACE_ID, ImportRow, PolicyMetadata
+from app.parser import ExtractionError
+from app.xlsx_parser import MIME_TYPE, extract_xlsx
+from tests.test_commission_api import apply, commit, preview
+from tests.test_workspaces import accounts as accounts
+from tests.xlsx_factory import make_xlsx, record
+
+
+def upload(client, data=None, *, name='policies.xlsx', **kwargs):
+    result = client.post('/api/v1/xlsx-imports', files=[('files', (name, data or make_xlsx(), MIME_TYPE))], **kwargs)
+    assert result.status_code == 200, result.text
+    return result.json()['files'][0]
+
+
+def test_values_dates_premiums_and_family_code_ignored():
+    result = extract_xlsx(make_xlsx())
+    assert len(result.rows) == 1
+    row = result.rows[0]
+    assert row['policy_number'] == '000123456' and row['mobile'] == '0012345678'
+    assert row['date_of_birth'] == '03/02/1980' and row['fup_date'] == '15/11/2026'
+    assert row['base_premium'] == row['total_premium'] == '001234.50'
+    assert row['f_code'] == row['source_page'] == ''
+    assert result.details[0]['xlsx']['row'] == 6
+    assert not result.warnings[0]
+
+
+@pytest.mark.parametrize('mode,expected', [('S', 'SINGLE'), ('Half-Yearly', 'H'), ('Monthly', 'M'), ('Y', 'Y'), ('UNKNOWN', '')])
+def test_modes_and_invalid_dates(mode, expected):
+    result = extract_xlsx(make_xlsx([record(**{'Mode': mode, 'DOB': '31-02-1980', 'FUP Date': '0000-00-00'})]))
+    assert result.rows[0]['mode'] == expected
+    assert result.rows[0]['date_of_birth'] == result.rows[0]['fup_date'] == ''
+    assert sum('invalid date' in w for w in result.warnings[0]) == 2
+    assert result.details[0]['xlsx']['source_values']['fup_date'] == '0000-00-00'
+
+
+def test_numeric_dates_ids_and_zero_premium():
+    row = extract_xlsx(make_xlsx([record(**{'Policy Number': 123456, 'DOB': 45292, 'Premium': 0})], padded_id=True)).rows[0]
+    assert row['policy_number'] == '000123456'
+    assert row['date_of_birth'] == '01/01/2024'
+    assert row['base_premium'] == row['total_premium'] == '0'
+    assert extract_xlsx(make_xlsx([record(**{'DOB': 0})], epoch1904=True)).rows[0]['date_of_birth'] == '01/01/1904'
+
+
+@pytest.mark.parametrize('data', [b'not-xlsx', make_xlsx(headers=['Name']), make_xlsx(extra_sheet=True), make_xlsx([record(**{'Premium': ('1+1', '2')})]), make_xlsx([record(**{'Policy Number': 1234567890123456})])])
+def test_invalid_or_ambiguous_files_rejected(data):
+    with pytest.raises(ExtractionError):
+        extract_xlsx(data)
+
+
+def test_limits_and_optional_columns_and_footer():
+    with pytest.raises(ExtractionError):
+        extract_xlsx(make_xlsx([record('A'), record('B')]), max_rows=1)
+    result = extract_xlsx(make_xlsx([record()], headers=['Policy Number', 'Policy Holder', 'Premium']))
+    assert len(result.rows) == 1 and result.rows[0]['base_premium'] == '001234.50'
+
+
+def test_private_workbook_if_supplied():
+    source = os.environ.get('XLSX_SAMPLE_FILE')
+    if not source:
+        pytest.skip('Set XLSX_SAMPLE_FILE for private workbook acceptance')
+    result = extract_xlsx(Path(source).read_bytes())
+    assert len(result.rows) == 4949
+    assert len({r['policy_number'] for r in result.rows}) == 4949
+    assert all(r['f_code'] == '' and r['base_premium'] == r['total_premium'] for r in result.rows)
+    assert sum('invalid date' in w for notes in result.warnings for w in notes) == 259
+
+
+@pytest.mark.integration
+def test_create_review_save_history_dedup_and_xlsx_download(client):
+    data = make_xlsx([record('000123456'), record('000123457')])
+    file = upload(client, data)
+    assert file['status'] == 'processed' and file['document_type'] == 'xlsx'
+    assert client.get('/api/v1/policies').json()['total'] == 0
+    staged = preview(client, file)
+    assert staged['counts'] == {'new': 2}
+    assert commit(client, file).json()['inserted'] == 2
+    rows = client.get('/api/v1/policies').json()['items']
+    assert {r['fc_code'] for r in rows} == {'fc001', 'fc002'}
+    assert all(r['values']['f_code'] == '' for r in rows)
+    assert all(r['values']['total_premium'] == r['values']['base_premium'] == '001234.50' for r in rows)
+    downloaded = client.get(f"/api/v1/uploaded-files/{file['id']}/download")
+    assert downloaded.content == data and downloaded.headers['content-type'] == MIME_TYPE
+    assert '.xlsx' in downloaded.headers['content-disposition']
+    duplicate = upload(client, data)
+    assert duplicate['import_id'] == file['import_id'] and duplicate['status'] == 'duplicate'
+    assert commit(client, duplicate).json()['inserted'] == 2
+    assert client.get('/api/v1/uploaded-files?document_type=xlsx').json()['total'] == 2
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize('commission', [False, True])
+def test_update_nb_protection_blank_preservation_fc_and_source_family_kept(client, postgres_engine, commission):
+    original = client.post('/api/v1/policies', json={'policy_number': '000123456', 'policy_holder': 'Saved', 'base_premium': '100', 'total_premium': '110', 'f_code': 'KEEP', 'date_of_birth': '01/01/1970', 'mobile': 'KEEP', 'fup_date': '01/01/2027'}).json()
+    if commission:
+        with Session(postgres_engine) as session:
+            session.get(PolicyMetadata, (DEFAULT_WORKSPACE_ID, '000123456')).created_from_commission_bill = 'yes'
+            session.commit()
+    file = upload(client, make_xlsx([record(**{'Mobile': '', 'DOB': 'bad', 'FUP Date': '0000-00-00'})]))
+    row = preview(client, file)['rows'][0]
+    assert 'f_code' not in row['changes'] and 'fup_date' not in row['changes']
+    assert commit(client, file).status_code == 409
+    assert commit(client, file, [apply(row)]).status_code == 200
+    saved = client.get('/api/v1/policies/000123456').json()
+    assert saved['fc_code'] == original['fc_code']
+    for field in ['f_code', 'date_of_birth', 'mobile', 'fup_date']:
+        assert saved['values'][field] == original['values'][field]
+    assert saved['values']['base_premium'] == ('100' if commission else '001234.50')
+    assert saved['values']['total_premium'] == ('110' if commission else '001234.50')
+    assert saved['values']['policy_holder'] == ('Saved' if commission else 'Sample Person')
+    with Session(postgres_engine) as session:
+        raw = session.scalar(select(ImportRow).where(ImportRow.import_id == file['import_id']))
+        assert raw.source_details['xlsx']['source_values']['date_of_birth'] == 'bad'
+
+
+@pytest.mark.integration
+def test_duplicate_numbers_require_decisions_and_stale_versions_reject(client):
+    file = upload(client, make_xlsx([record(), record()]))
+    assert preview(client, file)['counts'] == {'conflict': 2}
+    assert commit(client, file).status_code == 409
+    rows = preview(client, file)['rows']
+    assert commit(client, file, [{'row_id': rows[0]['row_id'], 'action': 'apply'}, {'row_id': rows[1]['row_id'], 'action': 'skip'}]).status_code == 200
+    later = upload(client, make_xlsx([record(**{'Premium': '500'})]))
+    row = preview(client, later)['rows'][0]
+    client.patch('/api/v1/policies/000123456', json={'expected_version': 1, 'values': {'mobile': 'CHANGED'}})
+    assert commit(client, later, [apply(row)]).status_code == 409
+
+
+@pytest.mark.integration
+def test_wrong_extension_and_family_override_rejected(client):
+    assert upload(client, name='wrong.pdf')['status'] == 'failed'
+    file = upload(client)
+    row = preview(client, file)['rows'][0]
+    assert commit(client, file, [{**apply(row), 'overrides': {'f_code': 'INJECT'}}]).status_code == 422
+
+
+@pytest.mark.integration
+def test_private_upload_access_and_cleanup(client, accounts):
+    file = upload(client, **{'headers': accounts('alice')})
+    assert client.get(f"/api/v1/imports/{file['import_id']}", headers=accounts('bob')).status_code == 404
+    assert client.get(f"/api/v1/uploaded-files/{file['id']}/download", headers=accounts('bob')).status_code == 404
+    assert client.post('/api/v1/xlsx-imports', files=[('files', ('x.xlsx', make_xlsx(), MIME_TYPE))], headers={'Authorization': ''}).status_code == 401
+    result = client.request('DELETE', '/api/v1/maintenance/files', headers=accounts('alice'), json={'confirmation': 'DELETE_ALL_FILES', 'expected_file_count': 1})
+    assert result.status_code == 200
+    assert client.get(f"/api/v1/uploaded-files/{file['id']}/download", headers=accounts('alice')).status_code == 404
+
+
+@pytest.mark.integration
+def test_private_workbook_full_import_if_supplied(client):
+    source = os.environ.get('XLSX_SAMPLE_FILE')
+    if not source:
+        pytest.skip('Set XLSX_SAMPLE_FILE for private end-to-end verification')
+    data = Path(source).read_bytes()
+    file = upload(client, data)
+    assert file['status'] == 'processed'
+    draft = preview(client, file)
+    assert draft['total_rows'] == 4949 and draft['counts'] == {'new': 4946, 'invalid': 3}
+    decisions = []
+    for offset in range(0, 4949, 500):
+        rows = client.get(f"/api/v1/imports/{file['import_id']}?offset={offset}&limit=500").json()['rows']
+        decisions.extend({'row_id': r['row_id'], 'action': 'skip'} for r in rows if r['errors'])
+    result = commit(client, file, decisions)
+    assert result.status_code == 200
+    assert result.json()['inserted'] == 4946 and result.json()['skipped'] == 3
+    assert client.get('/api/v1/policies?limit=1').json()['total'] == 4946

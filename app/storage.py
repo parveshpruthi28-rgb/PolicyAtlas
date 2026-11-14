@@ -4,6 +4,7 @@ from urllib.parse import quote
 import httpx
 
 from app.config import Settings
+from app.xlsx_parser import MIME_TYPE as XLSX_MIME
 
 
 class StorageError(RuntimeError):
@@ -43,7 +44,7 @@ class FileStorage:
                         "name": bucket,
                         "public": False,
                         "file_size_limit": self.settings.max_file_bytes,
-                        "allowed_mime_types": ["application/pdf"],
+                        "allowed_mime_types": ["application/pdf", XLSX_MIME],
                     },
                     timeout=30,
                 )
@@ -65,6 +66,10 @@ class FileStorage:
                 and "application/*" not in mime_types
             ):
                 raise StorageError("PDF bucket does not allow application/pdf uploads")
+            if create and mime_types and XLSX_MIME not in mime_types and "application/*" not in mime_types:
+                updated = httpx.request("PUT", url, headers=self._remote_headers(),
+                                        json={"public": False, "allowed_mime_types": [*mime_types, XLSX_MIME]}, timeout=30)
+                updated.raise_for_status()
             return {"bucket": bucket, "private": True}
         except StorageError:
             raise
@@ -87,7 +92,7 @@ class FileStorage:
         url = f"{base}/storage/v1/{route}/{bucket}/{quote(key, safe='/')}"
         headers = self._remote_headers()
         if data is not None:
-            headers["Content-Type"] = "application/pdf"
+            headers["Content-Type"] = XLSX_MIME if key.endswith(".xlsx") else "application/pdf"
             headers["x-upsert"] = "false"
         try:
             response = httpx.request(method, url, headers=headers, content=data, timeout=30)

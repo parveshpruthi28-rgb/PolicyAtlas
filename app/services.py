@@ -35,6 +35,8 @@ from app.parser import PARSER_VERSION, ExtractionError, extract_nb
 from app.policy_status import calculate_status
 from app.schemas import POLICY_FIELDS, CommitRequest, DeleteAllPoliciesRequest, PolicyValues
 from app.storage import FileStorage, StorageError
+from app.xlsx_parser import PARSER_VERSION as XLSX_PARSER_VERSION
+from app.xlsx_parser import extract_xlsx
 
 BUSINESS_FIELDS = tuple(field for field in POLICY_FIELDS if field != "source_page")
 POLICY_WRITE_LOCK = "policyatlas:policy-writes"
@@ -219,7 +221,7 @@ def receive_file(
     session.add(upload)
     session.commit()  # Upload history survives extraction failures.
     current_parser_version = {"commission_bill": COMMISSION_PARSER_VERSION,
-                              "fpr": FPR_PARSER_VERSION,
+                              "fpr": FPR_PARSER_VERSION, "xlsx": XLSX_PARSER_VERSION,
                               "policy_list": ADDRESS_PARSER_VERSION}.get(document_type, PARSER_VERSION)
     import_id = None
     lock_file_operations(session)
@@ -229,7 +231,10 @@ def receive_file(
     try:
         if rejection:
             raise ExtractionError(rejection)
-        if not filename.lower().endswith(".pdf") or not data.startswith(b"%PDF-"):
+        is_xlsx = document_type == "xlsx"
+        if is_xlsx and (not filename.lower().endswith(".xlsx") or not data.startswith(b"PK\x03\x04")):
+            raise ExtractionError("Only valid .xlsx Policy List workbooks are accepted")
+        if not is_xlsx and (not filename.lower().endswith(".pdf") or not data.startswith(b"%PDF-")):
             raise ExtractionError("Only PDF files with a valid PDF signature are accepted")
         session.execute(
             text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
@@ -280,13 +285,13 @@ def receive_file(
             # since been removed, extract a fresh preview against the current
             # register, retaining history and reusing the original PDF storage.
             if not upload.storage_path:
-                key = f"{session.workspace_id}/{upload.id}/original.pdf"
+                key = f"{session.workspace_id}/{upload.id}/original.{'xlsx' if is_xlsx else 'pdf'}"
                 storage.put(key, data)
                 upload.storage_path = key
             # Persist location before parsing so a failed extraction retains its original.
             session.flush()
             parser = {"commission_bill": extract_commission,
-                      "fpr": extract_fpr,
+                      "fpr": extract_fpr, "xlsx": extract_xlsx,
                       "policy_list": extract_addresses}.get(document_type, extract_nb)
             extracted = parser(
                 data, max_pages=settings.max_pdf_pages, max_rows=settings.max_policy_rows
@@ -552,6 +557,8 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
                 raise HTTPException(422, "Address imports accept only addresses extracted from the Policy List PDF; overrides are not allowed")
             if row.errors or not row.values.get("address", "").strip():
                 continue
+        if draft.document_type == "xlsx" and set(overrides) & {"f_code", "source_page"}:
+            raise HTTPException(422, "Excel imports ignore Family Code and PDF source page; FC Codes are assigned automatically")
         mutable = dict(overrides)
         if not row.policy_number:
             # A missing key can be supplied in staging; saved policy keys remain immutable.

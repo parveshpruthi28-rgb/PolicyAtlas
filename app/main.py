@@ -84,6 +84,7 @@ from app.transfers import (
 from app.workspace_backup import register_backup_routes
 from app.workspace_session import WorkspaceSession
 from app.workspaces import WorkspaceDep, register_workspace_routes
+from app.xlsx_parser import MIME_TYPE as XLSX_MIME
 
 SessionDep = Annotated[Session, Depends(get_session)]
 UserDep = Annotated[str, Depends(current_user)]
@@ -192,7 +193,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         session.execute(text("SELECT 1 FROM alembic_version"))
         return {"status": "ready"}
 
-    def receive_pdf_batch(
+    def receive_document_batch(
         request: Request,
         files: list[UploadFile],
         actor: str,
@@ -202,21 +203,21 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         if not files or len(files) > settings.max_files:
             raise HTTPException(422, f"Upload between 1 and {settings.max_files} files")
         if sum(file.size or 0 for file in files) > settings.max_batch_bytes:
-            raise HTTPException(413, "PDF files exceed the batch upload limit")
+            raise HTTPException(413, "Files exceed the batch upload limit")
         results = []
         try:
             for file in files:
                 data = file.file.read(settings.max_file_bytes + 1)
                 rejection = None
                 if len(data) > settings.max_file_bytes:
-                    rejection = f"PDF exceeds the per-file limit of {settings.max_file_bytes} bytes"
+                    rejection = f"File exceeds the per-file limit of {settings.max_file_bytes} bytes"
                 with WorkspaceSession(bind=request.app.state.session_factory.kw["bind"], expire_on_commit=False, workspace_id=workspace.id) as session:
                     results.append(
                         receive_file(
                             session,
                             settings,
                             request.app.state.storage,
-                            filename=file.filename or "unnamed.pdf",
+                            filename=file.filename or ("unnamed.xlsx" if document_type == "xlsx" else "unnamed.pdf"),
                             data=data,
                             actor=actor,
                             rejection=rejection,
@@ -236,7 +237,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         actor: UserDep,
         workspace: WorkspaceDep,
     ):
-        return receive_pdf_batch(request, files, actor, "nb_statement", workspace)
+        return receive_document_batch(request, files, actor, "nb_statement", workspace)
 
     @application.post(
         "/api/v1/commission-imports", tags=["imports"], summary="Upload monthly commission bills",
@@ -248,21 +249,26 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         actor: UserDep,
         workspace: WorkspaceDep,
     ):
-        return receive_pdf_batch(request, files, actor, "commission_bill", workspace)
+        return receive_document_batch(request, files, actor, "commission_bill", workspace)
 
     @application.post("/api/v1/address-imports", tags=["imports"], summary="Upload Policy Lists for address-only updates",
                       description="Accepts the BLISS Policy Statement layout. Only existing active policies can have their address updated, after review and explicit version-checked confirmation. No policy creation or other field updates.")
     def upload_address_pdfs(request: Request,
                             files: Annotated[list[PDFUpload], File(description="Select Policy List PDFs for address updates only.")],
                             actor: UserDep, workspace: WorkspaceDep):
-        return receive_pdf_batch(request, files, actor, "policy_list", workspace)
+        return receive_document_batch(request, files, actor, "policy_list", workspace)
 
     @application.post("/api/v1/fpr-imports", tags=["imports"], summary="Upload First Premium Receipts",
                       description="Stages one policy per receipt PDF. Existing-policy confirmation fills only blank requested fields. To create a new policy, link the staged FPR from Add Policy. No existing value is replaced.")
     def upload_fpr_pdfs(request: Request,
                         files: Annotated[list[PDFUpload], File(description="Select single-page First Premium Receipt PDFs.")],
                         actor: UserDep, workspace: WorkspaceDep):
-        return receive_pdf_batch(request, files, actor, "fpr", workspace)
+        return receive_document_batch(request, files, actor, "fpr", workspace)
+
+    @application.post("/api/v1/xlsx-imports", tags=["imports"], summary="Upload XLSX Policy Lists for reviewed data import")
+    def upload_xlsx(request: Request, files: Annotated[list[UploadFile], File(description="Select XLSX Policy List exports")],
+                    actor: UserDep, workspace: WorkspaceDep):
+        return receive_document_batch(request, files, actor, "xlsx", workspace)
 
     @application.get("/api/v1/imports", tags=["imports"])
     def list_imports(
@@ -341,7 +347,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         limit: int = Query(50, ge=1, le=200),
         search: str = Query("", max_length=200),
         status: Literal["pending", "processed", "committed", "duplicate", "failed", "discarded"] | None = None,
-        document_type: Literal["nb_statement", "commission_bill", "policy_list", "fpr"] | None = None,
+        document_type: Literal["nb_statement", "commission_bill", "policy_list", "fpr", "xlsx"] | None = None,
     ):
         query = select(UploadedFile)
         if search:
@@ -375,13 +381,15 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         lock_file_operations(session)
         upload = session.get(UploadedFile, file_id)
         if not upload or not upload.storage_path:
-            raise HTTPException(404, "Stored PDF not found")
+            raise HTTPException(404, "Stored file not found")
         data = request.app.state.storage.read(upload.storage_path)
+        is_xlsx = upload.document_type == "xlsx"
+        extension = "xlsx" if is_xlsx else "pdf"
         return Response(
             data,
-            media_type="application/pdf",
+            media_type=XLSX_MIME if is_xlsx else "application/pdf",
             headers={
-                "Content-Disposition": f'attachment; filename="{upload.id}.pdf"',
+                "Content-Disposition": f'attachment; filename="{upload.id}.{extension}"',
                 "Cache-Control": "no-store",
                 "X-Content-Type-Options": "nosniff",
             },

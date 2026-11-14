@@ -267,7 +267,8 @@ def restore_register(engine, path, confirmation, *, workspace_id=None):
                                   "0006": [["0003"], ["0004"], ["0005"]],
                                   "0007": [["0003"], ["0004"], ["0005"], ["0006"]],
                                   "0008": [["0003"], ["0004"], ["0005"], ["0006"], ["0007"]],
-                                  "0009": [["0003"], ["0004"], ["0005"], ["0006"], ["0007"], ["0008"]]}
+                                  "0009": [["0003"], ["0004"], ["0005"], ["0006"], ["0007"], ["0008"]],
+                                  "0010": [["0003"], ["0004"], ["0005"], ["0006"], ["0007"], ["0008"], ["0009"]]}
         if current_heads != manifest["migration_heads"] and manifest["migration_heads"] not in (
             compatible_older_heads.get(current_heads[0], []) if len(current_heads) == 1 else []
         ):
@@ -293,7 +294,7 @@ def restore_register(engine, path, confirmation, *, workspace_id=None):
                     batch.clear()
             if batch:
                 connection.execute(insert(model), batch)
-        if current_heads == ["0009"] and manifest["migration_heads"] != ["0009"]:
+        if current_heads in [["0009"], ["0010"]] and manifest["migration_heads"] not in [["0009"], ["0010"]]:
             connection.execute(text("""
                 WITH families AS (
                     SELECT p.f_code,

@@ -11,8 +11,8 @@ export const fields = [
 ] as const
 export type Field = typeof fields[number][0]
 export type Values = Record<Field, string>
-export type DocumentType = 'nb_statement' | 'commission_bill' | 'policy_list' | 'fpr'
-export const documentLabel = (value?: DocumentType) => value === 'fpr' ? 'First Premium Receipt' : value === 'policy_list' ? 'Policy list · addresses' : value === 'commission_bill' ? 'Commission bill' : 'NB statement'
+export type DocumentType = 'nb_statement' | 'commission_bill' | 'policy_list' | 'fpr' | 'xlsx'
+export const documentLabel = (value?: DocumentType) => value === 'xlsx' ? 'Excel policy list' : value === 'fpr' ? 'First Premium Receipt' : value === 'policy_list' ? 'Policy list · addresses' : value === 'commission_bill' ? 'Commission bill' : 'NB statement'
 export const emptyValues = (): Values => Object.fromEntries(fields.map(([key]) => [key, ''])) as Values
 export type DisplayField = Field | 'fc_code'
 export const displayFields = [['fc_code', 'FC Code'] as const, ...fields]
@@ -82,6 +82,7 @@ export interface ImportRow {
   current_address?: string | null
   preserved_commission_fields?: Partial<Record<Field, { current: string; incoming: string }>>
   source_details?: {
+    xlsx?: { sheet: string; row: number; source_values: Partial<Values> }
     fpr?: { next_premium_due: string; mode_of_premium: string }
     address_sources?: { serial: number; page: number; policy_number: string; address: string }[]
     selected_serial: number; selected_page: number; selected_adjustment_date?: string

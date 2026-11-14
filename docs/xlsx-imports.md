@@ -1,0 +1,102 @@
+# Excel policy import
+
+Use **Actions → Upload Excel policy list (.xlsx)**. Select the workbook, upload,
+then review the extracted policies. Summary buttons filter New, Changes, Invalid,
+and other results. Apply/Skip choices stay selected across filters and pages.
+Nothing changes in the register until **Confirm import → Save to policy register**.
+
+## Supported workbook
+
+Use an `.xlsx` Policy List export with one visible policy-data worksheet.
+The importer finds its headers within the first 20 rows, ignores report titles,
+blank rows, and the Total Policies footer. It matches columns by heading rather
+than position. A workbook with multiple matching policy worksheets is rejected
+rather than choosing one silently. `.xls`, `.xlsm`, encrypted workbooks, formula
+cells in imported columns, and spreadsheet error/boolean cells are unsupported;
+replace those cells with plain values before importing.
+
+The same upload limits apply as PDFs: 10 files, 10 MiB per file, 30 MiB per batch,
+and 5,000 policy rows per workbook. The importer also bounds expanded ZIP/XML
+size and worksheet cells. It does not execute formulas or load external resources.
+
+| Spreadsheet heading | Policy field |
+| --- | --- |
+| Policy Number | Policy number, used to match existing policies |
+| Policy Holder | Policyholder |
+| DOB | Date of birth |
+| Mobile, Email, Address | Matching contact fields |
+| Agency Code | Agent code |
+| Commecement Date / Commencement Date | Commencement date |
+| Plan, Term, PPT, Sum Assured | Matching policy fields |
+| Mode | Payment mode |
+| FUP Date | FUP date |
+| Premium | Both base premium and total premium |
+| Nominee | Nominee |
+| Maturity Date (optional) | Maturity date |
+| SNo, Family Code, F Code, FC Code | Ignored |
+
+Each new policy receives an automatically allocated FC Code. Existing FC
+assignments and family heads are preserved. Excel does not create, update, or
+transfer imported F Codes. Use **Transfer FC Code** for family membership.
+
+Text identifiers and leading zeros are preserved. Integer numeric identifiers
+are converted to plain text; supported zero-padding formats are respected.
+Excel may already have lost leading zeros or precision before export; the app
+does not invent missing digits. Store identifiers as text in Excel when unsure.
+
+DOB and other dates support DD-MM-YYYY, DD/MM/YYYY, ISO dates, and native Excel
+serial dates (1900/1904 calendars). Saved valid dates use DD/MM/YYYY. Invalid
+or placeholder dates become blank with review notes and the original value is
+retained in source details. Blank values do not overwrite saved fields.
+Payment modes M/Q/H/Y and their existing aliases are accepted. S and Single
+Premium map to SINGLE; full names such as Monthly and Half-Yearly are recognized.
+Missing or unknown modes stay blank with review notes.
+
+## Update and review rules
+
+- Same policy-number matching, version checks, blank-value preservation,
+  conflict detection, and atomic commit behavior as NB statements.
+- Both premiums update from Premium when writable. Commission-created/updated
+  policies retain their commission-protected fields: policyholder, plan, PPT,
+  FUP, commencement date, base premium, and total premium, including saved blanks.
+  Other Excel fields can update normally. Existing commission flags are retained.
+- Missing policy numbers and invalid identifiers are marked Invalid and skipped
+  by default in the UI. Correct the workbook and upload again to fix them.
+  Duplicate policy numbers require explicit selection of at most one row.
+- Archived policies are skipped unless separately restored through policy controls.
+- Review details show worksheet name and original Excel row number. Invalid
+  dates, missing names, and unsupported modes generate notes for review.
+- Original XLSX bytes, file history, import rows, and audit history are retained.
+  Re-uploading unchanged content reuses its pending or committed import, just as
+  NB uploads do. Discard an import to start a fresh review from the same workbook.
+
+**Uploaded files → Document type → Excel policy list** finds these uploads.
+Downloads retain XLSX format. **Delete all uploaded files** also removes tracked
+XLSX originals and their import history while keeping saved policies.
+
+## API and deployment
+
+`POST /api/v1/xlsx-imports` accepts multipart `files`; review/commit/discard use
+the existing `/api/v1/imports` endpoints. `document_type=xlsx` filters file history.
+Normal workspace authentication and write permissions apply.
+
+Deploy frontend and backend together. Migration **0010** allows the new document
+type in upload/import history; no source-policy columns change. Apply it using
+`.venv/bin/alembic upgrade head` in the configured environment.
+
+For production Supabase Storage, run the existing setup command before using
+Excel uploads:
+
+```sh
+.venv/bin/python -m app.deployment setup --env-file .env.production
+```
+
+Setup applies migrations and adds the XLSX MIME type to an existing private
+PDF bucket's allowlist, preserving its other permitted MIME types. New buckets
+allow both PDFs and XLSX. The allowlist uses the [Supabase Storage bucket update API](https://supabase.com/docs/reference/python/storage-updatebucket). No live setup, migration, or data import is performed
+by development tests.
+
+Full/scoped application backups include Excel import history automatically.
+Register CSV backups preserve the imported policy records and FC assignments;
+restoration accepts the older supported schema versions too. Original XLSX
+files follow the same separate file-storage recovery process as PDFs.

@@ -75,7 +75,7 @@ def test_private_bucket_setup_creates_only_a_private_pdf_bucket(monkeypatch):
     assert FileStorage(production()).ensure_private_bucket(create=True)["private"]
     assert [method for method, _ in calls] == ["GET", "POST", "GET"]
     assert calls[1][1]["json"]["public"] is False
-    assert calls[1][1]["json"]["allowed_mime_types"] == ["application/pdf"]
+    assert calls[1][1]["json"]["allowed_mime_types"] == ["application/pdf", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"]
 
 
 def test_read_only_check_never_creates_missing_bucket(monkeypatch):
@@ -187,3 +187,28 @@ def test_login_prints_only_approved_user_token(monkeypatch, capsys):
     assert "user-jwt" in output
     assert "user-password" not in output
     assert "sb_secret_" not in output
+
+
+def test_setup_adds_xlsx_mime_to_existing_private_pdf_bucket(monkeypatch):
+    calls = []
+
+    def request(method, url, **kwargs):
+        calls.append((method, kwargs))
+        return httpx.Response(200, json={'public': False, 'allowed_mime_types': ['application/pdf']}, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(httpx, 'request', request)
+    FileStorage(production()).ensure_private_bucket(create=True)
+    assert [method for method, _ in calls] == ['GET', 'PUT']
+    assert calls[1][1]['json'] == {'public': False, 'allowed_mime_types': ['application/pdf', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']}
+
+
+def test_xlsx_storage_uses_spreadsheet_mime(monkeypatch):
+    calls = []
+
+    def request(method, url, **kwargs):
+        calls.append(kwargs)
+        return httpx.Response(200, content=b'zip', request=httpx.Request(method, url))
+
+    monkeypatch.setattr(httpx, 'request', request)
+    FileStorage(production()).put('workspace/original.xlsx', b'zip')
+    assert calls[0]['headers']['Content-Type'] == 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
