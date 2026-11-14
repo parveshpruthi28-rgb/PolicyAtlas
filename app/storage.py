@@ -98,9 +98,45 @@ class FileStorage:
             response = httpx.request(method, url, headers=headers, content=data, timeout=30)
             response.raise_for_status()
             return response.content
+        except httpx.HTTPStatusError as exc:
+            raise StorageError(self._remote_error(exc.response)) from exc
         except httpx.HTTPError as exc:
             # Never expose response bodies, credentials, or request URLs in API errors.
-            raise StorageError("Private PDF storage is unavailable") from exc
+            raise StorageError(
+                "Cannot connect to private file storage; check Supabase availability and the server connection"
+            ) from exc
+
+    @staticmethod
+    def _remote_error(response: httpx.Response) -> str:
+        """Classify provider failures without returning any provider-supplied text."""
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = {}
+        if not isinstance(payload, dict):
+            payload = {}
+        code = str(payload.get("code", payload.get("error", "")))
+        status = str(payload.get("statusCode", response.status_code))
+        message = str(payload.get("message", "")).lower()
+        if code == "InvalidMimeType" or status == "415" or (
+            response.status_code == 400 and "mime type" in message and "not supported" in message
+        ):
+            return (
+                "Private file storage does not allow this file type; run the deployment setup command "
+                "to enable PDF and XLSX uploads"
+            )
+        if response.status_code in (401, 403) or status in ("401", "403") or code in (
+            "InvalidJWT", "AccessDenied", "Unauthorized",
+        ):
+            return (
+                "Private file storage authorization failed; check the backend Supabase server secret "
+                "key and project URL"
+            )
+        if code == "NoSuchBucket":
+            return "Private file storage bucket is missing; run the deployment setup command"
+        if response.status_code == 413 or status == "413" or code == "EntityTooLarge":
+            return "Private file storage rejected the file size; check the bucket size limit"
+        return f"Private file storage request failed (HTTP {response.status_code}); check Supabase storage configuration and availability"
 
     def put(self, key: str, data: bytes) -> None:
         if self.settings.file_storage == "supabase":

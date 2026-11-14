@@ -53,6 +53,49 @@ def test_publishable_key_cannot_be_used_for_private_storage():
         production(supabase_secret_key="sb_publishable_wrong-key")
 
 
+@pytest.mark.parametrize(
+    "status,payload,expected",
+    [
+        (400, {"error": "InvalidMimeType"}, "does not allow this file type"),
+        (400, {"statusCode": "415"}, "does not allow this file type"),
+        (400, {"message": "mime type application/test is not supported"}, "does not allow this file type"),
+        (401, {}, "authorization failed"),
+        (400, {"statusCode": "403"}, "authorization failed"),
+        (404, {"code": "NoSuchBucket"}, "bucket is missing"),
+        (413, {}, "file size"),
+        (503, {}, "HTTP 503"),
+        (500, ["unexpected response"], "HTTP 500"),
+    ],
+)
+def test_private_storage_errors_are_actionable_without_exposing_provider_details(
+    monkeypatch, status, payload, expected,
+):
+    if isinstance(payload, dict):
+        payload = {**payload, "private_detail": "credential-do-not-expose"}
+    monkeypatch.setattr(
+        httpx, "request",
+        lambda method, url, **kwargs: httpx.Response(
+            status, json=payload, request=httpx.Request(method, url),
+        ),
+    )
+    with pytest.raises(StorageError, match=expected) as error:
+        FileStorage(production()).put("private-workspace/original.xlsx", b"zip")
+    assert "credential-do-not-expose" not in str(error.value)
+    assert "project.supabase.co" not in str(error.value)
+    assert "sb_secret" not in str(error.value)
+    assert "private-workspace" not in str(error.value)
+
+
+def test_private_storage_connection_error_is_safe(monkeypatch):
+    def request(method, url, **kwargs):
+        raise httpx.ConnectError("credential-do-not-expose", request=httpx.Request(method, url))
+
+    monkeypatch.setattr(httpx, "request", request)
+    with pytest.raises(StorageError, match="Cannot connect") as error:
+        FileStorage(production()).put("file/original.pdf", b"pdf")
+    assert "credential-do-not-expose" not in str(error.value)
+
+
 def test_transaction_pooler_is_rejected():
     with pytest.raises(ValidationError, match="session pooler"):
         production(
