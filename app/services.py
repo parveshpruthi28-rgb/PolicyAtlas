@@ -35,8 +35,9 @@ from app.parser import PARSER_VERSION, ExtractionError, extract_nb
 from app.policy_status import calculate_status
 from app.schemas import POLICY_FIELDS, CommitRequest, DeleteAllPoliciesRequest, PolicyValues
 from app.storage import FileStorage, StorageError
+from app.xlsx_parser import MAX_POLICY_ROWS as MAX_XLSX_ROWS
 from app.xlsx_parser import PARSER_VERSION as XLSX_PARSER_VERSION
-from app.xlsx_parser import extract_xlsx
+from app.xlsx_parser import extract_xlsx, row_limit_message
 
 BUSINESS_FIELDS = tuple(field for field in POLICY_FIELDS if field != "source_page")
 POLICY_WRITE_LOCK = "policyatlas:policy-writes"
@@ -281,6 +282,8 @@ def receive_file(
                 upload.status = "duplicate"
                 import_id = original_import.id
         if import_id is None:
+            # Validate Excel limits before network storage or creating import rows.
+            extracted = extract_xlsx(data, max_rows=settings.max_policy_rows) if is_xlsx else None
             # Completed imports are immutable receipts. If source policies have
             # since been removed, extract a fresh preview against the current
             # register, retaining history and reusing the original PDF storage.
@@ -293,9 +296,10 @@ def receive_file(
             parser = {"commission_bill": extract_commission,
                       "fpr": extract_fpr, "xlsx": extract_xlsx,
                       "policy_list": extract_addresses}.get(document_type, extract_nb)
-            extracted = parser(
-                data, max_pages=settings.max_pdf_pages, max_rows=settings.max_policy_rows
-            )
+            if extracted is None:
+                extracted = parser(
+                    data, max_pages=settings.max_pdf_pages, max_rows=settings.max_policy_rows
+                )
             draft = Import(
                 id=new_id(),
                 uploaded_file_id=upload.id,
@@ -531,6 +535,8 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
         return {"id": draft.id, "status": "committed", **draft.summary["commit_result"]}
     if draft.status != "preview":
         raise HTTPException(409, "Import is not ready to commit")
+    if draft.document_type == "xlsx" and draft.row_count > MAX_XLSX_ROWS:
+        raise HTTPException(422, row_limit_message(MAX_XLSX_ROWS))
     rows = session.scalars(
         select(ImportRow).where(ImportRow.import_id == draft.id).order_by(ImportRow.row_number)
     ).all()

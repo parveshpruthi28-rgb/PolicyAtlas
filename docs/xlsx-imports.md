@@ -15,9 +15,19 @@ rather than choosing one silently. `.xls`, `.xlsm`, encrypted workbooks, formula
 cells in imported columns, and spreadsheet error/boolean cells are unsupported;
 replace those cells with plain values before importing.
 
-The same upload limits apply as PDFs: 10 files, 10 MiB per file, 30 MiB per batch,
-and 5,000 policy rows per workbook. The importer also bounds expanded ZIP/XML
-size and worksheet cells. It does not execute formulas or load external resources.
+Excel uploads accept **one file at a time, at most 2500 policy rows and 2 MiB
+per file**. Split larger workbooks into separate files of up to 2500 policies,
+keeping the column headers in each. Upload, review, and save one file before
+starting the next. A smaller configured MAX_POLICY_ROWS still applies.
+Oversized workbooks are rejected as a whole; rows are never silently truncated.
+Old pending Excel reviews above 2500 rows cannot be saved: discard them and
+upload smaller files. Previously committed imports remain unchanged.
+
+These limits bound synchronous parsing, preview, and commit work. The importer
+also limits expanded ZIP contents to 16 MiB and checks worksheet row/cell limits
+while parsing, before building a full oversized worksheet tree. Excel validation
+runs before original-file storage; rejected workbooks retain failed upload history
+without storing a new original or creating an import. It does not execute formulas or load external resources.
 
 | Spreadsheet heading | Policy field |
 | --- | --- |

@@ -84,6 +84,7 @@ from app.transfers import (
 from app.workspace_backup import register_backup_routes
 from app.workspace_session import WorkspaceSession
 from app.workspaces import WorkspaceDep, register_workspace_routes
+from app.xlsx_parser import MAX_FILE_BYTES as MAX_XLSX_BYTES
 from app.xlsx_parser import MIME_TYPE as XLSX_MIME
 
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -200,17 +201,19 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         document_type: str,
         workspace,
     ):
-        if not files or len(files) > settings.max_files:
-            raise HTTPException(422, f"Upload between 1 and {settings.max_files} files")
+        max_files = 1 if document_type == "xlsx" else settings.max_files
+        max_file_bytes = min(settings.max_file_bytes, MAX_XLSX_BYTES) if document_type == "xlsx" else settings.max_file_bytes
+        if not files or len(files) > max_files:
+            raise HTTPException(422, f"Upload between 1 and {max_files} files" + ("; upload Excel files one at a time" if document_type == "xlsx" else ""))
         if sum(file.size or 0 for file in files) > settings.max_batch_bytes:
             raise HTTPException(413, "Files exceed the batch upload limit")
         results = []
         try:
             for file in files:
-                data = file.file.read(settings.max_file_bytes + 1)
+                data = file.file.read(max_file_bytes + 1)
                 rejection = None
-                if len(data) > settings.max_file_bytes:
-                    rejection = f"File exceeds the per-file limit of {settings.max_file_bytes} bytes"
+                if len(data) > max_file_bytes:
+                    rejection = f"File exceeds the per-file limit of {max_file_bytes} bytes"
                 with WorkspaceSession(bind=request.app.state.session_factory.kw["bind"], expire_on_commit=False, workspace_id=workspace.id) as session:
                     results.append(
                         receive_file(

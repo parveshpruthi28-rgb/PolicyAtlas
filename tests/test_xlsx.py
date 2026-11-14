@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import DEFAULT_WORKSPACE_ID, ImportRow, PolicyMetadata
+from app.models import DEFAULT_WORKSPACE_ID, Import, ImportRow, PolicyMetadata
 from app.parser import ExtractionError
 from app.xlsx_parser import MIME_TYPE, extract_xlsx
 from tests.test_commission_api import apply, commit, preview
@@ -61,15 +61,68 @@ def test_limits_and_optional_columns_and_footer():
     assert len(result.rows) == 1 and result.rows[0]['base_premium'] == '001234.50'
 
 
+def test_xlsx_hard_limit_cannot_be_increased_by_general_pdf_row_setting():
+    with pytest.raises(ExtractionError, match='at most 2500 policies'):
+        extract_xlsx(make_xlsx([record(str(i)) for i in range(2501)]), max_rows=5000)
+
+
+def test_xlsx_file_size_rejected_before_opening_archive():
+    with pytest.raises(ExtractionError, match='2 MB or smaller'):
+        extract_xlsx(b'PK\x03\x04' + b'x' * (2 * 1024 * 1024))
+
+
+@pytest.mark.integration
+def test_oversized_xlsx_rejected_before_storage_without_partial_import(client, monkeypatch):
+    def unexpected_storage(*args):
+        pytest.fail('Oversized workbook must not be sent to storage')
+    monkeypatch.setattr(client.app.state.storage, 'put', unexpected_storage)
+    file = upload(client, make_xlsx([record(str(i)) for i in range(2501)]))
+    assert file['status'] == 'failed'
+    assert 'at most 2500 policies' in file['error_message']
+    assert file['import_id'] is None and not file['has_original']
+    assert client.get('/api/v1/policies').json()['total'] == 0
+
+
+@pytest.mark.integration
+def test_multiple_xlsx_files_in_one_request_are_rejected(client):
+    response = client.post('/api/v1/xlsx-imports', files=[
+        ('files', ('one.xlsx', make_xlsx(), MIME_TYPE)),
+        ('files', ('two.xlsx', make_xlsx(), MIME_TYPE)),
+    ])
+    assert response.status_code == 422
+    assert 'one at a time' in response.json()['detail']
+
+
+@pytest.mark.integration
+def test_2500_policy_excel_can_be_reviewed_and_saved(client):
+    file = upload(client, make_xlsx([record(f'{i:09d}') for i in range(2500)]))
+    assert file['status'] == 'processed'
+    assert preview(client, file)['total_rows'] == 2500
+    response = commit(client, file)
+    assert response.status_code == 200, response.text
+    assert response.json()['inserted'] == 2500
+    assert client.get('/api/v1/policies').json()['total'] == 2500
+
+
+@pytest.mark.integration
+def test_old_oversized_pending_excel_cannot_commit(client, postgres_engine):
+    file = upload(client)
+    with Session(postgres_engine) as session:
+        session.get(Import, file['import_id']).row_count = 2501
+        session.commit()
+    response = commit(client, file)
+    assert response.status_code == 422
+    assert 'at most 2500 policies' in response.json()['detail']
+    assert client.get('/api/v1/policies').json()['total'] == 0
+    assert client.post(f"/api/v1/imports/{file['import_id']}/discard", json={}).status_code == 200
+
+
 def test_private_workbook_if_supplied():
     source = os.environ.get('XLSX_SAMPLE_FILE')
     if not source:
         pytest.skip('Set XLSX_SAMPLE_FILE for private workbook acceptance')
-    result = extract_xlsx(Path(source).read_bytes())
-    assert len(result.rows) == 4949
-    assert len({r['policy_number'] for r in result.rows}) == 4949
-    assert all(r['f_code'] == '' and r['base_premium'] == r['total_premium'] for r in result.rows)
-    assert sum('invalid date' in w for notes in result.warnings for w in notes) == 259
+    with pytest.raises(ExtractionError, match='at most 2500 policies|supported cell limit'):
+        extract_xlsx(Path(source).read_bytes())
 
 
 @pytest.mark.integration

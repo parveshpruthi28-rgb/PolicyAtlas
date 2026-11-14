@@ -12,6 +12,9 @@ from app.policy_dates import parse_policy_date
 from app.schemas import PolicyValues
 
 PARSER_VERSION = "policy-xlsx-v1"
+MAX_POLICY_ROWS = 2500
+MAX_FILE_BYTES = 2 * 1024 * 1024
+MAX_EXPANDED_BYTES = 16 * 1024 * 1024
 MIME_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 NS = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 HEADERS = {
@@ -33,20 +36,44 @@ def normalized(value):
     return re.sub(r"[^a-z0-9]", "", value.casefold())
 
 
-def extract_xlsx(data: bytes, *, max_pages=100, max_rows=5000) -> Extraction:
+def row_limit_message(max_rows: int) -> str:
+    return f"Excel imports support at most {max_rows} policies per file. Split the workbook into smaller files, keep the column headers in each, and upload one file at a time."
+
+
+def extract_xlsx(data: bytes, *, max_pages=100, max_rows=MAX_POLICY_ROWS) -> Extraction:
+    max_rows = min(max_rows, MAX_POLICY_ROWS)
+    if len(data) > MAX_FILE_BYTES:
+        raise ExtractionError("XLSX files must be 2 MB or smaller; split the workbook into smaller files")
     try:
         with ZipFile(io.BytesIO(data)) as archive:
             infos = archive.infolist()
-            if len(infos) > 1000 or sum(item.file_size for item in infos) > 64 * 1024 * 1024:
+            if len(infos) > 1000 or sum(item.file_size for item in infos) > MAX_EXPANDED_BYTES:
                 raise ExtractionError("XLSX workbook exceeds the supported expanded size")
             if len({item.filename for item in infos}) != len(infos):
                 raise ExtractionError("XLSX contains duplicate archive entries")
 
-            def xml(path):
+            def xml_content(path):
                 content = archive.read(path)
                 if b"<!DOCTYPE" in content.upper() or b"<!ENTITY" in content.upper():
                     raise ExtractionError("XLSX XML declarations are not supported")
-                return ET.fromstring(content)
+                return content
+
+            def xml(path):
+                return ET.fromstring(xml_content(path))
+
+            def worksheet_rows(path):
+                rows, cells = [], 0
+                # Stop before constructing an entire oversized worksheet tree.
+                for _, element in ET.iterparse(io.BytesIO(xml_content(path)), events=("end",)):
+                    if element.tag == f"{{{NS['s']}}}c":
+                        cells += 1
+                        if cells > max_rows * 64 + 1000:
+                            raise ExtractionError("XLSX worksheet exceeds the supported cell limit; remove unused rows/columns or split the workbook")
+                    elif element.tag == f"{{{NS['s']}}}row":
+                        rows.append(element)
+                        if len(rows) > max_rows * 10 + 100:
+                            raise ExtractionError(row_limit_message(max_rows))
+                return rows
 
             strings = []
             if "xl/sharedStrings.xml" in archive.namelist():
@@ -86,9 +113,7 @@ def extract_xlsx(data: bytes, *, max_pages=100, max_rows=5000) -> Extraction:
                 path = normpath('xl/' + target) if not target.startswith('/') else target.lstrip('/')
                 if not path.startswith('xl/worksheets/'):
                     continue
-                rows = xml(path).findall('s:sheetData/s:row', NS)
-                if len(rows) > max_rows * 10 + 100 or sum(len(r) for r in rows) > max_rows * 64 + 1000:
-                    raise ExtractionError("XLSX worksheet exceeds the supported row/cell limit")
+                rows = worksheet_rows(path)
                 for index, row in enumerate(rows[:20]):
                     mapping = {}
                     for cell in row:
@@ -154,7 +179,7 @@ def extract_xlsx(data: bytes, *, max_pages=100, max_rows=5000) -> Extraction:
                 if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}', values['policy_number']) and normalized(cell_text(cells.get('A'))) in {'total', 'grandtotal', 'totals', 'totalpolicies'}:
                     continue
                 if len(records) >= max_rows:
-                    raise ExtractionError(f"XLSX contains more than {max_rows} policy rows")
+                    raise ExtractionError(row_limit_message(max_rows))
                 for field in ['policy_holder', 'mode']:
                     if not values[field]:
                         notes.append(f"{field} is blank; review this policy before saving.")
