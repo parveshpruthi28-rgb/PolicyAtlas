@@ -128,8 +128,20 @@ def extract_fpr(data: bytes, *, max_pages=100, max_rows=5000) -> Extraction:
 
 
 def fpr_values(values: dict, policy) -> dict:
-    """Existing-policy imports can fill only the requested blank source fields."""
+    """Fill missing details and advance FUP only to a valid later date."""
     if policy is None:
         return dict(values)
-    return {field: values[field] if field in FPR_FIELDS and not (getattr(policy, field) or "").strip()
-            else getattr(policy, field) for field in values}
+    result = {}
+    for field, incoming in values.items():
+        current = getattr(policy, field)
+        if field == "fup_date":
+            incoming_date = parse_policy_date(incoming or "")
+            current_date = parse_policy_date(current or "")
+            replace = incoming_date is not None and (
+                not (current or "").strip()
+                or (current_date is not None and incoming_date > current_date)
+            )
+        else:
+            replace = field in FPR_FIELDS and not (current or "").strip()
+        result[field] = incoming if replace else current
+    return result

@@ -134,6 +134,38 @@ def test_existing_policy_fills_only_blank_fields_and_keeps_flags_fc_code_and_his
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize(
+    "saved,due,expected",
+    [
+        ("", "11/2026", "15/11/2026"),
+        ("15/10/2026", "11/2026", "15/11/2026"),
+        ("31/12/2025", "11/2026", "15/11/2026"),
+        ("15/11/2026", "11/2026", "15/11/2026"),
+        ("16/11/2026", "11/2026", "16/11/2026"),
+        ("01/01/2027", "11/2026", "01/01/2027"),
+        ("N/A", "11/2026", "N/A"),
+        ("15/10/2026", "invalid", "15/10/2026"),
+        ("", "invalid", ""),
+    ],
+)
+def test_fpr_fup_preview_and_commit_only_advance_valid_dates(client, saved, due, expected):
+    response = client.post("/api/v1/policies", json={
+        "policy_number": "000123456", "fup_date": saved, "term": "KEEP",
+    })
+    assert response.status_code == 201
+    file = upload_fpr(client, data=make_fpr(due=due))
+    row = preview(client, file)["rows"][0]
+    assert row["values"]["fup_date"] == expected
+    assert ("fup_date" in row["changes"]) == (saved != expected)
+    assert "term" not in row["changes"]
+    response = commit(client, file, [apply(row)])
+    assert response.status_code == 200, response.text
+    values = client.get("/api/v1/policies/000123456").json()["values"]
+    assert values["fup_date"] == expected
+    assert values["term"] == "KEEP"
+
+
+@pytest.mark.integration
 def test_new_policy_requires_add_policy_link_and_preserves_original_receipt(client):
     file = upload_fpr(client)
     staged = preview(client, file)["rows"][0]

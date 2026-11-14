@@ -20,8 +20,11 @@ review each receipt before confirmation. Matching uses the exact policy number
 across all agencies within your private workspace. This action never creates a
 policy; unmatched policies are skipped. Archived policies cannot be updated.
 
-Only empty or whitespace-only fields are filled. Nonblank values, including
-`0`, `N/A`, and existing date text, are kept. Every save rechecks the current
+FUP fills an empty date or updates when the receipt date is strictly later than
+the saved register date. Equal, earlier, blank, or invalid receipt dates do not
+replace a saved FUP. A nonblank invalid saved FUP is kept for manual correction.
+All other fields fill only empty or whitespace-only values; nonblank values,
+including `0`, `N/A`, and existing date text, are kept. Every save rechecks the current
 record and requires the reviewed version for changes; stale reviews must refresh.
 F Code, FC Code, manual status, and commission-source flags stay unchanged.
 
@@ -53,7 +56,7 @@ When Next Premium Due contains only month/year, its day comes from the
 A printed full FUP date keeps its own day. An absent/invalid DOC or an impossible
 day (such as 31 February) leaves FUP blank with a review note; days are not clamped.
 The original month/year remains visible in the form/review notes and receipt.
-An existing nonblank FUP is never replaced.
+An existing valid FUP advances only to a strictly later valid receipt date.
 
 Numeric payment modes 1/3/6/12 are mapped to M/Q/H/Y only when the receipt's DOC
 and next-due month confirm that interval. Full names map to register codes:
