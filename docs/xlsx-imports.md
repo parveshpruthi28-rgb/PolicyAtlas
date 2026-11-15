@@ -62,6 +62,16 @@ Payment modes M/Q/H/Y and their existing aliases are accepted. S and Single
 Premium map to SINGLE; full names such as Monthly and Half-Yearly are recognized.
 Missing or unknown modes stay blank with review notes.
 
+## Database writes
+
+Saving writes policy records, metadata, and audit history in groups of up to
+100 policies. All groups remain in one transaction: any failure rolls back
+the entire import, including FC Code allocation. Retrying a completed import
+returns its existing result without duplicating records. The 2,500-policy
+file limit still applies. Batching reduces pending write memory; extraction,
+review, and saving still use synchronous requests, so it does not eliminate
+request timeouts or hosting restarts.
+
 ## Update and review rules
 
 - Same policy-number matching, version checks, blank-value preservation,

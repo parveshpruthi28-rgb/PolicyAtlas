@@ -41,6 +41,7 @@ from app.xlsx_parser import extract_xlsx, row_limit_message
 
 BUSINESS_FIELDS = tuple(field for field in POLICY_FIELDS if field != "source_page")
 POLICY_WRITE_LOCK = "policyatlas:policy-writes"
+IMPORT_WRITE_BATCH_SIZE = 100
 
 
 def policy_values(policy: Policy) -> dict:
@@ -661,33 +662,37 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
                     },
                 )
         plans.append((row, policy, metadata, before, after, changed))
-    for _row, policy, _metadata, _before, after, _changed in plans:
-        if policy is None:
-            session.add(Policy(**after))
-    session.flush()
-    for _row, policy, metadata, before, after, changed in plans:
-        number = after["policy_number"]
-        if policy is None:
-            session.add(PolicyMetadata(
-                policy_number=number, last_import_id=draft.id,
-                created_from_commission_bill="yes" if draft.document_type == "commission_bill" else "no",
-            ))
-            audit(session, number, "commission_create" if draft.document_type == "commission_bill" else "import_create", actor, None, after, draft.id)
-            result["inserted"] += 1
-        elif changed:
-            for key, value in after.items():
-                setattr(policy, key, value)
-            metadata.version += 1
-            metadata.updated_at = now()
-            metadata.last_import_id = draft.id
-            if draft.document_type == "commission_bill":
-                metadata.updated_from_commission_bill = "yes"
-            action = {"commission_bill": "commission_update", "policy_list": "address_update", "fpr": "fpr_update"}.get(draft.document_type, "import_update")
-            audit(session, number, action, actor, before, after, draft.id)
-            result["updated"] += 1
-        else:
-            result["unchanged"] += 1
-    session.flush()
+    # Flush bounded groups, retaining one transaction for validation, FC allocation,
+    # policy values, metadata, audit history, and the final import receipt.
+    for start in range(0, len(plans), IMPORT_WRITE_BATCH_SIZE):
+        batch = plans[start:start + IMPORT_WRITE_BATCH_SIZE]
+        for _row, policy, _metadata, _before, after, _changed in batch:
+            if policy is None:
+                session.add(Policy(**after))
+        session.flush()
+        for _row, policy, metadata, before, after, changed in batch:
+            number = after["policy_number"]
+            if policy is None:
+                session.add(PolicyMetadata(
+                    policy_number=number, last_import_id=draft.id,
+                    created_from_commission_bill="yes" if draft.document_type == "commission_bill" else "no",
+                ))
+                audit(session, number, "commission_create" if draft.document_type == "commission_bill" else "import_create", actor, None, after, draft.id)
+                result["inserted"] += 1
+            elif changed:
+                for key, value in after.items():
+                    setattr(policy, key, value)
+                metadata.version += 1
+                metadata.updated_at = now()
+                metadata.last_import_id = draft.id
+                if draft.document_type == "commission_bill":
+                    metadata.updated_from_commission_bill = "yes"
+                action = {"commission_bill": "commission_update", "policy_list": "address_update", "fpr": "fpr_update"}.get(draft.document_type, "import_update")
+                audit(session, number, action, actor, before, after, draft.id)
+                result["updated"] += 1
+            else:
+                result["unchanged"] += 1
+        session.flush()
     draft.status = "committed"
     draft.committed_at = now()
     draft.committed_by = actor

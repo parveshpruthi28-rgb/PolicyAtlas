@@ -2,11 +2,12 @@ import os
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
-from app.models import DEFAULT_WORKSPACE_ID, Import, ImportRow, PolicyMetadata
+from app.models import DEFAULT_WORKSPACE_ID, Import, ImportRow, PolicyChange, PolicyMetadata
 from app.parser import ExtractionError
+from app.workspace_session import WorkspaceSession
 from app.xlsx_parser import MIME_TYPE, extract_xlsx
 from tests.test_commission_api import apply, commit, preview
 from tests.test_workspaces import accounts as accounts
@@ -94,14 +95,61 @@ def test_multiple_xlsx_files_in_one_request_are_rejected(client):
 
 
 @pytest.mark.integration
-def test_2500_policy_excel_can_be_reviewed_and_saved(client):
+def test_2500_policy_excel_can_be_reviewed_and_saved(client, postgres_engine):
     file = upload(client, make_xlsx([record(f'{i:09d}') for i in range(2500)]))
     assert file['status'] == 'processed'
     assert preview(client, file)['total_rows'] == 2500
-    response = commit(client, file)
+    pending_counts = []
+
+    def capture_flush(session, *_):
+        pending_counts.append(sum(isinstance(row, PolicyMetadata) for row in session.new))
+
+    event.listen(WorkspaceSession, 'before_flush', capture_flush)
+    try:
+        response = commit(client, file)
+    finally:
+        event.remove(WorkspaceSession, 'before_flush', capture_flush)
     assert response.status_code == 200, response.text
     assert response.json()['inserted'] == 2500
     assert client.get('/api/v1/policies').json()['total'] == 2500
+    assert max(pending_counts) == 100
+    assert commit(client, file).json() == response.json()
+    with Session(postgres_engine) as session:
+        assert session.scalar(select(func.count()).select_from(PolicyMetadata)) == 2500
+        assert session.scalar(select(func.count()).select_from(PolicyChange)) == 2500
+
+
+@pytest.mark.integration
+def test_later_write_batch_failure_rolls_back_updates_inserts_history_and_fc_counter(client, postgres_engine):
+    client.post('/api/v1/policies', json={'policy_number': '000000000', 'policy_holder': 'Original'})
+    file = upload(client, make_xlsx([record(f'{i:09d}') for i in range(201)]))
+    decisions = [apply(row) for row in preview(client, file)['rows'] if row['requires_decision']]
+    completed_batches = []
+
+    def fail_later_batch(session, *_):
+        if any(isinstance(row, PolicyMetadata) and row.policy_number == '000000100' for row in session.new):
+            completed_batches.append(True)
+            # A real database error after the first batch has been flushed.
+            session.connection().exec_driver_sql('SELECT 1 / 0')
+
+    event.listen(WorkspaceSession, 'before_flush', fail_later_batch)
+    try:
+        response = commit(client, file, decisions)
+    finally:
+        event.remove(WorkspaceSession, 'before_flush', fail_later_batch)
+    assert completed_batches and response.status_code == 503
+    assert client.get('/api/v1/policies').json()['total'] == 1
+    original = client.get('/api/v1/policies/000000000').json()
+    assert original['values']['policy_holder'] == 'Original'
+    assert original['metadata']['version'] == 1
+    with Session(postgres_engine) as session:
+        assert session.get(Import, file['import_id']).status == 'preview'
+        assert session.scalar(select(func.count()).select_from(PolicyChange)) == 1
+    response = commit(client, file, decisions)
+    assert response.status_code == 200, response.text
+    assert response.json()['inserted'] == 200 and response.json()['updated'] == 1
+    assert client.get('/api/v1/policies/000000001').json()['fc_code'] == 'fc002'
+    assert commit(client, file, decisions).json() == response.json()
 
 
 @pytest.mark.integration
