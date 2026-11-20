@@ -8,9 +8,9 @@ import pdfplumber
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import insert, select, text
+from sqlalchemy import event, insert, select, text
 
-from app.models import Policy, PolicyMetadata, Workspace
+from app.models import FamilyHead, Policy, PolicyMetadata, Workspace
 from app.register_backup import export_register, restore_register
 from tests.test_fc_codes import create as create_policy
 from tests.test_workspaces import accounts as accounts
@@ -68,6 +68,90 @@ def test_manual_new_family_advances_sequence_and_new_policy_can_join_existing_fa
     assert client.get("/api/v1/family-members?fc_code=FC900").json()["total"] == 1  # identical blank members dedupe
     # Original source-field edits cannot change FC grouping.
     assert client.patch("/api/v1/policies/B", json={"expected_version": 1, "values": {"f_code": "FC902"}}).json()["fc_code"] == "FC900"
+
+
+def test_selected_destination_remains_head_after_members_join(client):
+    first, second = create(client, "FIRST"), create(client, "SECOND")
+    destination = create(client, "DESTINATION", policy_holder="Family Head", mobile="000123", address="Head address")
+    before = client.get('/api/v1/policies').json()['items']
+    assert next(p for p in before if p['values']['policy_number'] == 'DESTINATION')['family_head']['automatic'] is True
+    result = move(client, [first, second], destination['fc_code'], destination)
+    assert result.status_code == 200, result.text
+    family = client.get('/api/v1/families', params={'search': destination['fc_code']}).json()['items'][0]
+    assert family['family_head']['policy_number'] == 'DESTINATION'
+    assert family['family_head']['automatic'] is False
+    assert family['family_head']['mobile'] == '000123' and family['family_head']['address'] == 'Head address'
+    roles = {p['values']['policy_number']: p['family_role'] for p in client.get('/api/v1/policies').json()['items']}
+    assert roles == {'FIRST': 'member', 'SECOND': 'member', 'DESTINATION': 'head'}
+    assert client.get('/api/v1/policies/DESTINATION').json() == destination
+    history = client.get('/api/v1/policies/DESTINATION/history').json()['items']
+    choices = [change for change in history if change['action'] == 'choose_family_head']
+    assert len(choices) == 1 and choices[0]['after']['family_head_policy_number'] == 'DESTINATION'
+    third = create(client, 'THIRD')
+    assert move(client, [third], destination['fc_code'], destination).status_code == 200
+    after = client.get('/api/v1/families', params={'search': destination['fc_code']}).json()['items'][0]
+    assert after['family_head'] == family['family_head']
+    assert len(client.get('/api/v1/policies/DESTINATION/history').json()['items']) == len(history)
+
+
+@pytest.mark.parametrize('saved_head', [False, True])
+def test_transfer_respects_saved_head_or_chooses_selected_member_when_no_head_exists(client, saved_head):
+    head = create(client, 'HEAD')
+    destination = create(client, 'MEMBER', fc_code=head['fc_code'])
+    source = create(client, 'SOURCE')
+    previous = None
+    if saved_head:
+        selected = client.post('/api/v1/family-heads', json={
+            'policy_number': 'HEAD', 'expected_version': 1,
+            'expected_fc_code': head['fc_code'], 'expected_head_revision': None,
+        })
+        assert selected.status_code == 200
+        previous = selected.json()['revision']
+    result = move(client, [source], head['fc_code'], destination)
+    assert result.status_code == 200, result.text
+    family = client.get('/api/v1/families', params={'search': head['fc_code']}).json()['items'][0]
+    assert family['family_head']['policy_number'] == ('HEAD' if saved_head else 'MEMBER')
+    if saved_head:
+        assert family['family_head']['revision'] == previous
+
+
+def test_destination_selected_as_a_source_keeps_head_and_counts_as_unchanged(client):
+    source, destination = create(client, 'SOURCE'), create(client, 'DESTINATION')
+    result = move(client, [source, destination], destination['fc_code'], destination)
+    assert result.status_code == 200, result.text
+    assert result.json()['updated'] == 1 and result.json()['unchanged'] == 1
+    family = client.get('/api/v1/families', params={'search': destination['fc_code']}).json()['items'][0]
+    assert family['family_head']['policy_number'] == 'DESTINATION'
+
+
+def test_transfer_failure_rolls_back_the_destination_head_choice(client, postgres_engine):
+    source, destination = create(client, 'SOURCE'), create(client, 'DESTINATION')
+    history = client.get('/api/v1/policies/DESTINATION/history').json()
+
+    def fail(connection, cursor, statement, parameters, context, executemany):
+        if statement.startswith('INSERT INTO policy_changes'):
+            raise RuntimeError('Injected transfer history failure')
+
+    event.listen(postgres_engine, 'before_cursor_execute', fail)
+    try:
+        assert move(client, [source], destination['fc_code'], destination).status_code == 500
+    finally:
+        event.remove(postgres_engine, 'before_cursor_execute', fail)
+    with postgres_engine.connect() as connection:
+        assert connection.execute(select(FamilyHead)).all() == []
+    assert client.get('/api/v1/policies/SOURCE').json() == source
+    assert client.get('/api/v1/policies/DESTINATION/history').json() == history
+
+
+def test_concurrent_transfers_to_same_destination_save_one_head_choice(client):
+    first, second, destination = [create(client, n) for n in ['FIRST', 'SECOND', 'DESTINATION']]
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = list(executor.map(lambda policy: move(client, [policy], destination['fc_code'], destination), [first, second]))
+    assert [response.status_code for response in responses] == [200, 200]
+    family = client.get('/api/v1/families', params={'search': destination['fc_code']}).json()['items'][0]
+    assert family['family_head']['policy_number'] == 'DESTINATION'
+    history = client.get('/api/v1/policies/DESTINATION/history').json()['items']
+    assert len([change for change in history if change['action'] == 'choose_family_head']) == 1
 
 
 @pytest.mark.parametrize("code", ["", " ", "F001", "FC000", "FC9223372036854775808", "FC1", "FC001 "])
@@ -137,6 +221,18 @@ def test_candidate_search_matches_names_numbers_and_fc_codes(client):
     assert results("_") == (0, [])
     assert results("no matches") == (0, [])
     assert results("  ")[0] == 3
+
+
+@pytest.mark.parametrize('search', ['9876543210', '(98765)-43210', '  76543  ', '+91 (98765) 43210'])
+def test_candidate_search_matches_partial_and_formatted_phone_numbers(client, search):
+    create(client, 'PHONE', mobile='+91 (98765)-43210')
+    create(client, 'OTHER', mobile='000001')
+    create(client, 'ARCHIVED', mobile='9876543210')
+    assert client.delete('/api/v1/policies/ARCHIVED?expected_version=1').status_code == 200
+    response = client.get(ENDPOINT + '/candidates', params={'search': search})
+    assert response.status_code == 200, response.text
+    assert response.json()['total'] == 1
+    assert [p['values']['policy_number'] for p in response.json()['items']] == ['PHONE']
 
 
 def test_shared_fc_codes_survive_register_backup_restore(client, postgres_engine, tmp_path):

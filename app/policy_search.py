@@ -2,7 +2,7 @@
 
 import re
 
-from sqlalchemy import false, or_, select, text
+from sqlalchemy import false, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app import policy_status
@@ -12,6 +12,26 @@ from app.policy_status import STATUS_LABELS, calculate_status
 
 def normalize_status_search(value: str) -> str:
     return re.sub(r"[\s_-]+", " ", value).strip().casefold()
+
+
+def phone_search(search: str):
+    predicate = Policy.mobile.icontains(search, autoescape=True)
+    number = re.sub(r"[\s()\-]", "", search)
+    if number and any(char.isdigit() for char in number):
+        predicate = predicate | func.regexp_replace(
+            Policy.mobile, r"[\s()\-]", "", "g"
+        ).icontains(number, autoescape=True)
+    return predicate
+
+
+def policy_lookup_predicates(search: str) -> dict:
+    """Shared single-field lookup for transfers and family-head candidates."""
+    return {
+        "policy_holder": Policy.policy_holder.icontains(search, autoescape=True),
+        "policy_number": Policy.policy_number.icontains(search, autoescape=True),
+        "fc_code": PolicyMetadata.fc_code.icontains(search, autoescape=True),
+        "mobile": phone_search(search),
+    }
 
 
 def register_search(session: Session, search: str):

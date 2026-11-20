@@ -1,8 +1,9 @@
 # Choose Family Head
 
-Use **Actions → Choose Family Head**. Search by policyholder name, policy number,
-or FC Code (all or part of the saved text). Combining filters requires the same
-policy to match them. Results expand to all active policies in each matching
+Use **Actions → Choose Family Head**. Use the single search field for policyholder
+name, policy number, FC Code, or phone number (all or part of the saved text,
+ignoring case). Phone searches also ignore spaces, hyphens and parentheses.
+Results expand to all active policies in each matching
 family, across agencies in your private workspace.
 
 Select one policy's radio button, check the displayed Head/Member roles, and click
@@ -17,8 +18,10 @@ chosen automatically. Existing explicit head choices take priority.
 
 The automatic default is calculated from current membership, with `automatic=true`
 and a null revision; it does not write a choice or audit entry while browsing.
-If another unarchived policy joins, use Choose Family Head to select a head for
-the resulting multi-policy family. A saved explicit choice remains selected as
+When **Transfer FC Code → Transfer to** selects an existing policy, that destination
+is saved as the head if the family has no explicit choice. Its head role therefore
+remains when transferred members join. For other ways of adding members, use
+Choose Family Head if needed. A saved explicit choice remains selected as
 members join. If archiving or transferring a chosen head leaves one unarchived
 policy behind, that remaining policy becomes the automatic default.
 
@@ -70,8 +73,11 @@ head` as their release/start step will apply it automatically.
 
 ## API
 
-- `GET /api/v1/family-heads/candidates?name=...&policy_number=...&fc_code=...`
+- `GET /api/v1/family-heads/candidates?search=...`
   returns complete active families, paginated by family (`offset`, `limit` 1–50).
+  Search matches names, policy numbers, FC Codes or phone numbers. The existing
+  `name`, `policy_number` and `fc_code` parameters remain available and combine
+  with AND. Wildcard characters are literal.
 - `POST /api/v1/family-heads` accepts `policy_number`, `expected_version`,
   `expected_fc_code`, and `expected_head_revision` (null for an unchosen family,
   otherwise the revision from its `family_head`). It returns the chosen head.

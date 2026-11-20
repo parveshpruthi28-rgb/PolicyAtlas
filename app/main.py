@@ -646,12 +646,13 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
     @application.get("/api/v1/family-heads/candidates", tags=["families"])
     def family_head_candidates(
         session: SessionDep, actor: UserDep,
+        search: str = Query("", max_length=200),
         name: str = Query("", max_length=200),
         policy_number: str = Query("", max_length=100),
         fc_code: str = Query("", max_length=200),
         offset: int = Query(0, ge=0), limit: int = Query(10, ge=1, le=50),
     ):
-        return family_search(session, search="", include_archived=False, offset=offset, limit=limit,
+        return family_search(session, search=search, include_archived=False, offset=offset, limit=limit,
                              name=name, policy_number=policy_number, fc_code=fc_code, head_candidates=True)
 
     @application.post("/api/v1/family-heads", tags=["families"])

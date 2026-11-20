@@ -3,7 +3,8 @@
 Choose **Actions → Transfer FC Code** from the workspace header.
 
 1. In **Transfer from**, use the single search field to find a policyholder name,
-   policy number, or FC Code. All three accept partial text, ignoring case.
+   policy number, FC Code, or phone number. All four accept partial text, ignoring case.
+   Phone searches also ignore spaces, hyphens and parentheses.
    Every policy has an FC Code.
 2. Select individual policies using their checkboxes. Searching a family does
    not select its members automatically. Selections remain across pages and
@@ -12,6 +13,9 @@ Choose **Actions → Transfer FC Code** from the workspace header.
 3. In **Transfer to**, either search existing policies and select one carrying
    the destination FC Code, or choose **Enter FC Code** and type a code manually.
    Existing and new codes are accepted; blank destinations are rejected. Codes use lowercase `fc` and at least three digits, for example `fc015`.
+   The destination family's saved head stays selected. If no head has been saved,
+   the policy selected in **Transfer to** is saved as the head, so it remains the
+   head when transferred policies join instead of changing to **Not chosen**.
 4. Click **Review transfer**, inspect every policy's current and destination
    code, then click **Transfer policies**. Nothing changes before that final step.
 
@@ -20,7 +24,9 @@ current families. Policies already carrying the destination code are unchanged.
 Other source values and commission flags are preserved. Normal metadata versions
 and update timestamps advance, and policy history records a `fc_code_transfer`
 event with the before/after values and acting user. The destination record is
-not changed merely because its code was selected.
+not edited merely because its code was selected. If needed, a separate family-head
+choice is saved and recorded as a `choose_family_head` history event in the same
+transaction. Manually entering an FC Code does not select a head.
 
 Archived policies are excluded; restore one through normal policy controls
 before transferring it. Existing-family selection validates the destination
@@ -39,7 +45,8 @@ Both endpoints require the normal approved-user bearer token.
 
 `GET /api/v1/fc-code-transfers/candidates` accepts `search`, `offset`, and `limit`
 (default 25, maximum 100). Search matches partial policyholder names, policy
-numbers, or FC Codes, ignoring case and surrounding whitespace. Wildcard
+numbers, FC Codes, or phone numbers, ignoring case and surrounding whitespace.
+Phone matching also ignores spaces, hyphens and parentheses. Wildcard
 characters are literal. The existing `name`, `policy_number`, and exact `fc_code`
 filters remain available and combine with AND. Returns the usual
 `{total, offset, limit, items}` policy page.

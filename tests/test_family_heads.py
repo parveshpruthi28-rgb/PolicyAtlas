@@ -82,6 +82,32 @@ def test_dialog_filters_expand_whole_active_family_and_paginate_families(client)
     assert page1["items"][0]["fc_code"] != page2["items"][0]["fc_code"]
 
 
+@pytest.mark.parametrize('search', ['  aShA  ', '001', 'fc001', '9876543210', '(98765) 43210', '76543'])
+def test_single_search_matches_names_numbers_codes_and_phones_and_expands_family(client, search):
+    create(client, '001', family='FC001', policy_holder='Asha', mobile='+91 (98765)-43210', agent_code='A')
+    create(client, '002', family='FC001', policy_holder='Zoya', agent_code='B')
+    create(client, '003', family='FC002', policy_holder='Other', address='Asha 9876543210')
+    create(client, '004', family='FC003', policy_holder='Asha Archived', mobile='9876543210')
+    assert client.delete('/api/v1/policies/004?expected_version=1').status_code == 200
+    response = client.get(ENDPOINT + '/candidates', params={'search': search})
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result['total'] == 1
+    family = result['items'][0]
+    assert {p['values']['policy_number'] for p in family['policies']} == {'001', '002'}
+    assert family['matching_policy_count'] == (2 if search in ['fc001', '001'] else 1)
+    if search in ['9876543210', '(98765) 43210', '76543']:
+        assert family['policies'][0]['matched_fields'] == ['mobile']
+    assert client.get(ENDPOINT + '/candidates', params={'search': search, 'fc_code': 'FC002'}).json()['total'] == 0
+
+
+@pytest.mark.parametrize('search', ['%', '_', 'No such family'])
+def test_single_family_search_escapes_wildcards_and_handles_no_matches(client, search):
+    create(client, '001', family='FC001', policy_holder='Asha', mobile='1234567890')
+    result = client.get(ENDPOINT + '/candidates', params={'search': search}).json()
+    assert result['total'] == 0 and result['items'] == []
+
+
 def test_due_family_head_outside_period_agency_and_search_does_not_expand_rows_or_totals(client):
     create(client, "HEAD", family="FC001", policy_holder="Zoya Head", fup_date="01/12/2026", agent_code="B", total_premium="9000")
     create(client, "DUE", family="FC001", policy_holder="Alice Due", fup_date="04/11/2026", agent_code="A", total_premium="123.45")

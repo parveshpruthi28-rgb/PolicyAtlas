@@ -1,10 +1,11 @@
 """Reviewed FC family transfers and legacy imported F Code edits."""
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
-from app.models import Policy, PolicyMetadata, now
+from app.models import FamilyHead, Policy, PolicyMetadata, now
+from app.policy_search import policy_lookup_predicates
 from app.schemas import FCCodeTransferRequest, FCodeTransferRequest
 from app.services import audit, existing_policies, lock_policies, policy_response, policy_values
 
@@ -75,11 +76,7 @@ def fc_transfer_candidates(
 ) -> dict:
     query = select(Policy, PolicyMetadata).join(PolicyMetadata).where(PolicyMetadata.deleted_at.is_(None))
     if search := search.strip():
-        query = query.where(or_(
-            Policy.policy_holder.icontains(search, autoescape=True),
-            Policy.policy_number.icontains(search, autoescape=True),
-            PolicyMetadata.fc_code.icontains(search, autoescape=True),
-        ))
+        query = query.where(or_(*policy_lookup_predicates(search).values()))
     if name:
         query = query.where(Policy.policy_holder.icontains(name, autoescape=True))
     if policy_number:
@@ -110,9 +107,22 @@ def transfer_fc_code(session: Session, body: FCCodeTransferRequest, actor: str) 
         if metadata.version != item.expected_version or metadata.fc_code != item.expected_fc_code:
             raise HTTPException(409, {"message": "A selected policy has changed; refresh and review the transfer", "policy_number": item.policy_number})
     if body.destination_policy:
-        _, destination_metadata = existing[body.destination_policy.policy_number]
+        destination, destination_metadata = existing[body.destination_policy.policy_number]
         if destination_metadata.fc_code != body.destination_fc_code:
             raise HTTPException(409, "Destination family has changed; select the destination again")
+        # A singleton's automatic head disappears as soon as another policy joins.
+        # Persist the reviewed destination so it remains the head of the family,
+        # while respecting an existing explicit head (even if a member was picked).
+        session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+                        {"key": f"family-head:{destination.workspace_id}:{body.destination_fc_code}"})
+        head = session.scalar(select(FamilyHead).where(FamilyHead.f_code == body.destination_fc_code)
+                              .with_for_update().execution_options(populate_existing=True))
+        if head is None:
+            session.add(FamilyHead(f_code=body.destination_fc_code, policy_number=destination.policy_number, chosen_by=actor))
+            values = {**policy_values(destination), "fc_code": destination_metadata.fc_code}
+            audit(session, destination.policy_number, "choose_family_head", actor,
+                  {**values, "family_head_policy_number": None},
+                  {**values, "family_head_policy_number": destination.policy_number})
     result = {"destination_fc_code": body.destination_fc_code, "updated": 0, "unchanged": 0, "policies": []}
     for item in body.policies:
         policy, metadata = existing[item.policy_number]

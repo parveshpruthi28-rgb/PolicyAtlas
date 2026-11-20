@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import { emptyValues, type Policy } from '../types'
 
-const source: Policy = { fc_code: 'FC001', values: { ...emptyValues(), policy_number: '000123', policy_holder: 'Asha Sample', f_code: 'Imported' }, metadata: { version: 7, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
-const blank: Policy = { ...source, fc_code: 'FC003', values: { ...source.values, policy_number: '000456', policy_holder: 'Ravi Unlinked', f_code: '' }, metadata: { ...source.metadata, version: 3 } }
-const target: Policy = { ...source, fc_code: 'FC002', values: { ...source.values, policy_number: '000789', policy_holder: 'Maya Destination', f_code: 'Other' }, metadata: { ...source.metadata, version: 9 } }
+const source: Policy = { fc_code: 'FC001', values: { ...emptyValues(), policy_number: '000123', policy_holder: 'Asha Sample', mobile: '00012 345-678', f_code: 'Imported' }, metadata: { version: 7, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
+const blank: Policy = { ...source, fc_code: 'FC003', values: { ...source.values, policy_number: '000456', policy_holder: 'Ravi Unlinked', mobile: '98765 43210', f_code: '' }, metadata: { ...source.metadata, version: 3 } }
+const target: Policy = { ...source, fc_code: 'FC002', values: { ...source.values, policy_number: '000789', policy_holder: 'Maya Destination', mobile: '+91 (91234)-56789', f_code: 'Other' }, metadata: { ...source.metadata, version: 9 } }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 let fetchMock: ReturnType<typeof vi.fn>
 let submitted: unknown
@@ -25,7 +25,7 @@ beforeEach(() => {
       let items = [source, blank, target]
       if (url.searchParams.get('offset') === '25') items = [blank]
       const search = url.searchParams.get('search')?.toLowerCase()
-      if (search) items = items.filter(p => [p.values.policy_holder, p.values.policy_number, p.fc_code ?? ''].some(value => value.toLowerCase().includes(search)))
+      if (search) items = items.filter(p => [p.values.policy_holder, p.values.policy_number, p.fc_code ?? '', p.values.mobile].some(value => value.toLowerCase().includes(search)) || p.values.mobile.replace(/[\s()\-]/g, '').includes(search.replace(/[\s()\-]/g, '')))
       if (url.searchParams.get('name')) items = items.filter(p => p.values.policy_holder.toLowerCase().includes(url.searchParams.get('name')!.toLowerCase()))
       if (url.searchParams.get('without_fccode') === 'true') items = items.filter(p => !p.fc_code)
       if (url.searchParams.get('fc_code')) items = items.filter(p => p.fc_code === url.searchParams.get('fc_code'))
@@ -52,6 +52,18 @@ async function openTransfer() {
 }
 
 describe('FC Code transfer', () => {
+  it('finds source and destination policies by phone in the same search fields', async () => {
+    const user = await openTransfer()
+    await user.type(screen.getByLabelText('Source search'), '(98765)-43210')
+    await waitFor(() => expect(screen.queryByLabelText('Select policy 000123')).not.toBeInTheDocument())
+    await user.click(await screen.findByLabelText('Select policy 000456'))
+    await user.type(screen.getByLabelText('Destination search'), '9123456789')
+    await waitFor(() => expect(screen.queryByLabelText('Use FC Code FC001 from policy 000123')).not.toBeInTheDocument())
+    await user.click(await screen.findByLabelText('Use FC Code FC002 from policy 000789'))
+    expect(screen.getByRole('button', { name: 'Review transfer' })).toBeEnabled()
+    expect(submitted).toBeUndefined()
+  })
+
   it('moves only checked policies to an existing destination after confirmation', async () => {
     const user = await openTransfer()
     expect(screen.getByRole('button', { name: 'Review transfer' })).toBeDisabled()

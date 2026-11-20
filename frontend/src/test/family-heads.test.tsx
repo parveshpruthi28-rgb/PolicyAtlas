@@ -31,7 +31,12 @@ beforeEach(() => {
       head = { policy_number: chosen.values.policy_number, name: chosen.values.policy_holder, revision: 'new-revision' }
       return response({ fc_code: 'FC001', ...head })
     }
-    if (url.pathname.endsWith('/family-heads/candidates')) return response({ total: url.searchParams.get('name') === 'Missing' ? 0 : familyTotal, items: url.searchParams.get('name') === 'Missing' ? [] : [family()] })
+    if (url.pathname.endsWith('/family-heads/candidates')) {
+      const search = (url.searchParams.get('search') ?? '').toLowerCase()
+      const number = search.replace(/[\s()\-]/g, '')
+      const matches = !search || [alice, zoya].some(p => [p.values.policy_holder, p.values.policy_number, p.fc_code ?? '', p.values.mobile].some(value => value.toLowerCase().includes(search)) || !!number && p.values.mobile.replace(/[\s()\-]/g, '').includes(number))
+      return response({ total: matches ? familyTotal : 0, items: matches ? [family()] : [] })
+    }
     if (url.pathname.endsWith('/due-list/payment-modes')) return response({ items: ['M', 'Q', 'Y'] })
     if (url.pathname.endsWith('/agent-codes')) return response({ items: [], has_unassigned: true })
     if (url.pathname.endsWith('/policies')) return response({ total: 2, items: records() })
@@ -61,6 +66,35 @@ async function openDialog() {
 }
 
 describe('Choosing a family head', () => {
+  it.each(['aLiCe', '045', 'fc00', '(98765) 43210'])('uses one search for names, numbers, FC Codes, and phones: %s', async search => {
+    const user = await openDialog()
+    const dialog = screen.getByRole('dialog', { name: 'Choose Family Head' })
+    expect(within(dialog).getAllByRole('textbox')).toHaveLength(1)
+    await user.type(screen.getByLabelText('Family search'), search)
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => new URL(input, 'http://localhost').searchParams.get('search') === search)).toBe(true))
+    const head = await screen.findByLabelText('Choose Zoya Head (000456) as head of FC001')
+    await waitFor(() => expect(head).toBeEnabled())
+    expect(screen.getByLabelText('Choose Alice Member (000123) as head of FC001')).toBeInTheDocument()
+    await user.click(head)
+    expect(screen.getByRole('button', { name: 'Save family head' })).toBeEnabled()
+    expect(submitted).toBeUndefined()
+  })
+
+  it('clears the head selection and resets pagination when the search changes', async () => {
+    familyTotal = 11
+    const user = await openDialog()
+    await user.click(screen.getByRole('button', { name: 'Next page' }))
+    await waitFor(() => expect(screen.getByLabelText('Choose Zoya Head (000456) as head of FC001')).toBeEnabled())
+    await user.click(screen.getByLabelText('Choose Zoya Head (000456) as head of FC001'))
+    await user.type(screen.getByLabelText('Family search'), '98765')
+    expect(screen.getByRole('button', { name: 'Save family head' })).toBeDisabled()
+    expect(screen.getByLabelText('Choose Zoya Head (000456) as head of FC001')).not.toBeChecked()
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => {
+      const url = new URL(input, 'http://localhost')
+      return url.searchParams.get('search') === '98765' && url.searchParams.get('offset') === '0'
+    })).toBe(true))
+  })
+
   it('saves one chosen head with the reviewed snapshot and refreshes register roles', async () => {
     const user = await openDialog()
     const dialog = screen.getByRole('dialog', { name: 'Choose Family Head' })
@@ -77,16 +111,14 @@ describe('Choosing a family head', () => {
     expect(screen.getByRole('button', { name: '000123' }).closest('tr')).toHaveTextContent('Member')
   })
 
-  it('combines name, number, and code filters and clears selection when searching again', async () => {
+  it('uses a name search to find the whole family and clears the previous selection', async () => {
     const user = await openDialog()
     await user.click(screen.getByLabelText('Choose Zoya Head (000456) as head of FC001'))
-    await user.type(screen.getByLabelText('Family policyholder name'), 'Zoya')
-    await user.type(screen.getByLabelText('Family policy number'), '456')
-    await user.type(screen.getByLabelText('Family FC Code'), 'FC00')
+    await user.type(screen.getByLabelText('Family search'), 'Zoya')
     expect(screen.getByRole('button', { name: 'Save family head' })).toBeDisabled()
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => {
       const url = new URL(input as string, 'http://localhost')
-      return url.pathname.endsWith('/family-heads/candidates') && url.searchParams.get('name') === 'Zoya' && url.searchParams.get('policy_number') === '456' && url.searchParams.get('fc_code') === 'FC00'
+      return url.pathname.endsWith('/family-heads/candidates') && url.searchParams.get('search') === 'Zoya' && !url.searchParams.has('name') && !url.searchParams.has('policy_number') && !url.searchParams.has('fc_code')
     })).toBe(true))
     expect(screen.getByLabelText('Choose Alice Member (000123) as head of FC001')).toBeInTheDocument()
     expect(submitted).toBeUndefined()
@@ -167,7 +199,7 @@ describe('Choosing a family head', () => {
 
   it('shows no results for a missing family', async () => {
     const user = await openDialog()
-    await user.type(screen.getByLabelText('Family policyholder name'), 'Missing')
+    await user.type(screen.getByLabelText('Family search'), 'Missing')
     await screen.findByRole('heading', { name: 'No matching families' })
     expect(screen.getByRole('button', { name: 'Save family head' })).toBeDisabled()
   })
@@ -189,7 +221,7 @@ describe('Choosing a family head', () => {
     expect(within(dialog).getByRole('button', { name: 'Saving…' })).toBeDisabled()
     expect(within(dialog).getByRole('button', { name: 'Next page' })).toBeDisabled()
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled()
-    expect(screen.getByLabelText('Family policyholder name')).toBeDisabled()
+    expect(screen.getByLabelText('Family search')).toBeDisabled()
     release()
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(screen.getByRole('status')).toHaveTextContent('Zoya Head is now the head of family FC001')

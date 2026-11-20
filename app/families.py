@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.agencies import agency_predicate
 from app.family_heads import attach_family_heads
 from app.models import Policy, PolicyMetadata
+from app.policy_search import phone_search, policy_lookup_predicates
 from app.schemas import POLICY_FIELDS
 from app.services import policy_response
 
@@ -43,17 +44,17 @@ def family_search(
     family_id = literal("family:") + PolicyMetadata.fc_code
     visible = literal(True) if include_archived else PolicyMetadata.deleted_at.is_(None)
     agency = agency_predicate(agent_code, without_agent_code)
-    predicates = {
-        field: getattr(Policy, field).icontains(search, autoescape=True)
-        for field in POLICY_FIELDS
-    } if search else {}
+    predicates = {}
     if search:
-        predicates["fc_code"] = PolicyMetadata.fc_code.icontains(search, autoescape=True)
-    phone_query = re.sub(r"[\s()\-]", "", search)
-    if phone_query and any(char.isdigit() for char in phone_query):
-        predicates["mobile"] = predicates["mobile"] | func.regexp_replace(
-            Policy.mobile, r"[\s()\-]", "", "g"
-        ).icontains(phone_query, autoescape=True)
+        if head_candidates:
+            predicates = policy_lookup_predicates(search)
+        else:
+            predicates = {
+                field: getattr(Policy, field).icontains(search, autoescape=True)
+                for field in POLICY_FIELDS
+            }
+            predicates["fc_code"] = PolicyMetadata.fc_code.icontains(search, autoescape=True)
+            predicates["mobile"] = phone_search(search)
 
     matching_groups = select(family_id.label("family_id")).select_from(Policy).join(PolicyMetadata).where(visible, agency)
     if head_candidates:
