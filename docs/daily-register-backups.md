@@ -54,18 +54,29 @@ are different formats and cannot be uploaded through this restore action.
    count, and the destination register.
 4. If the destination is empty, select the confirmation checkbox and click
    **Restore policy register**.
+5. To replace a nonempty register, choose **Delete existing data before restoring**.
+   Review the count of existing policies (including archived), chosen family heads
+   and change history entries that will be deleted. Acknowledge replacement,
+   click **Restore policy register**, then confirm the final deletion alert with
+   **Delete data and restore backup**. Canceling the alert leaves the data intact.
 
 The owner can intentionally restore a backup from another workspace into their
-own empty register; the ZIP never selects the destination or grants membership.
+own register; the ZIP never selects the destination or grants membership.
 Editors/viewers cannot export or restore through these endpoints. The destination
-must have no policies (including archived), policy metadata or family selections.
-Existing uploaded-file/import records may remain. Restore never deletes existing
-data. Nonempty registers are blocked; merging/conflict resolution is not supported.
+must be empty unless replacement is explicitly selected and confirmed. Replacement
+permanently removes that register's policies (including archived), metadata, family
+selections and policy change history before inserting the backup. Uploaded files,
+import records, accounts and memberships remain. Other registers are untouched.
+You can download the current register before proceeding. Merging/conflict
+resolution is not supported.
 
 The server validates every CSV, checksum, count, policy identifier, metadata
 relationship and family-head membership before writing. Commit verifies the same
-ZIP hash shown at review and rechecks emptiness under write locks. All inserts
-and FC counter updates share one transaction. A failed restore rolls back;
+ZIP hash shown at review and rechecks emptiness under write locks, or verifies
+that the existing register and history still match the replacement preview. A new
+policy, edit or family change requires a fresh review before deletion. Deletion,
+all inserts and FC counter updates share one transaction. A failed restore rolls back
+the deletion too, preserving the previous register and change history;
 simultaneous restores cannot both commit. If the response is interrupted, refresh
 the register and review again before retrying.
 
@@ -147,9 +158,12 @@ The folder search uses Google's documented [parent and app-property queries](htt
 
 - `GET /api/v1/register-backups/download`: own complete register ZIP.
 - `GET /api/v1/register-backups/status`: own daily Drive backup status.
-- `POST /api/v1/register-backups/preview`: multipart `file`; returns summary and ZIP SHA-256.
+- `POST /api/v1/register-backups/preview`: multipart `file`; returns summary, ZIP
+  SHA-256, existing row counts and `register_revision` for replacement review.
 - `POST /api/v1/register-backups/restore`: multipart `file`, `expected_sha256`, and
-  `confirmation=RESTORE_EMPTY_REGISTER`.
+  `confirmation=RESTORE_EMPTY_REGISTER` for an empty register. Replacement requires
+  `replace_existing=true`, `confirmation=REPLACE_EXISTING_REGISTER` and
+  `expected_register_revision` from the preview. Replacement is off by default.
 
 All endpoints require normal authentication and ownership of the personal register.
 They do not accept a destination workspace selector.

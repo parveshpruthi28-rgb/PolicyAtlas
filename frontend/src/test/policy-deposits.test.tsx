@@ -6,8 +6,8 @@ import App from '../App'
 import { emptyValues, type Policy, type PolicyDepositPreview } from '../types'
 
 const policy: Policy = { values: { ...emptyValues(), policy_number: '000123', policy_holder: 'Asha Sample', mode: 'HLY', total_premium: '003490.00', fup_date: '28/05/2026', f_code: 'F001' }, metadata: { version: 7, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
-const original: PolicyDepositPreview = { policy, review_id: 'review-7', current_fup_date: '28/05/2026', next_fup_date: '28/11/2026', months: 6, interval_label: 'Half-yearly', can_mark_paid: true, reason: null }
-const expected = { review_id: 'review-7', expected_version: 7, expected_fup_date: '28/05/2026', expected_mode: 'HLY', expected_next_fup_date: '28/11/2026' }
+const original: PolicyDepositPreview = { policy, review_id: 'review-7', current_fup_date: '28/05/2026', next_fup_date: '28/11/2026', months: 6, interval_label: 'Half-yearly', can_mark_paid: true, reason: null, installments: 1 }
+const expected = { review_id: 'review-7', expected_version: 7, expected_fup_date: '28/05/2026', expected_mode: 'HLY', expected_next_fup_date: '28/11/2026', installments: 1 }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 let review: PolicyDepositPreview
 let failure: number
@@ -19,11 +19,16 @@ beforeEach(() => {
     const url = new URL(input, 'http://localhost')
     if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
     if (url.pathname.endsWith('/policy-deposits/candidates')) return response({ total: 1, items: [{ policy_number: '000123', policy_holder: 'Asha Sample' }] })
-    if (url.pathname.endsWith('/policy-deposits/000123/preview')) return response(review)
+    if (url.pathname.endsWith('/policy-deposits/000123/preview')) {
+      const installments = Number(url.searchParams.get('installments') ?? 1)
+      const date = new Date(Date.UTC(2026, 4 + (review.months ?? 0) * installments, 28))
+      const next_fup_date = review.can_mark_paid ? `${String(date.getUTCDate()).padStart(2, '0')}/${String(date.getUTCMonth() + 1).padStart(2, '0')}/${date.getUTCFullYear()}` : null
+      return response({ ...review, installments, next_fup_date })
+    }
     if (url.pathname.endsWith('/policy-deposits/000123') && init.method === 'POST') {
       submitted.push(JSON.parse(init.body as string))
       if (failure) return response({ detail: failure === 409 ? 'Policy has changed. Refresh and review the policy.' : 'Save timed out.' }, failure)
-      return response({ change_id: 'review-7', policy_number: '000123', previous_fup_date: '28/05/2026', fup_date: '28/11/2026', payment_mode: 'HLY', version: 8 })
+      return response({ change_id: 'review-7', policy_number: '000123', previous_fup_date: '28/05/2026', fup_date: JSON.parse(init.body as string).expected_next_fup_date, payment_mode: review.policy.values.mode, version: 8 })
     }
     if (url.pathname.endsWith('/agent-codes')) return response({ items: [], has_unassigned: true })
     if (url.pathname.endsWith('/policies')) return response({ total: 1, items: [policy] })
@@ -78,6 +83,36 @@ describe('Policy deposit', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('previews six monthly installments with arrows and saves them in one deposit', async () => {
+    review = { ...review, months: 1, interval_label: 'Monthly', policy: { ...policy, values: { ...policy.values, mode: 'M' } } }
+    const user = await openDeposit()
+    await choosePolicy(user)
+    expect(screen.getByRole('button', { name: 'Previous FUP installment' })).toBeDisabled()
+    for (let count = 1; count < 6; count++) await user.click(screen.getByRole('button', { name: 'Next FUP installment' }))
+    expect(await screen.findByText(/6 monthly installments · Advance the saved FUP by 6 months/)).toBeVisible()
+    expect(screen.getByText('28/11/2026')).toBeVisible()
+    expect(submitted).toEqual([])
+    await user.click(screen.getByRole('button', { name: 'Previous FUP installment' }))
+    expect(await screen.findByText('28/10/2026')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Next FUP installment' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mark as paid' })).toBeEnabled())
+    await user.dblClick(screen.getByRole('button', { name: 'Mark as paid' }))
+    await waitFor(() => expect(submitted).toEqual([{ ...expected, expected_mode: 'M', installments: 6 }]))
+    expect(await screen.findByRole('status')).toHaveTextContent('28/05/2026 → 28/11/2026')
+  })
+
+  it('cancels an advance preview without saving and resets the count when reselecting', async () => {
+    const user = await openDeposit()
+    await choosePolicy(user)
+    await user.click(screen.getByRole('button', { name: 'Next FUP installment' }))
+    expect(await screen.findByText('28/05/2027')).toBeVisible()
+    await user.clear(screen.getByRole('combobox', { name: 'Search policy number' }))
+    await choosePolicy(user)
+    expect(screen.getByRole('group', { name: 'Installments paid' })).toHaveTextContent('1 installment')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(submitted).toEqual([])
+  })
+
   it('clears the selected review as soon as the search changes', async () => {
     const user = await openDeposit()
     await choosePolicy(user)
@@ -106,12 +141,17 @@ describe('Policy deposit', () => {
     failure = 503
     const user = await openDeposit()
     await choosePolicy(user)
+    await user.click(screen.getByRole('button', { name: 'Next FUP installment' }))
+    await screen.findByText('28/05/2027')
     await user.click(screen.getByRole('button', { name: 'Mark as paid' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Save timed out.')
     expect(screen.getByRole('button', { name: 'Refresh policy details' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Previous FUP installment' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Next FUP installment' })).toBeDisabled()
     expect(screen.getByText(/A retry will not add another installment/)).toBeVisible()
     failure = 0
     await user.click(screen.getByRole('button', { name: 'Mark as paid' }))
-    await waitFor(() => expect(submitted).toEqual([expected, expected]))
+    const advanced = { ...expected, installments: 2, expected_next_fup_date: '28/05/2027' }
+    await waitFor(() => expect(submitted).toEqual([advanced, advanced]))
   })
 })

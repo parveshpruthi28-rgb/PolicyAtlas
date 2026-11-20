@@ -240,7 +240,7 @@ Numbers, booleans and null are rejected instead of coerced.
 | GET | `/api/v1/fcode-transfers/candidates` | Filter active policies for transfer source/destination selection |
 | POST | `/api/v1/fcode-transfers` | Atomically assign selected policies to an existing or new F Code |
 | GET | `/api/v1/policy-deposits/candidates` | Search active policies by policy number |
-| GET | `/api/v1/policy-deposits/{policy_number}/preview` | Review one installment and the proposed next FUP |
+| GET | `/api/v1/policy-deposits/{policy_number}/preview` | Review selected installments and the proposed next FUP |
 | POST | `/api/v1/policy-deposits/{policy_number}` | Mark the reviewed installment as paid and advance FUP once |
 | DELETE | `/api/v1/maintenance/files` | Permanently remove tracked PDFs, upload history, and imports; keeps policies |
 | DELETE | `/api/v1/maintenance/policies` | Permanently clear all policy rows and dependent metadata/history; backend only |
@@ -285,10 +285,14 @@ Use [Actions → Transfer F Code](docs/fcode-transfers.md) to select policies wi
 checkboxes and move them to an existing or manually entered family code.
 
 Use **Actions → Policy deposit** to search a policy number, review its details,
-and select **Mark as paid**. This advances its saved FUP by one installment:
-monthly 1 month, quarterly 3 months, half-yearly 6 months, or yearly 12 months.
+and use the left/right arrows to choose how many installments were paid. The
+default is one installment; the left arrow undoes an extra advance. Each installment
+advances FUP by the payment mode: monthly 1 month, quarterly 3 months, half-yearly
+6 months, or yearly 12 months. For six monthly payments, select **6 installments**,
+review the final FUP, then select **Mark as paid** once. Arrows only preview the
+change; nothing is saved until that final click.
 The date is calculated from the current FUP, including overdue dates, and clamped
-to the last valid day when the destination month is shorter. Blank/invalid dates,
+to the last valid day at each installment when its destination month is shorter. Blank/invalid dates,
 unsupported modes, single-premium policies, and archived policies cannot be paid.
 Correct the policy details first when needed.
 
@@ -297,9 +301,11 @@ and records the actor and full before/after values in `policy_changes` with acti
 `policy_deposit`, in one transaction. Other policy fields and commission flags
 are preserved. It uses the existing workspace isolation and needs no migration.
 It records the FUP change in history; it does not create a cash/payment ledger.
-The preview supplies a stable `review_id` for that policy version. POST sends it
+The preview accepts an `installments` query parameter (default 1) and supplies a
+stable `review_id` for that policy version. POST sends the selected `installments`
 with `expected_version`, `expected_fup_date`, `expected_mode`, and
-`expected_next_fup_date`. Repeating the same reviewed request returns the original
+`expected_next_fup_date`. Older clients that omit `installments` still pay one.
+Repeating the same reviewed request returns the original
 result without another installment. Changed policies require a fresh review.
 After an uncertain network result, retry **Mark as paid** with the same review.
 

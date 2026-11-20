@@ -2,8 +2,9 @@
 
 Choose **Actions → Transfer FC Code** from the workspace header.
 
-1. In **Transfer from**, filter by policyholder name, policy number, or exact
-   FC Code. The name and number filters accept partial text. Every policy has an FC Code.
+1. In **Transfer from**, use the single search field to find a policyholder name,
+   policy number, or FC Code. All three accept partial text, ignoring case.
+   Every policy has an FC Code.
 2. Select individual policies using their checkboxes. Searching a family does
    not select its members automatically. Selections remain across pages and
    searches, and can be removed in the **Selected policies** section. Up to
@@ -36,10 +37,12 @@ rules; uploads never overwrite FC Code or change FC family membership.
 
 Both endpoints require the normal approved-user bearer token.
 
-`GET /api/v1/fc-code-transfers/candidates` accepts `name`, `policy_number`, exact
-`fc_code`, `offset`, and `limit` (default 25, maximum 100).
-Filters combine with AND; wildcard characters in name/number searches are
-literal. Returns the usual `{total, offset, limit, items}` policy page.
+`GET /api/v1/fc-code-transfers/candidates` accepts `search`, `offset`, and `limit`
+(default 25, maximum 100). Search matches partial policyholder names, policy
+numbers, or FC Codes, ignoring case and surrounding whitespace. Wildcard
+characters are literal. The existing `name`, `policy_number`, and exact `fc_code`
+filters remain available and combine with AND. Returns the usual
+`{total, offset, limit, items}` policy page.
 
 `POST /api/v1/fc-code-transfers` accepts:
 

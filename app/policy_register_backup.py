@@ -15,9 +15,16 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import File, Form, HTTPException, Request, Response, UploadFile
-from sqlalchemy import DateTime, Integer, func, insert, inspect, select, text, update
+from sqlalchemy import DateTime, Integer, delete, func, insert, inspect, select, text, update
 
-from app.models import FamilyHead, Policy, PolicyMetadata, RegisterBackupState, Workspace
+from app.models import (
+    FamilyHead,
+    Policy,
+    PolicyChange,
+    PolicyMetadata,
+    RegisterBackupState,
+    Workspace,
+)
 from app.register_backup import BackupError, decode_cell, encode_cell, schema_heads
 from app.schemas import PolicyValues
 from app.workspaces import WorkspaceDep
@@ -287,7 +294,26 @@ def register_counts(connection, workspace_id):
     }
 
 
-def restore_policy_register(engine, workspace_id, content):
+def register_revision(connection, workspace_id):
+    """Bind replacement approval to the exact register and history reviewed."""
+    digest = hashlib.sha256(workspace_id.encode())
+    for model in (*MODELS.values(), PolicyChange):
+        table = model.__table__
+        digest.update(table.name.encode())
+        rows = connection.execute(
+            select(table).where(table.c.workspace_id == workspace_id)
+            .order_by(*table.primary_key.columns).execution_options(stream_results=True)
+        )
+        for row in rows:
+            digest.update(json.dumps(
+                list(row), sort_keys=True, ensure_ascii=False,
+                default=lambda value: value.isoformat(),
+            ).encode())
+            digest.update(b"\n")
+    return digest.hexdigest()
+
+
+def restore_policy_register(engine, workspace_id, content, *, replace_existing=False, expected_register_revision=None):
     manifest, records = read_policy_register(content)
     with engine.begin() as connection:
         connection.execute(text("SET LOCAL row_security = off"))
@@ -298,10 +324,13 @@ def restore_policy_register(engine, workspace_id, content):
         for key in ("policyatlas:file-operations", "policyatlas:policy-writes"):
             connection.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": key})
         connection.execute(
-            text("LOCK TABLE policies, policy_metadata, family_heads IN SHARE ROW EXCLUSIVE MODE")
+            text("LOCK TABLE policies, policy_metadata, family_heads, policy_changes IN SHARE ROW EXCLUSIVE MODE")
         )
         check_schema(connection, manifest)
-        if any(register_counts(connection, workspace_id).values()):
+        if replace_existing:
+            if not expected_register_revision or register_revision(connection, workspace_id) != expected_register_revision:
+                raise BackupError("Register changed after review; review the backup again before deleting existing data")
+        elif any(register_counts(connection, workspace_id).values()):
             raise BackupError(
                 "Restore requires an empty policy register; existing data was not changed"
             )
@@ -312,6 +341,11 @@ def restore_policy_register(engine, workspace_id, content):
             is None
         ):
             raise BackupError("Restore workspace does not exist")
+        if replace_existing:
+            # Explicit workspace predicates are required: this trusted connection
+            # bypasses row security. Keep deletion and insertion atomic.
+            for model in (FamilyHead, PolicyChange, PolicyMetadata, Policy):
+                connection.execute(delete(model).where(model.workspace_id == workspace_id))
         for name, model in MODELS.items():
             rows = records[name]
             for start in range(0, len(rows), 500):
@@ -382,10 +416,18 @@ def register_policy_backup_routes(application):
         try:
             content = uploaded_backup(file)
             manifest, records = read_policy_register(content)
-            with request.app.state.engine.connect() as connection:
+            with request.app.state.engine.connect().execution_options(isolation_level="REPEATABLE READ") as connection:
                 connection.execute(text("SET LOCAL row_security = off"))
                 check_schema(connection, manifest)
-                empty = not any(register_counts(connection, workspace.id).values())
+                counts = register_counts(connection, workspace.id)
+                empty = not any(counts.values())
+                revision = register_revision(connection, workspace.id)
+                existing_archived = connection.scalar(select(func.count()).select_from(PolicyMetadata).where(
+                    PolicyMetadata.workspace_id == workspace.id, PolicyMetadata.deleted_at.is_not(None),
+                ))
+                existing_changes = connection.scalar(select(func.count()).select_from(PolicyChange).where(
+                    PolicyChange.workspace_id == workspace.id,
+                ))
             archived = sum(r["deleted_at"] is not None for r in records["policy_metadata"])
             return {
                 "sha256": hashlib.sha256(content).hexdigest(),
@@ -396,10 +438,15 @@ def register_policy_backup_routes(application):
                 "policies": len(records["policies"]),
                 "archived": archived,
                 "family_heads": len(records["families"]),
+                "existing_policies": counts["policies"],
+                "existing_archived": existing_archived,
+                "existing_family_heads": counts["families"],
+                "existing_changes": existing_changes,
+                "register_revision": revision,
                 "can_restore": empty,
                 "reason": None
                 if empty
-                else "Restore requires an empty policy register. Existing policies will not be overwritten.",
+                else "Choose Delete existing data before restoring to replace this register, or restore into an empty register.",
                 "excluded": EXCLUDED,
             }
         except BackupError as exc:
@@ -412,15 +459,22 @@ def register_policy_backup_routes(application):
         file: Annotated[UploadFile, File()],
         expected_sha256: Annotated[str, Form(pattern=r"^[0-9a-f]{64}$")],
         confirmation: Annotated[str, Form()],
+        replace_existing: Annotated[bool, Form()] = False,
+        expected_register_revision: Annotated[str | None, Form(pattern=r"^[0-9a-f]{64}$")] = None,
     ):
         owner_only(workspace)
-        if confirmation != "RESTORE_EMPTY_REGISTER":
+        if confirmation != ("REPLACE_EXISTING_REGISTER" if replace_existing else "RESTORE_EMPTY_REGISTER"):
             raise HTTPException(422, "Confirm restoration of the reviewed backup")
+        if replace_existing and not expected_register_revision:
+            raise HTTPException(422, "Review the existing register before confirming deletion")
         try:
             content = uploaded_backup(file)
             if hashlib.sha256(content).hexdigest() != expected_sha256:
                 raise BackupError("Backup changed after review; upload and review it again")
-            manifest = restore_policy_register(request.app.state.engine, workspace.id, content)
+            manifest = restore_policy_register(
+                request.app.state.engine, workspace.id, content,
+                replace_existing=replace_existing, expected_register_revision=expected_register_revision,
+            )
             return {
                 "restored_policies": manifest["tables"]["policies"]["rows"],
                 "restored_family_heads": manifest["tables"]["families"]["rows"],

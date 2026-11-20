@@ -21,8 +21,8 @@ def create(client, number='000123', fup='28/05/2026', mode='HLY', **values):
     return read(client, number)
 
 
-def preview(client, number='000123'):
-    response = client.get(f'{BASE}/{number}/preview')
+def preview(client, number='000123', installments=1):
+    response = client.get(f'{BASE}/{number}/preview', params={'installments': installments})
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -30,7 +30,7 @@ def preview(client, number='000123'):
 def body(review):
     return {'review_id': review['review_id'], 'expected_version': review['policy']['metadata']['version'],
             'expected_fup_date': review['current_fup_date'], 'expected_mode': review['policy']['values']['mode'],
-            'expected_next_fup_date': review['next_fup_date'] or ''}
+            'expected_next_fup_date': review['next_fup_date'] or '', 'installments': review['installments']}
 
 
 def read(client, number='000123'):
@@ -67,6 +67,62 @@ def test_preview_and_payment_advance_exactly_one_saved_installment(client, mode,
 ])
 def test_calendar_boundaries_and_original_date_formats(date, mode, expected):
     assert installment_preview(date, mode)['next_fup_date'] == expected
+
+
+@pytest.mark.parametrize(('mode', 'count', 'expected'), [
+    ('M', 6, '28/11/2026'), ('Q', 3, '28/02/2027'),
+    ('HLY', 2, '28/05/2027'), ('Y', 2, '28/05/2028'),
+])
+def test_multiple_installments_are_previewed_and_saved_once(client, mode, count, expected):
+    original = create(client, mode=mode)
+    review = preview(client, installments=count)
+    assert review['installments'] == count and review['next_fup_date'] == expected
+    assert read(client) == original
+    payload = body(review)
+    first = client.post(f'{BASE}/000123', json=payload)
+    assert first.status_code == 200, first.text
+    assert first.json()['fup_date'] == expected
+    assert client.post(f'{BASE}/000123', json=payload).json() == first.json()
+    after = read(client)
+    assert after['metadata']['version'] == 2
+    assert after['values'] == {**original['values'], 'fup_date': expected}
+    history = client.get('/api/v1/policies/000123/history').json()['items']
+    assert len([change for change in history if change['action'] == 'policy_deposit']) == 1
+    assert client.post(f'{BASE}/000123', json={**payload, 'installments': count + 1}).status_code == 409
+
+
+def test_multiple_installments_preserve_repeated_month_end_clamping_and_block_overflow(client):
+    assert installment_preview('31/01/2026', 'M', 6)['next_fup_date'] == '28/07/2026'
+    assert installment_preview('31/01/2024', 'M', 2)['next_fup_date'] == '29/03/2024'
+    original = create(client, fup='30/11/9999', mode='M')
+    review = preview(client, installments=2)
+    assert not review['can_mark_paid'] and review['next_fup_date'] is None
+    assert client.post(f'{BASE}/000123', json=body(review)).status_code == 422
+    assert read(client) == original
+
+
+@pytest.mark.parametrize('count', [0, -1, 120001, True, 1.5, '6'])
+def test_installment_count_is_validated(client, count):
+    original = create(client)
+    payload = {**body(preview(client)), 'installments': count}
+    assert client.post(f'{BASE}/000123', json=payload).status_code == 422
+    assert read(client) == original
+
+
+def test_competing_installment_counts_cannot_both_be_saved(client):
+    create(client, mode='M')
+    payloads = [body(preview(client, installments=count)) for count in [1, 6]]
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = list(executor.map(lambda payload: client.post(f'{BASE}/000123', json=payload), payloads))
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    assert read(client)['metadata']['version'] == 2
+
+
+def test_older_clients_can_still_save_one_installment_without_a_count(client):
+    create(client)
+    payload = body(preview(client))
+    del payload['installments']
+    assert client.post(f'{BASE}/000123', json=payload).status_code == 200
 
 
 @pytest.mark.parametrize(('fup', 'mode'), [

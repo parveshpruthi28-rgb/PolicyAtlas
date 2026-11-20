@@ -1,7 +1,7 @@
 """Reviewed FC family transfers and legacy imported F Code edits."""
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import Policy, PolicyMetadata, now
@@ -71,9 +71,15 @@ def transfer_fcode(session: Session, body: FCodeTransferRequest, actor: str) -> 
 
 def fc_transfer_candidates(
     session: Session, *, name: str, policy_number: str, fc_code: str | None,
-    offset: int, limit: int,
+    offset: int, limit: int, search: str = "",
 ) -> dict:
     query = select(Policy, PolicyMetadata).join(PolicyMetadata).where(PolicyMetadata.deleted_at.is_(None))
+    if search := search.strip():
+        query = query.where(or_(
+            Policy.policy_holder.icontains(search, autoescape=True),
+            Policy.policy_number.icontains(search, autoescape=True),
+            PolicyMetadata.fc_code.icontains(search, autoescape=True),
+        ))
     if name:
         query = query.where(Policy.policy_holder.icontains(name, autoescape=True))
     if policy_number:

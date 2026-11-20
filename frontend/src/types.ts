@@ -40,11 +40,13 @@ export interface FamilyMember {
 export const familyRoleLabel = (policy: Policy) => policy.family_role === 'head' ? 'Head' : policy.family_role === 'member' ? 'Member' : policy.fc_code?.trim() ? 'Not chosen' : 'No FC Code'
 export interface PolicyDepositPreview {
   policy: Policy; review_id: string; current_fup_date: string; next_fup_date: string | null
+  installments: number
   months: number | null; interval_label: string | null; can_mark_paid: boolean; reason: string | null
 }
 export interface PolicyDepositRequest {
   review_id: string; expected_version: number; expected_fup_date: string
   expected_mode: string; expected_next_fup_date: string
+  installments: number
 }
 export interface PolicyDepositResult {
   change_id: string; policy_number: string; previous_fup_date: string; fup_date: string

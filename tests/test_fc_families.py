@@ -108,10 +108,35 @@ def test_transfers_and_candidates_are_private(client, accounts):
         policies[actor] = result.json()
     assert move(client, [policies["alice"]], "FC900", headers=headers["bob"]).status_code == 404
     assert move(client, [policies["alice"]], "FC900", headers={"Authorization": ""}).status_code == 401
-    result = client.get(ENDPOINT + "/candidates?fc_code=FC001", headers=headers["alice"]).json()
+    result = client.get(ENDPOINT + "/candidates?search=fc001", headers=headers["alice"]).json()
     assert [p["values"]["policy_number"] for p in result["items"]] == ["alice"]
     assert move(client, [policies["alice"]], "FC900", headers=headers["alice"]).status_code == 200
     assert client.get("/api/v1/policies/bob", headers=headers["bob"]).json()["fc_code"] == "FC001"
+
+
+def test_candidate_search_matches_names_numbers_and_fc_codes(client):
+    create(client, "000123", policy_holder="Asha One")
+    create(client, "000456", policy_holder="Ravi Two")
+    create(client, "000789", policy_holder="FC001 Relative")
+    create(client, "ARCHIVED", policy_holder="Asha Archived")
+    assert client.delete("/api/v1/policies/ARCHIVED?expected_version=1").status_code == 200
+
+    def results(search, **params):
+        response = client.get(ENDPOINT + "/candidates", params={"search": search, **params})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        return body["total"], [p["values"]["policy_number"] for p in body["items"]]
+
+    assert results("  aSh  ") == (1, ["000123"])
+    assert results("045") == (1, ["000456"])
+    # One query can match a code on one policy and a name on another.
+    assert results("fc001") == (2, ["000123", "000789"])
+    assert results("fc00", limit=1, offset=1) == (3, ["000789"])
+    assert results("fc00", fc_code="FC002") == (1, ["000456"])
+    assert results("%") == (0, [])
+    assert results("_") == (0, [])
+    assert results("no matches") == (0, [])
+    assert results("  ")[0] == 3
 
 
 def test_shared_fc_codes_survive_register_backup_restore(client, postgres_engine, tmp_path):

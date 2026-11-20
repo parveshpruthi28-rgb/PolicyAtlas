@@ -14,27 +14,21 @@ function PolicyPicker({ side, selected, destination, disabled, onToggle, onChoos
   onToggle: (policy: Policy) => void; onChoose: (policy: Policy) => void
 }) {
   const { token } = useAuth()
-  const [name, setName] = useState('')
-  const [number, setNumber] = useState('')
-  const [code, setCode] = useState('')
-  const [filters, setFilters] = useState({ name: '', policy_number: '', fc_code: '' })
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState('')
   const [offset, setOffset] = useState(0)
   useEffect(() => {
-    const timer = setTimeout(() => { setFilters({ name, policy_number: number, fc_code: code }); setOffset(0) }, 300)
+    const timer = setTimeout(() => { setFilter(search.trim()); setOffset(0) }, 300)
     return () => clearTimeout(timer)
-  }, [name, number, code])
-  const params = new URLSearchParams({ name: filters.name, policy_number: filters.policy_number, offset: String(offset), limit: '25' })
-  if (filters.fc_code) params.set('fc_code', filters.fc_code)
+  }, [search])
+  const params = new URLSearchParams({ search: filter, offset: String(offset), limit: '25' })
   const candidates = useQuery({ queryKey: ['fccode-candidates', params.toString()], queryFn: ({ signal }) => request<Page<Policy>>(`/api/v1/fc-code-transfers/candidates?${params}`, token, { signal }), refetchOnWindowFocus: false })
   useEffect(() => {
     if (candidates.data && offset > 0 && offset >= candidates.data.total) setOffset(Math.max(0, Math.ceil(candidates.data.total / 25 - 1) * 25))
   }, [candidates.data, offset])
   return <div className="transfer-picker">
     <fieldset disabled={disabled} className="transfer-filter-fields"><legend className="sr-only">{side} filters</legend>
-      <label className="field">Name<input aria-label={`${side} name`} maxLength={200} value={name} onChange={e => setName(e.target.value)} placeholder="Policyholder name" /></label>
-      <label className="field">Policy number<input aria-label={`${side} policy number`} maxLength={100} value={number} onChange={e => setNumber(e.target.value)} placeholder="All or part of a number" /></label>
-      <label className="field">FC Code · exact<input aria-label={`${side} FC Code filter`} maxLength={10000} value={code} onChange={e => setCode(e.target.value)} placeholder="e.g. FC001" /></label>
-
+      <label className="field">Search<input aria-label={`${side} search`} maxLength={200} value={search} onChange={e => setSearch(e.target.value)} placeholder="Name, policy number, or FC Code" /></label>
     </fieldset>
     {candidates.error ? <ErrorNotice error={candidates.error} retry={() => void candidates.refetch()} /> : candidates.isPending ? <Loading label={`Finding ${side.toLowerCase()} policies…`} /> : !candidates.data?.items.length ? <Empty icon={<Search size={22} />} title="No matching policies" description="Try another name, policy number, or FC Code." /> : <div className="table-scroll transfer-candidates"><table className="data-table"><thead><tr><th>{side === 'Source' ? 'Select' : 'Use'}</th><th>Policy</th><th>Name</th><th>FC Code</th></tr></thead><tbody>{candidates.data.items.map(policy => <tr key={policy.values.policy_number}>
       <td>{side === 'Source' ? <input type="checkbox" aria-label={`Select policy ${policy.values.policy_number}`} disabled={disabled || (!Object.hasOwn(selected, policy.values.policy_number) && Object.keys(selected).length >= 500)} checked={!!Object.hasOwn(selected, policy.values.policy_number)} onChange={() => onToggle(policy)} /> : <input type="radio" name="destination-policy" aria-label={`Use FC Code ${codeLabel(policy.fc_code ?? '')} from policy ${policy.values.policy_number}`} disabled={disabled || !(policy.fc_code ?? '').trim()} checked={destination?.values.policy_number === policy.values.policy_number} onChange={() => onChoose(policy)} />}</td>

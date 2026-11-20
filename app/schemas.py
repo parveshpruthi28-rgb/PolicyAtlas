@@ -83,6 +83,7 @@ class PolicyDepositRequest(BaseModel):
     expected_fup_date: TextValue
     expected_mode: TextValue
     expected_next_fup_date: TextValue
+    installments: int = Field(default=1, ge=1, le=120000, strict=True)
 
 
 class DeleteAllPoliciesRequest(BaseModel):

@@ -1,4 +1,4 @@
-"""Reviewed, retry-safe advancement of one paid installment in the user's register."""
+"""Reviewed, retry-safe advancement of paid installments in the user's register."""
 
 from calendar import monthrange
 from datetime import UTC
@@ -21,7 +21,7 @@ DEPOSIT_MONTHS = MODE_MONTHS | {
 INTERVAL_LABELS = {1: "Monthly", 3: "Quarterly", 6: "Half-yearly", 12: "Yearly"}
 
 
-def installment_preview(fup_date: str, mode: str) -> dict:
+def installment_preview(fup_date: str, mode: str, installments: int = 1) -> dict:
     normalized = mode.strip().upper().replace(" ", "").replace("-", "").replace("_", "")
     months = DEPOSIT_MONTHS.get(normalized)
     reason = None
@@ -35,14 +35,19 @@ def installment_preview(fup_date: str, mode: str) -> dict:
         if current is None:
             reason = "FUP date is blank or invalid. Correct the policy's FUP date before marking it as paid."
         else:
-            year, month = divmod(current.year * 12 + current.month - 1 + months, 12)
-            month += 1
-            if year > 9999:
-                reason = "The next FUP falls outside the supported date range."
-            else:
-                advanced = current.replace(year=year, month=month, day=min(current.day, monthrange(year, month)[1]))
-                next_fup = f"{advanced.day:02d}/{advanced.month:02d}/{advanced.year:04d}"
+            # Advance one installment at a time, preserving the same month-end
+            # behavior as saving each installment separately.
+            for _ in range(installments):
+                year, month = divmod(current.year * 12 + current.month - 1 + months, 12)
+                month += 1
+                if year > 9999:
+                    reason = "The next FUP falls outside the supported date range."
+                    break
+                current = current.replace(year=year, month=month, day=min(current.day, monthrange(year, month)[1]))
+            if reason is None:
+                next_fup = f"{current.day:02d}/{current.month:02d}/{current.year:04d}"
     return {"current_fup_date": fup_date, "next_fup_date": next_fup, "months": months,
+            "installments": installments,
             "interval_label": INTERVAL_LABELS.get(months), "can_mark_paid": reason is None, "reason": reason}
 
 
@@ -66,10 +71,10 @@ def deposit_candidates(session, *, policy_number: str, limit: int):
     return {"total": total, "items": [{"policy_number": p.policy_number, "policy_holder": p.policy_holder} for p in rows]}
 
 
-def preview_deposit(session, number):
+def preview_deposit(session, number, installments=1):
     policy, metadata = get_policy(session, number)
     return {"policy": policy_response(policy, metadata), "review_id": review_id(session, policy, metadata),
-            **installment_preview(policy.fup_date, policy.mode)}
+            **installment_preview(policy.fup_date, policy.mode, installments)}
 
 
 def deposit_result(change, body):
@@ -90,7 +95,8 @@ def mark_policy_paid(session, number: str, body: PolicyDepositRequest, actor: st
                 or not existing.before or not existing.after
                 or existing.before["fup_date"] != body.expected_fup_date
                 or existing.before["mode"] != body.expected_mode
-                or existing.after["fup_date"] != body.expected_next_fup_date):
+                or existing.after["fup_date"] != body.expected_next_fup_date
+                or installment_preview(existing.before["fup_date"], existing.before["mode"], body.installments)["next_fup_date"] != existing.after["fup_date"]):
             raise HTTPException(409, "The deposit review does not match this request. Refresh and review the policy.")
         # Return the original receipt even if this policy was edited or archived
         # later. A retry never advances the date or writes another history row.
@@ -100,7 +106,7 @@ def mark_policy_paid(session, number: str, body: PolicyDepositRequest, actor: st
     if (metadata.version != body.expected_version or review_id(session, policy, metadata) != change_id
             or policy.fup_date != body.expected_fup_date or policy.mode != body.expected_mode):
         raise HTTPException(409, "Policy has changed. Refresh and review the policy before marking it as paid.")
-    preview = installment_preview(policy.fup_date, policy.mode)
+    preview = installment_preview(policy.fup_date, policy.mode, body.installments)
     if not preview["can_mark_paid"]:
         raise HTTPException(422, preview["reason"])
     if preview["next_fup_date"] != body.expected_next_fup_date:

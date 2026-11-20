@@ -27,14 +27,16 @@ BASE = "/api/v1/register-backups"
 pytestmark = pytest.mark.integration
 
 
-def archive_upload(client, content, headers=None, *, restore=False, sha=None):
+def archive_upload(client, content, headers=None, *, restore=False, sha=None, replace=False, revision=None, confirmation=None):
     return client.post(
         BASE + ("/restore" if restore else "/preview"),
         headers=headers,
         files={"file": ("register.zip", content, "application/zip")},
         data={
             "expected_sha256": sha or hashlib.sha256(content).hexdigest(),
-            "confirmation": "RESTORE_EMPTY_REGISTER",
+            "confirmation": confirmation or ("REPLACE_EXISTING_REGISTER" if replace else "RESTORE_EMPTY_REGISTER"),
+            **({"replace_existing": "true"} if replace else {}),
+            **({"expected_register_revision": revision} if revision else {}),
         }
         if restore
         else {},
@@ -164,6 +166,107 @@ def test_restore_rechecks_emptiness_and_review_hash_and_never_overwrites(client)
     assert response.status_code == 409 and "changed after review" in response.text
     assert preview["can_restore"] is True
     assert client.get("/api/v1/policies").json()["total"] == 1
+
+
+def test_confirmed_replacement_restores_all_rows_and_only_deletes_the_target_register(client, accounts, postgres_engine):
+    seed_family(client, postgres_engine, accounts("alice"))
+    target_id = seed_family(client, postgres_engine, accounts("bob"))
+    content = client.get(BASE + "/download", headers=accounts("alice")).content
+    _, source = read_policy_register(content)
+    assert client.post("/api/v1/policies", headers=accounts("bob"), json={"policy_number": "OBSOLETE"}).status_code == 201
+    reviewed = archive_upload(client, content, accounts("bob")).json()
+    assert reviewed['existing_policies'] == 4 and reviewed['existing_archived'] == 1
+    assert reviewed['existing_family_heads'] == 1 and reviewed['existing_changes'] > 0
+    result = archive_upload(client, content, accounts("bob"), restore=True, replace=True, revision=reviewed['register_revision'])
+    assert result.status_code == 200, result.text
+    _, restored = read_policy_register(client.get(BASE + "/download", headers=accounts("bob")).content)
+    assert restored == source
+    _, untouched = read_policy_register(client.get(BASE + "/download", headers=accounts("alice")).content)
+    assert untouched == source
+    assert client.get("/api/v1/policies/000001/history", headers=accounts("bob")).json()['items'] == []
+    assert client.get("/api/v1/policies/000001/history", headers=accounts("alice")).json()['items']
+    with postgres_engine.connect() as connection:
+        assert connection.scalar(select(Workspace.last_fc_number).where(Workspace.id == target_id)) == 801
+    assert client.post("/api/v1/policies", headers=accounts("bob"), json={"policy_number": "NEXT"}).json()['fc_code'] == 'FC802'
+
+
+@pytest.mark.parametrize('change', ['new_policy', 'edit', 'archive', 'family_head'])
+def test_replacement_rejects_register_changes_since_preview(client, postgres_engine, change):
+    seed_family(client, postgres_engine)
+    content = client.get(BASE + '/download').content
+    reviewed = archive_upload(client, content).json()
+    if change == 'new_policy':
+        assert client.post('/api/v1/policies', json={'policy_number': 'NEW'}).status_code == 201
+    elif change == 'edit':
+        assert client.patch('/api/v1/policies/000001', json={'expected_version': 9, 'values': {'mobile': 'CHANGED'}}).status_code == 200
+    elif change == 'archive':
+        assert client.delete('/api/v1/policies/000001?expected_version=9').status_code == 200
+    else:
+        revision = client.get('/api/v1/families?search=FC042').json()['items'][0]['family_head']['revision']
+        assert client.post('/api/v1/family-heads', json={'policy_number': '000002', 'expected_version': 9, 'expected_fc_code': 'FC042', 'expected_head_revision': revision}).status_code == 200
+    _, before = read_policy_register(client.get(BASE + '/download').content)
+    response = archive_upload(client, content, restore=True, replace=True, revision=reviewed['register_revision'])
+    assert response.status_code == 409 and 'changed after review' in response.text
+    assert read_policy_register(client.get(BASE + '/download').content)[1] == before
+
+
+def test_replacement_requires_explicit_confirmation_and_a_reviewed_register(client, postgres_engine):
+    seed_family(client, postgres_engine)
+    content = client.get(BASE + '/download').content
+    reviewed = archive_upload(client, content).json()
+    _, before = read_policy_register(content)
+    for kwargs in [
+        {'replace': True},
+        {'replace': True, 'revision': reviewed['register_revision'], 'confirmation': 'RESTORE_EMPTY_REGISTER'},
+        {'replace': False, 'revision': reviewed['register_revision'], 'confirmation': 'REPLACE_EXISTING_REGISTER'},
+    ]:
+        response = archive_upload(client, content, restore=True, **kwargs)
+        assert response.status_code == 422, response.text
+    assert read_policy_register(client.get(BASE + '/download').content)[1] == before
+
+
+def test_replacement_validates_zip_and_hash_before_deleting_anything(client, postgres_engine):
+    seed_family(client, postgres_engine)
+    content = client.get(BASE + '/download').content
+    reviewed = archive_upload(client, content).json()
+    _, before = read_policy_register(content)
+    for archive, sha in [(b'bad zip', None), (content, '0' * 64)]:
+        result = archive_upload(client, archive, restore=True, replace=True, revision=reviewed['register_revision'], sha=sha)
+        assert result.status_code == 409, result.text
+    assert read_policy_register(client.get(BASE + '/download').content)[1] == before
+
+
+def test_replacement_rolls_back_deletion_and_restoration_when_insert_fails(client, postgres_engine):
+    seed_family(client, postgres_engine)
+    content = client.get(BASE + '/download').content
+    reviewed = archive_upload(client, content).json()
+    _, before = read_policy_register(content)
+    history = client.get('/api/v1/policies/000001/history').json()
+
+    def fail(connection, cursor, statement, parameters, context, executemany):
+        if statement.startswith('INSERT INTO family_heads'):
+            raise RuntimeError('injected restore failure')
+
+    event.listen(postgres_engine, 'before_cursor_execute', fail)
+    try:
+        result = archive_upload(client, content, restore=True, replace=True, revision=reviewed['register_revision'])
+        assert result.status_code == 500
+    finally:
+        event.remove(postgres_engine, 'before_cursor_execute', fail)
+    assert read_policy_register(client.get(BASE + '/download').content)[1] == before
+    assert client.get('/api/v1/policies/000001/history').json() == history
+
+
+def test_only_one_concurrent_replacement_can_commit(client, postgres_engine):
+    seed_family(client, postgres_engine)
+    content = client.get(BASE + '/download').content
+    reviewed = archive_upload(client, content).json()
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(lambda _: archive_upload(
+            client, content, restore=True, replace=True, revision=reviewed['register_revision'],
+        ).status_code, range(2)))
+    assert sorted(results) == [200, 409]
+    assert client.get('/api/v1/policies?include_archived=true').json()['total'] == 3
 
 
 @pytest.mark.parametrize(

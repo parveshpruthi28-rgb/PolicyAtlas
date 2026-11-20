@@ -24,10 +24,12 @@ beforeEach(() => {
     if (url.pathname.endsWith('/fc-code-transfers/candidates')) {
       let items = [source, blank, target]
       if (url.searchParams.get('offset') === '25') items = [blank]
+      const search = url.searchParams.get('search')?.toLowerCase()
+      if (search) items = items.filter(p => [p.values.policy_holder, p.values.policy_number, p.fc_code ?? ''].some(value => value.toLowerCase().includes(search)))
       if (url.searchParams.get('name')) items = items.filter(p => p.values.policy_holder.toLowerCase().includes(url.searchParams.get('name')!.toLowerCase()))
       if (url.searchParams.get('without_fccode') === 'true') items = items.filter(p => !p.fc_code)
       if (url.searchParams.get('fc_code')) items = items.filter(p => p.fc_code === url.searchParams.get('fc_code'))
-      return response({ total: url.searchParams.get('name') || url.searchParams.get('fc_code') || url.searchParams.get('without_fccode') === 'true' ? items.length : 26, items })
+      return response({ total: search || url.searchParams.get('name') || url.searchParams.get('fc_code') || url.searchParams.get('without_fccode') === 'true' ? items.length : 26, items })
     }
     if (url.pathname.endsWith('/agent-codes')) return response({ items: [], has_unassigned: true })
     if (url.pathname.endsWith('/policies')) return response({ total: 3, items: [source, blank, target] })
@@ -56,7 +58,8 @@ describe('FC Code transfer', () => {
     await user.click(screen.getByLabelText('Select policy 000123'))
     await user.click(screen.getByLabelText('Select policy 000456'))
     expect(screen.getByLabelText('Select policy 000789')).not.toBeChecked()
-    await user.type(screen.getByLabelText('Destination name'), 'Maya')
+    await user.type(screen.getByLabelText('Destination search'), 'Maya')
+    await waitFor(() => expect(screen.queryByLabelText('Use FC Code FC001 from policy 000123')).not.toBeInTheDocument())
     await user.click(await screen.findByLabelText('Use FC Code FC002 from policy 000789'))
     await user.click(screen.getByRole('button', { name: 'Review transfer' }))
     const confirm = screen.getByRole('dialog', { name: 'Transfer 2 policies?' })
@@ -88,9 +91,9 @@ describe('FC Code transfer', () => {
     await waitFor(() => expect(submitted).toEqual({ destination_fc_code: 'FC009', policies: [{ policy_number: '000456', expected_version: 3, expected_fc_code: 'FC003' }] }))
   })
 
-  it('filters unlinked records, blocks whitespace destinations, and allows cancellation', async () => {
+  it('filters by FC Code, blocks whitespace destinations, and allows cancellation', async () => {
     const user = await openTransfer()
-    await user.type(screen.getByLabelText('Source FC Code filter'), 'FC003')
+    await user.type(screen.getByLabelText('Source search'), 'fc003')
     await waitFor(() => expect(screen.queryByLabelText('Select policy 000123')).not.toBeInTheDocument())
     await user.click(await screen.findByLabelText('Select policy 000456'))
     await user.click(screen.getByLabelText('Enter FC Code'))
@@ -99,6 +102,33 @@ describe('FC Code transfer', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(submitted).toBeUndefined()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('uses one search per list for partial names, policy numbers, and FC Codes while keeping selections', async () => {
+    const user = await openTransfer()
+    const sourceBox = screen.getByRole('region', { name: 'Transfer from' })
+    const destinationBox = screen.getByRole('region', { name: 'Transfer to' })
+    expect(within(sourceBox).getAllByRole('textbox')).toHaveLength(1)
+    expect(within(destinationBox).getAllByRole('textbox')).toHaveLength(1)
+    const search = screen.getByLabelText('Source search')
+    await user.click(within(sourceBox).getByRole('button', { name: 'Next page' }))
+    await user.type(search, '  aSh  ')
+    await user.click(await screen.findByLabelText('Select policy 000123'))
+    expect(screen.queryByLabelText('Select policy 000456')).not.toBeInTheDocument()
+    await user.clear(search)
+    await user.type(search, '045')
+    await user.click(await screen.findByLabelText('Select policy 000456'))
+    expect(screen.queryByLabelText('Select policy 000123')).not.toBeInTheDocument()
+    await user.clear(search)
+    await user.type(search, 'fc00')
+    expect(await screen.findByLabelText('Select policy 000123')).toBeChecked()
+    expect(screen.getByLabelText('Select policy 000456')).toBeChecked()
+    expect(screen.getByLabelText('Select policy 000789')).not.toBeChecked()
+    await user.clear(search)
+    await user.type(search, 'no matches')
+    expect(await within(sourceBox).findByText('No matching policies')).toBeVisible()
+    await user.clear(search)
+    expect(await screen.findByLabelText('Select policy 000123')).toBeChecked()
   })
 
   it('shows a stale-selection error and clears snapshots before retrying', async () => {

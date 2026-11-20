@@ -681,13 +681,14 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
     @application.get("/api/v1/fc-code-transfers/candidates", tags=["families"])
     def fc_code_candidates(
         session: SessionDep, actor: UserDep,
+        search: str = Query("", max_length=200),
         name: str = Query("", max_length=200),
         policy_number: str = Query("", max_length=100),
         fc_code: str | None = Query(None, max_length=10000),
         offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100),
     ):
         return fc_transfer_candidates(session, name=name, policy_number=policy_number,
-            fc_code=fc_code, offset=offset, limit=limit)
+            fc_code=fc_code, offset=offset, limit=limit, search=search)
 
     @application.post(
         "/api/v1/fc-code-transfers", tags=["families"], response_model=FCCodeTransferResult,
@@ -706,8 +707,11 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         return deposit_candidates(session, policy_number=policy_number, limit=limit)
 
     @application.get("/api/v1/policy-deposits/{policy_number}/preview", tags=["policies"])
-    def review_policy_deposit(policy_number: str, session: SessionDep, actor: UserDep):
-        return preview_deposit(session, policy_number)
+    def review_policy_deposit(
+        policy_number: str, session: SessionDep, actor: UserDep,
+        installments: int = Query(1, ge=1, le=120000),
+    ):
+        return preview_deposit(session, policy_number, installments)
 
     @application.post("/api/v1/policy-deposits/{policy_number}", tags=["policies"])
     def save_policy_deposit(
