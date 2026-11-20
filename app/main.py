@@ -39,6 +39,7 @@ from app.models import Import, Policy, PolicyChange, PolicyMetadata, UploadedFil
 from app.new_business import new_business_policies
 from app.policy_deposits import deposit_candidates, mark_policy_paid, preview_deposit
 from app.policy_form import family_members
+from app.policy_register_backup import register_policy_backup_routes
 from app.policy_search import register_search
 from app.schemas import (
     ChooseFamilyHeadRequest,
@@ -184,6 +185,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
 
     register_workspace_routes(application)
     register_backup_routes(application)
+    register_policy_backup_routes(application)
 
     @application.get("/health", tags=["health"])
     def health():

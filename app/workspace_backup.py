@@ -172,6 +172,8 @@ def read_workspace_backup(path, key):
                 raise BackupError("Uncompressed scoped backup exceeds the supported size limit")
             manifest = json.loads(archive.read("manifest.json"))
             names = set(TABLES)
+            if manifest.get("migration_heads") in [[f"{n:04d}"] for n in range(4, 11)]:
+                names.discard("register_backup_states")
             # Archives made before family-head selection have no such table.
             # Verify their original files without inventing missing records.
             if manifest.get("migration_heads") == ["0004"]:

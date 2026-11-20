@@ -363,6 +363,7 @@ No database migration is required for this endpoint.
 | `imports` | Parser version, source control totals, commit summary and decisions |
 | `import_rows` | Original draft values, source page, validation warnings/errors |
 | `policy_changes` | Before/after values for manual changes and imports |
+| `register_backup_states` | Per-workspace daily Drive backup attempts, verified success and failure status |
 
 All supplied filenames remain in `uploaded_files`. Storage keys are generated IDs,
 not user filenames. Identical file content links to its original import while retaining
@@ -429,6 +430,10 @@ Connection reference: <https://supabase.com/docs/guides/database/connecting-to-p
 Auth reference: <https://supabase.com/docs/guides/auth/jwts>.
 
 ## Database backups
+
+Daily per-workspace Drive backups, manual policy-register ZIP downloads and
+reviewed in-app restore: [setup and recovery](docs/daily-register-backups.md).
+Apply migration **0011** before enabling the daily workflow.
 
 For administrator downloads scoped to one workspace or user's owned workspaces,
 see the [workspace backup API](docs/workspace-backups.md). It includes application

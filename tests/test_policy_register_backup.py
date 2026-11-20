@@ -1,0 +1,510 @@
+import csv
+import hashlib
+import io
+import json
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+
+import httpx
+import pytest
+from sqlalchemy import event, select, update
+from sqlalchemy.orm import Session
+
+from app.daily_register_backup import (
+    daily_retention_candidates,
+    ensure_folder,
+    record_state,
+    run_daily_backups,
+)
+from app.models import Membership, Policy, PolicyMetadata, RegisterBackupState, Workspace
+from app.policy_register_backup import FORMAT, export_policy_register, read_policy_register
+from tests.pdf_factory import example
+from tests.test_workspaces import accounts as accounts
+from tests.test_workspaces import workspace
+
+BASE = "/api/v1/register-backups"
+pytestmark = pytest.mark.integration
+
+
+def archive_upload(client, content, headers=None, *, restore=False, sha=None):
+    return client.post(
+        BASE + ("/restore" if restore else "/preview"),
+        headers=headers,
+        files={"file": ("register.zip", content, "application/zip")},
+        data={
+            "expected_sha256": sha or hashlib.sha256(content).hexdigest(),
+            "confirmation": "RESTORE_EMPTY_REGISTER",
+        }
+        if restore
+        else {},
+    )
+
+
+def change_archive(content, *, table=None, mutate=None, manifest_change=None):
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    manifest = json.loads(files["manifest.json"])
+    if table:
+        rows = list(csv.reader(io.StringIO(files[f"{table}.csv"].decode())))
+        mutate(rows)
+        output = io.StringIO(newline="")
+        csv.writer(output).writerows(rows)
+        files[f"{table}.csv"] = output.getvalue().encode()
+        manifest["tables"][table]["sha256"] = hashlib.sha256(files[f"{table}.csv"]).hexdigest()
+        manifest["tables"][table]["rows"] = len(rows) - 1
+    if manifest_change:
+        manifest_change(manifest, files)
+    files["manifest.json"] = json.dumps(manifest).encode()
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    return output.getvalue()
+
+
+def seed_family(client, postgres_engine, headers=None):
+    own_id = client.get("/api/v1/workspaces", headers=headers).json()["items"][0]["id"]
+    with postgres_engine.begin() as connection:
+        connection.execute(
+            update(Workspace).where(Workspace.id == own_id).values(last_fc_number=41)
+        )
+    for number in ("000001", "000002", "000003"):
+        response = client.post(
+            "/api/v1/policies",
+            headers=headers,
+            json={
+                **example(number, address='Flat,"A"\nதமிழ்', email=r"\N", mobile="000987"),
+                "base_premium": "00100.50",
+                "total_premium": "00118.59",
+                "neft": "YES",
+                "fc_code": None if number == "000001" else "fc042",
+                "manual_status": "surrender" if number == "000002" else None,
+            },
+        )
+        assert response.status_code == 201, response.text
+    assert (
+        client.delete("/api/v1/policies/000003?expected_version=1", headers=headers).status_code
+        == 200
+    )
+    response = client.post(
+        "/api/v1/family-heads",
+        headers=headers,
+        json={
+            "policy_number": "000001",
+            "expected_version": 1,
+            "expected_fc_code": "fc042",
+            "expected_head_revision": None,
+        },
+    )
+    assert response.status_code == 200, response.text
+    own_id = client.get("/api/v1/workspaces", headers=headers).json()["items"][0]["id"]
+    with postgres_engine.begin() as connection:
+        connection.execute(
+            update(Workspace).where(Workspace.id == own_id).values(last_fc_number=800)
+        )
+        connection.execute(
+            update(PolicyMetadata)
+            .where(PolicyMetadata.workspace_id == own_id)
+            .values(
+                version=9, created_from_commission_bill="yes", updated_from_commission_bill="yes"
+            )
+        )
+    return own_id
+
+
+def test_download_preview_and_restore_round_trip_all_values_and_family_counter(
+    client, accounts, postgres_engine
+):
+    source = seed_family(client, postgres_engine, accounts("alice"))
+    target = workspace(client, accounts, "bob")
+    downloaded = client.get(BASE + "/download?agent_code=not-present", headers=accounts("alice"))
+    assert downloaded.status_code == 200, downloaded.text
+    assert downloaded.headers["cache-control"] == "no-store"
+    manifest, before = read_policy_register(downloaded.content)
+    assert manifest["workspace"]["last_fc_number"] == 800
+    preview = archive_upload(client, downloaded.content, accounts("bob"))
+    assert preview.status_code == 200, preview.text
+    assert {
+        key: preview.json()[key] for key in ("policies", "archived", "family_heads", "can_restore")
+    } == {"policies": 3, "archived": 1, "family_heads": 1, "can_restore": True}
+    assert client.get("/api/v1/policies", headers=accounts("bob")).json()["total"] == 0
+    restored = archive_upload(
+        client, downloaded.content, accounts("bob"), restore=True, sha=preview.json()["sha256"]
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json() == {"restored_policies": 3, "restored_family_heads": 1}
+    _, after = read_policy_register(client.get(BASE + "/download", headers=accounts("bob")).content)
+    assert after == before
+    assert (
+        client.get("/api/v1/policies/000001/history", headers=accounts("bob")).json()["items"] == []
+    )
+    assert (
+        client.get("/api/v1/policies?include_archived=true", headers=accounts("alice")).json()[
+            "total"
+        ]
+        == 3
+    )
+    next_policy = client.post(
+        "/api/v1/policies", headers=accounts("bob"), json={"policy_number": "NEXT"}
+    )
+    assert next_policy.json()["fc_code"] == "fc801"
+    assert source != target
+
+
+def test_restore_rechecks_emptiness_and_review_hash_and_never_overwrites(client):
+    content = client.get(BASE + "/download").content
+    preview = archive_upload(client, content).json()
+    assert client.post("/api/v1/policies", json=example("EXISTING")).status_code == 201
+    response = archive_upload(client, content, restore=True)
+    assert response.status_code == 409 and "empty" in response.text
+    blocked = archive_upload(client, content).json()
+    assert blocked["can_restore"] is False
+    response = archive_upload(client, content, restore=True, sha="0" * 64)
+    assert response.status_code == 409 and "changed after review" in response.text
+    assert preview["can_restore"] is True
+    assert client.get("/api/v1/policies").json()["total"] == 1
+
+
+@pytest.mark.parametrize(
+    "corruption",
+    [
+        "checksum",
+        "duplicate",
+        "metadata",
+        "family",
+        "counter",
+        "version",
+        "timestamp",
+        "paths",
+        "format",
+        "columns",
+        "manifest_type",
+    ],
+)
+def test_invalid_archives_fail_preview_and_commit_without_partial_writes(
+    client, postgres_engine, corruption
+):
+    own_id = seed_family(client, postgres_engine)
+    content = client.get(BASE + "/download").content
+    if corruption in {"duplicate", "metadata", "family", "version", "timestamp"}:
+        table = {
+            "duplicate": "policies",
+            "metadata": "policy_metadata",
+            "family": "families",
+            "version": "policy_metadata",
+            "timestamp": "policy_metadata",
+        }[corruption]
+
+        def mutate(rows):
+            if corruption == "duplicate":
+                rows.append(rows[1])
+            else:
+                field, value = {
+                    "metadata": ("policy_number", "UNKNOWN"),
+                    "family": ("f_code", "fc099"),
+                    "version": ("version", "-2"),
+                    "timestamp": ("created_at", "2026-01-01"),
+                }[corruption]
+                rows[1][rows[0].index(field)] = value
+
+        content = change_archive(content, table=table, mutate=mutate)
+    else:
+
+        def modify(manifest, files):
+            if corruption == "checksum":
+                files["policies.csv"] += b"bad"
+            elif corruption == "counter":
+                manifest["workspace"]["last_fc_number"] = 0
+            elif corruption == "paths":
+                files["../outside"] = b"unsafe"
+            elif corruption == "format":
+                manifest["format"] = "other"
+            elif corruption == "columns":
+                manifest["tables"]["policies"]["columns"] = []
+            else:
+                manifest["tables"] = []
+
+        content = change_archive(content, manifest_change=modify)
+    client.request(
+        "DELETE",
+        "/api/v1/maintenance/policies",
+        json={"confirmation": "DELETE_ALL_POLICIES", "expected_policy_count": 3},
+    )
+    assert archive_upload(client, content).status_code == 422
+    assert archive_upload(client, content, restore=True).status_code == 409
+    with postgres_engine.connect() as connection:
+        assert (
+            connection.scalar(select(Workspace.last_fc_number).where(Workspace.id == own_id)) == 800
+        )
+        assert connection.execute(select(Policy)).all() == []
+
+
+def test_backup_permissions_and_status_are_scoped_to_owner(client, accounts, postgres_engine):
+    alice = workspace(client, accounts, "alice")
+    bob = workspace(client, accounts, "bob")
+    record_state(
+        postgres_engine,
+        alice,
+        last_attempt_at=datetime.now(UTC),
+        status="failed",
+        error_message="Alice only",
+    )
+    assert (
+        client.get(BASE + "/status", headers=accounts("alice")).json()["error_message"]
+        == "Alice only"
+    )
+    assert client.get(BASE + "/status", headers=accounts("bob")).json()["error_message"] is None
+    assert client.get(BASE + "/download", headers=accounts("bob", alice)).status_code == 403
+    assert client.get(BASE + "/download", headers={"Authorization": ""}).status_code == 401
+    with postgres_engine.begin() as connection:
+        connection.execute(
+            update(Membership).where(Membership.workspace_id == bob).values(role="editor")
+        )
+    assert client.get(BASE + "/download", headers=accounts("bob")).status_code == 403
+    assert archive_upload(client, b"bad", accounts("bob")).status_code == 403
+    assert archive_upload(client, b"bad", accounts("bob"), restore=True).status_code == 403
+
+
+def test_restore_transaction_rolls_back_database_failure(client, postgres_engine):
+    seed_family(client, postgres_engine)
+    content = client.get(BASE + "/download").content
+    client.request(
+        "DELETE",
+        "/api/v1/maintenance/policies",
+        json={"confirmation": "DELETE_ALL_POLICIES", "expected_policy_count": 3},
+    )
+
+    def fail(connection, cursor, statement, parameters, context, executemany):
+        if statement.startswith("INSERT INTO family_heads"):
+            raise RuntimeError("injected database failure")
+
+    event.listen(postgres_engine, "before_cursor_execute", fail)
+    try:
+        assert archive_upload(client, content, restore=True).status_code == 500
+    finally:
+        event.remove(postgres_engine, "before_cursor_execute", fail)
+    assert client.get("/api/v1/policies?include_archived=true").json()["total"] == 0
+
+
+def test_concurrent_restore_only_one_commits(client, postgres_engine):
+    seed_family(client, postgres_engine)
+    content = client.get(BASE + "/download").content
+    client.request(
+        "DELETE",
+        "/api/v1/maintenance/policies",
+        json={"confirmation": "DELETE_ALL_POLICIES", "expected_policy_count": 3},
+    )
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(
+            executor.map(
+                lambda _: archive_upload(client, content, restore=True).status_code, range(2)
+            )
+        )
+    assert sorted(results) == [200, 409]
+    assert client.get("/api/v1/policies?include_archived=true").json()["total"] == 3
+
+
+def test_export_snapshot_keeps_fc_counter_consistent_with_metadata(client, postgres_engine):
+    seed_family(client, postgres_engine)
+    inserted = False
+
+    def concurrent(connection, cursor, statement, parameters, context, executemany):
+        nonlocal inserted
+        if statement.startswith("SELECT policies.") and not inserted:
+            inserted = True
+            assert (
+                client.post("/api/v1/policies", json={"policy_number": "LATER"}).status_code == 201
+            )
+
+    event.listen(postgres_engine, "before_cursor_execute", concurrent)
+    try:
+        content, manifest = export_policy_register(
+            postgres_engine, client.get("/api/v1/workspaces").json()["items"][0]["id"]
+        )
+    finally:
+        event.remove(postgres_engine, "before_cursor_execute", concurrent)
+    assert inserted and manifest["workspace"]["last_fc_number"] == 800
+    assert len(read_policy_register(content)[1]["policies"]) == 3
+
+
+def test_daily_job_isolates_workspaces_continues_failure_and_preserves_last_success(
+    client, accounts, postgres_engine, monkeypatch
+):
+    alice = seed_family(client, postgres_engine, accounts("alice"))
+    bob = workspace(client, accounts, "bob")
+    old_success = datetime(2026, 1, 1, tzinfo=UTC)
+    record_state(
+        postgres_engine,
+        alice,
+        last_attempt_at=old_success,
+        last_success_at=old_success,
+        status="success",
+    )
+    monkeypatch.setattr("app.daily_register_backup.google_access_token", lambda token: "test")
+    folders, uploads, pruned = [], [], []
+
+    def folder(headers, parent, identity, name):
+        folders.append(identity)
+        return identity
+
+    def upload(path, token, folder, **kwargs):
+        manifest, records = read_policy_register(path.read_bytes())
+        uploads.append((manifest["workspace"]["id"], len(records["policies"])))
+        if folder == alice:
+            raise httpx.ConnectError("secret-do-not-log")
+        return {"id": "verified-file"}
+
+    monkeypatch.setattr("app.daily_register_backup.ensure_folder", folder)
+    monkeypatch.setattr("app.daily_register_backup.upload_backup_file", upload)
+    monkeypatch.setattr(
+        "app.daily_register_backup.prune_daily_backups", lambda *args: pruned.append(args)
+    )
+    assert run_daily_backups(postgres_engine, {}, "drive-root") == 1
+    assert set(uploads) == {(alice, 3), (bob, 0)}
+    assert folders.count("root") == 1
+    assert len(pruned) == 1 and pruned[0][2] == bob
+    with Session(postgres_engine) as session:
+        failed = session.get(RegisterBackupState, alice)
+        assert failed.status == "failed" and failed.last_success_at == old_success
+        assert "secret" not in failed.error_message
+        succeeded = session.get(RegisterBackupState, bob)
+        assert succeeded.status == "success" and succeeded.drive_file_id == "verified-file"
+
+
+def test_retention_preserves_distinct_days_months_and_other_workspaces():
+    now = datetime(2026, 11, 20, tzinfo=UTC)
+    files = []
+    for index in range(450):
+        date = now - timedelta(days=index)
+        files.append(
+            {
+                "id": f"id-{index}",
+                "name": f"PolicyAtlas-register-{date:%Y-%m-%dT%H-%M-%SZ}.zip",
+                "createdTime": date.isoformat(),
+                "appProperties": {"policyatlas_backup": FORMAT, "workspace_id": "workspace"},
+            }
+        )
+    files += [
+        {**files[0], "id": "same-day-older", "createdTime": (now - timedelta(hours=1)).isoformat()},
+        {
+            **files[-1],
+            "id": "other-workspace",
+            "appProperties": {"policyatlas_backup": FORMAT, "workspace_id": "other"},
+        },
+        {"id": "unrelated", "name": "personal.zip"},
+    ]
+    candidates = daily_retention_candidates(files, "workspace", "id-449", now=now)
+    assert all(f"id-{index}" not in candidates for index in range(30))
+    assert "same-day-older" in candidates and "id-449" not in candidates
+    assert "other-workspace" not in candidates and "unrelated" not in candidates
+    kept = [item for item in files[:450] if item["id"] not in candidates]
+    assert (
+        len({item["createdTime"][:7] for item in kept}) == 14
+    )  # current, 12 previous, protected oldest
+
+
+def test_folder_is_reused_by_tag_without_changing_permissions(monkeypatch):
+    calls = []
+
+    def get(url, **kwargs):
+        calls.append((url, kwargs))
+        data = (
+            {"mimeType": "application/vnd.google-apps.folder", "trashed": False}
+            if url.endswith("/parent")
+            else {"files": [{"id": "existing-folder"}]}
+        )
+        return httpx.Response(200, json=data, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", get)
+    assert ensure_folder({}, "parent", "workspace-id", "New display name") == "existing-folder"
+    assert "'parent' in parents" in calls[1][1]["params"]["q"]
+    assert "workspace-id" in calls[1][1]["params"]["q"]
+
+
+def test_daily_retention_failure_keeps_verified_success_and_file_id(
+    client, postgres_engine, monkeypatch
+):
+    own_id = client.get("/api/v1/workspaces").json()["items"][0]["id"]
+    monkeypatch.setattr("app.daily_register_backup.google_access_token", lambda token: "test")
+    monkeypatch.setattr("app.daily_register_backup.ensure_folder", lambda *args: "folder")
+    monkeypatch.setattr(
+        "app.daily_register_backup.upload_backup_file",
+        lambda *args, **kwargs: {"id": "good-backup"},
+    )
+
+    def fail(*args):
+        raise httpx.ConnectError("private Google token must not appear")
+
+    monkeypatch.setattr("app.daily_register_backup.prune_daily_backups", fail)
+    assert run_daily_backups(postgres_engine, {}, "root") == 1
+    with Session(postgres_engine) as session:
+        state = session.get(RegisterBackupState, own_id)
+        assert state.status == "warning" and state.last_success_at is not None
+        assert state.drive_file_id == "good-backup" and "retention" in state.error_message
+
+
+def test_folder_creation_is_tagged_under_parent_and_checks_unavailable_parent(monkeypatch):
+    created = []
+
+    def get(url, **kwargs):
+        payload = (
+            {"mimeType": "application/vnd.google-apps.folder", "trashed": False}
+            if url.endswith("/parent")
+            else {"files": []}
+        )
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    def post(url, **kwargs):
+        created.append(kwargs["json"])
+        return httpx.Response(200, json={"id": "new-folder"}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr(httpx, "post", post)
+    assert ensure_folder({}, "parent", "workspace-id", "Register name") == "new-folder"
+    assert created == [
+        {
+            "name": "Register name",
+            "mimeType": "application/vnd.google-apps.folder",
+            "parents": ["parent"],
+            "appProperties": {"policyatlas_register_folder": "workspace-id"},
+        }
+    ]
+    monkeypatch.setattr(
+        httpx,
+        "get",
+        lambda url, **kwargs: httpx.Response(
+            200, json={"trashed": True}, request=httpx.Request("GET", url)
+        ),
+    )
+    with pytest.raises(ValueError, match="unavailable"):
+        ensure_folder({}, "parent", "workspace-id", "Register name")
+
+
+def test_restore_rejects_schema_mismatch_bad_zip_and_upload_limits(client, monkeypatch):
+    content = client.get(BASE + "/download").content
+    different_schema = change_archive(
+        content, manifest_change=lambda manifest, files: manifest.update(migration_heads=["future"])
+    )
+    assert archive_upload(client, different_schema).status_code == 422
+    assert archive_upload(client, different_schema, restore=True).status_code == 409
+    assert archive_upload(client, b"not-a-zip").status_code == 422
+    monkeypatch.setattr("app.policy_register_backup.MAX_ZIP_BYTES", 5)
+    assert archive_upload(client, content).status_code == 413
+
+
+def test_daily_run_lock_prevents_overlapping_jobs(client, postgres_engine):
+    client.get("/api/v1/workspaces")
+    from sqlalchemy import text
+
+    with postgres_engine.connect() as connection:
+        connection.execute(
+            text("SELECT pg_advisory_lock(hashtext('policyatlas:daily-register-backup'))")
+        )
+        try:
+            with pytest.raises(ValueError, match="already running"):
+                run_daily_backups(postgres_engine, {}, "root")
+        finally:
+            connection.execute(
+                text("SELECT pg_advisory_unlock(hashtext('policyatlas:daily-register-backup'))")
+            )

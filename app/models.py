@@ -70,6 +70,18 @@ class WorkspaceOwned:
     )
 
 
+class RegisterBackupState(WorkspaceOwned, Base):
+    __tablename__ = "register_backup_states"
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), primary_key=True,
+    )
+    last_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(Text)
+    error_message: Mapped[str | None] = mapped_column(Text)
+    drive_file_id: Mapped[str | None] = mapped_column(Text)
+
+
 class Policy(WorkspaceOwned, Base):
     __tablename__ = "policies"
     workspace_id: Mapped[str] = mapped_column(

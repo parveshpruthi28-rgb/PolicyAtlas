@@ -268,7 +268,8 @@ def restore_register(engine, path, confirmation, *, workspace_id=None):
                                   "0007": [["0003"], ["0004"], ["0005"], ["0006"]],
                                   "0008": [["0003"], ["0004"], ["0005"], ["0006"], ["0007"]],
                                   "0009": [["0003"], ["0004"], ["0005"], ["0006"], ["0007"], ["0008"]],
-                                  "0010": [["0003"], ["0004"], ["0005"], ["0006"], ["0007"], ["0008"], ["0009"]]}
+                                  "0010": [["0003"], ["0004"], ["0005"], ["0006"], ["0007"], ["0008"], ["0009"]],
+                                  "0011": [[f"{n:04d}"] for n in range(3, 11)]}
         if current_heads != manifest["migration_heads"] and manifest["migration_heads"] not in (
             compatible_older_heads.get(current_heads[0], []) if len(current_heads) == 1 else []
         ):
@@ -294,7 +295,7 @@ def restore_register(engine, path, confirmation, *, workspace_id=None):
                     batch.clear()
             if batch:
                 connection.execute(insert(model), batch)
-        if current_heads in [["0009"], ["0010"]] and manifest["migration_heads"] not in [["0009"], ["0010"]]:
+        if current_heads in [["0009"], ["0010"], ["0011"]] and manifest["migration_heads"] not in [["0009"], ["0010"], ["0011"]]:
             connection.execute(text("""
                 WITH families AS (
                     SELECT p.f_code,
@@ -399,7 +400,7 @@ def upload_backup_file(path, token, folder_id, *, name, properties):
     return result
 
 
-def environment_engine(key):
+def environment_engine(key, *, pool_size=1):
     value = os.environ.get(key, "")
     if not value:
         raise BackupError(
@@ -410,7 +411,7 @@ def environment_engine(key):
         raise BackupError("A PostgreSQL database URL is required")
     url = url.set(drivername="postgresql+psycopg")
     return create_engine(
-        url, hide_parameters=True, pool_size=1, max_overflow=0, connect_args={"connect_timeout": 15}
+        url, hide_parameters=True, pool_size=pool_size, max_overflow=0, connect_args={"connect_timeout": 15}
     )
 
 

@@ -60,7 +60,7 @@ def test_empty_commit_requests_reach_service_without_placeholder_decisions(monke
 
 def test_foreign_row_decisions_remain_rejected_with_actionable_message():
     session = MagicMock(spec=Session)
-    session.scalar.return_value = SimpleNamespace(id="import-a", status="preview")
+    session.scalar.return_value = SimpleNamespace(id="import-a", status="preview", document_type="nb_statement", row_count=1)
     session.scalars.return_value.all.return_value = [SimpleNamespace(id="row-in-import-a")]
     with pytest.raises(HTTPException) as error:
         commit_import(
