@@ -185,11 +185,11 @@ def test_encrypted_full_database_round_trip_preserves_accounts_mappings_and_isol
             assert policy["values"]["policy_holder"] == name
             assert policy["values"]["mobile"] == "000987"
             assert policy["metadata"]["version"] == 3
-            assert policy["fc_code"] == "fc001"
+            assert policy["fc_code"] == "FC001"
             history = client.get("/api/v1/policies/000123/history", headers=headers).json()["items"]
             assert len(history) == 1 and history[0]["changed_by"] == actor
             created = client.post("/api/v1/policies", headers=headers, json={"policy_number": "RESTORENEXT"})
-            assert created.status_code == 201 and created.json()["fc_code"] == "fc002"
+            assert created.status_code == 201 and created.json()["fc_code"] == "FC002"
     with pytest.raises(BackupError, match="Wrong encryption key"):
         validate_database_archive(path, Fernet.generate_key())
     path.write_bytes(path.read_bytes()[:-10] + b"corruption")

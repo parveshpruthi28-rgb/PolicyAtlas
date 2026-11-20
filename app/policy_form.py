@@ -18,7 +18,7 @@ def family_members(session: Session, *, fc_code: str, offset: int, limit: int) -
         select(*columns, func.min(Policy.policy_number).label("policy_number"),
                func.count().label("policy_count"))
         .join(PolicyMetadata)
-        .where(PolicyMetadata.fc_code == fc_code, PolicyMetadata.deleted_at.is_(None))
+        .where(PolicyMetadata.fc_code == fc_code.upper(), PolicyMetadata.deleted_at.is_(None))
         .group_by(*columns).subquery()
     )
     total = session.scalar(select(func.count()).select_from(members))

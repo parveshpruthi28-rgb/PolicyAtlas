@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import { emptyValues, type FamilyHead, type Policy } from '../types'
 
-const alice: Policy = { fc_code: 'fc001', values: { ...emptyValues(), policy_number: '000123', policy_holder: 'Alice Member', f_code: 'Imported', date_of_birth: '01/01/1980' }, metadata: { version: 7, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
-const zoya: Policy = { ...alice, values: { ...alice.values, policy_number: '000456', policy_holder: 'Zoya Head' }, metadata: { ...alice.metadata, version: 3 } }
+const alice: Policy = { fc_code: 'FC001', values: { ...emptyValues(), policy_number: '000123', policy_holder: 'Alice Member', f_code: 'Imported', date_of_birth: '01/01/1980' }, metadata: { version: 7, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
+const zoya: Policy = { ...alice, values: { ...alice.values, policy_number: '000456', policy_holder: 'Zoya Head', address: 'Head house, Green Lane', mobile: '009876543210' }, metadata: { ...alice.metadata, version: 3 } }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 let head: FamilyHead | null
 let submitted: unknown
@@ -17,7 +17,7 @@ let familyTotal: number
 function records(): Policy[] {
   return [alice, zoya].map<Policy>(policy => ({ ...policy, family_head: head, family_role: head ? head.policy_number === policy.values.policy_number ? 'head' : 'member' : null })).sort((a, b) => Number(b.family_role === 'head') - Number(a.family_role === 'head'))
 }
-function family() { return { id: 'family:fc001', fc_code: 'fc001', family_head: head, policies: records().map(p => ({ ...p, matches_search: false, matched_fields: [] })), policy_count: 2, matching_policy_count: 0, total_premium: '20.00', premium_unavailable_count: 0 } }
+function family() { return { id: 'family:FC001', fc_code: 'FC001', family_head: head, policies: records().map(p => ({ ...p, matches_search: false, matched_fields: [] })), policy_count: 2, matching_policy_count: 0, total_premium: '20.00', premium_unavailable_count: 0 } }
 
 beforeEach(() => {
   head = null; submitted = undefined; fail = false; familyTotal = 1
@@ -29,7 +29,7 @@ beforeEach(() => {
       if (fail) return response({ detail: 'Family head has changed; refresh and review the family again' }, 409)
       const chosen = (submitted as { policy_number: string }).policy_number === alice.values.policy_number ? alice : zoya
       head = { policy_number: chosen.values.policy_number, name: chosen.values.policy_holder, revision: 'new-revision' }
-      return response({ fc_code: 'fc001', ...head })
+      return response({ fc_code: 'FC001', ...head })
     }
     if (url.pathname.endsWith('/family-heads/candidates')) return response({ total: url.searchParams.get('name') === 'Missing' ? 0 : familyTotal, items: url.searchParams.get('name') === 'Missing' ? [] : [family()] })
     if (url.pathname.endsWith('/due-list/payment-modes')) return response({ items: ['M', 'Q', 'Y'] })
@@ -56,7 +56,7 @@ async function signIn() {
 async function openDialog() {
   const user = await signIn()
   await user.selectOptions(screen.getByLabelText('Workspace actions'), 'choose-family-head')
-  await screen.findByLabelText('Choose Zoya Head (000456) as head of fc001')
+  await screen.findByLabelText('Choose Zoya Head (000456) as head of FC001')
   return user
 }
 
@@ -65,12 +65,12 @@ describe('Choosing a family head', () => {
     const user = await openDialog()
     const dialog = screen.getByRole('dialog', { name: 'Choose Family Head' })
     expect(within(dialog).getByRole('button', { name: 'Save family head' })).toBeDisabled()
-    await user.click(screen.getByLabelText('Choose Zoya Head (000456) as head of fc001'))
-    expect(screen.getByLabelText('Choose Alice Member (000123) as head of fc001')).not.toBeChecked()
+    await user.click(screen.getByLabelText('Choose Zoya Head (000456) as head of FC001'))
+    expect(screen.getByLabelText('Choose Alice Member (000123) as head of FC001')).not.toBeChecked()
     expect(within(dialog).getByRole('status')).toHaveTextContent('other 1 policy becomes a member')
     expect(submitted).toBeUndefined()
     await user.click(within(dialog).getByRole('button', { name: 'Save family head' }))
-    await waitFor(() => expect(submitted).toEqual({ policy_number: '000456', expected_version: 3, expected_fc_code: 'fc001', expected_head_revision: null }))
+    await waitFor(() => expect(submitted).toEqual({ policy_number: '000456', expected_version: 3, expected_fc_code: 'FC001', expected_head_revision: null }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(screen.getByRole('columnheader', { name: 'Family role' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: '000456' }).closest('tr')).toHaveTextContent('Head'))
@@ -79,30 +79,35 @@ describe('Choosing a family head', () => {
 
   it('combines name, number, and code filters and clears selection when searching again', async () => {
     const user = await openDialog()
-    await user.click(screen.getByLabelText('Choose Zoya Head (000456) as head of fc001'))
+    await user.click(screen.getByLabelText('Choose Zoya Head (000456) as head of FC001'))
     await user.type(screen.getByLabelText('Family policyholder name'), 'Zoya')
     await user.type(screen.getByLabelText('Family policy number'), '456')
-    await user.type(screen.getByLabelText('Family FC Code'), 'fc00')
+    await user.type(screen.getByLabelText('Family FC Code'), 'FC00')
     expect(screen.getByRole('button', { name: 'Save family head' })).toBeDisabled()
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => {
       const url = new URL(input as string, 'http://localhost')
-      return url.pathname.endsWith('/family-heads/candidates') && url.searchParams.get('name') === 'Zoya' && url.searchParams.get('policy_number') === '456' && url.searchParams.get('fc_code') === 'fc00'
+      return url.pathname.endsWith('/family-heads/candidates') && url.searchParams.get('name') === 'Zoya' && url.searchParams.get('policy_number') === '456' && url.searchParams.get('fc_code') === 'FC00'
     })).toBe(true))
-    expect(screen.getByLabelText('Choose Alice Member (000123) as head of fc001')).toBeInTheDocument()
+    expect(screen.getByLabelText('Choose Alice Member (000123) as head of FC001')).toBeInTheDocument()
     expect(submitted).toBeUndefined()
   })
 
   it('replaces an existing head using its revision and shows the head first in Family View', async () => {
     head = { policy_number: '000123', name: 'Alice Member', revision: 'old-revision' }
     const user = await openDialog()
-    expect(screen.getByRole('region', { name: 'Choose head for family fc001' })).toHaveTextContent('Alice Member')
-    await user.click(screen.getByLabelText('Choose Zoya Head (000456) as head of fc001'))
+    expect(screen.getByRole('region', { name: 'Choose head for family FC001' })).toHaveTextContent('Alice Member')
+    await user.click(screen.getByLabelText('Choose Zoya Head (000456) as head of FC001'))
     await user.click(screen.getByRole('button', { name: 'Save family head' }))
     await waitFor(() => expect(submitted).toMatchObject({ expected_head_revision: 'old-revision' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await user.click(screen.getByRole('button', { name: 'Family View' }))
-    const card = await screen.findByRole('article', { name: 'Family fc001' })
-    expect(within(card).getByRole('heading', { level: 3 }).parentElement).toHaveTextContent('Family head: Zoya Head')
+    const card = await screen.findByRole('article', { name: 'Family FC001' })
+    const contact = within(card).getByRole('group', { name: 'Family head contact' })
+    expect(contact).toHaveTextContent('Zoya Head')
+    expect(contact).toHaveTextContent('Head house, Green Lane')
+    expect(contact).toHaveTextContent('009876543210')
+    expect(card.querySelector('header .family-premium')).toBeNull()
+    expect(card.querySelector('footer .family-premium')).toHaveTextContent('20.00')
     const members = within(card).getAllByRole('region')
     expect(members[0]).toHaveAccessibleName('Policies for Zoya Head')
     expect(members[0]).toHaveTextContent('Family head')
@@ -113,7 +118,7 @@ describe('Choosing a family head', () => {
     const user = await signIn()
     await user.click(screen.getByRole('button', { name: 'Due List' }))
     await user.click(screen.getByRole('button', { name: 'Family view' }))
-    const card = await screen.findByRole('article', { name: 'Due family fc001' })
+    const card = await screen.findByRole('article', { name: 'Due family FC001' })
     expect(card).toHaveTextContent('Family head: Zoya Head')
     expect(card).toHaveTextContent('1 due policy')
     expect(within(card).queryByRole('button', { name: '000456' })).not.toBeInTheDocument()
@@ -121,17 +126,40 @@ describe('Choosing a family head', () => {
     expect(card).toHaveTextContent('10.00')
   })
 
+  it('shows the automatic singleton head contact in the header and premium only in the footer', async () => {
+    const normal = fetchMock.getMockImplementation() as (input: string, init?: RequestInit) => Promise<Response>
+    fetchMock.mockImplementation(async (input: string, init: RequestInit = {}) => {
+      if (new URL(input, 'http://localhost').pathname.endsWith('/families')) return response({ total: 1, items: [{
+        ...family(), policy_count: 1,
+        family_head: { policy_number: '000456', name: 'Zoya Head', address: 'Head house, Green Lane', mobile: '009876543210', revision: null, automatic: true },
+        policies: [{ ...zoya, family_role: 'head', matches_search: false, matched_fields: [] }],
+      }] })
+      return normal(input, init)
+    })
+    const user = await signIn()
+    await user.click(screen.getByRole('button', { name: 'Family View' }))
+    const card = await screen.findByRole('article', { name: 'Family FC001' })
+    const contact = within(card).getByRole('group', { name: 'Family head contact' })
+    expect(contact).toHaveTextContent('Automatic')
+    expect(contact).toHaveTextContent('Zoya Head')
+    expect(contact).toHaveTextContent('Head house, Green Lane')
+    expect(contact).toHaveTextContent('009876543210')
+    expect(card.querySelector('header .family-premium')).toBeNull()
+    expect(card.lastElementChild?.tagName).toBe('FOOTER')
+    expect(card.querySelector('footer')).toHaveTextContent('20.00')
+  })
+
   it('requires refresh after a conflict and keeps cancel free of writes', async () => {
     fail = true
     const user = await openDialog()
-    await user.click(screen.getByLabelText('Choose Zoya Head (000456) as head of fc001'))
+    await user.click(screen.getByLabelText('Choose Zoya Head (000456) as head of FC001'))
     await user.click(screen.getByRole('button', { name: 'Save family head' }))
     await screen.findByText('Family head has changed; refresh and review the family again')
     expect(screen.getByRole('button', { name: 'Save family head' })).toBeDisabled()
     head = { policy_number: '000123', name: 'Alice Member', revision: 'concurrent-choice' }
     await user.click(screen.getByRole('button', { name: 'Refresh families' }))
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Choose head for family fc001' })).toHaveTextContent('Alice Member'))
-    expect(screen.getByLabelText('Choose Zoya Head (000456) as head of fc001')).not.toBeChecked()
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Choose head for family FC001' })).toHaveTextContent('Alice Member'))
+    expect(screen.getByLabelText('Choose Zoya Head (000456) as head of FC001')).not.toBeChecked()
     const writes = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST').length
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST')).toHaveLength(writes)
@@ -156,7 +184,7 @@ describe('Choosing a family head', () => {
       if (input.endsWith('/family-heads') && init.method === 'POST') await gate
       return normal(input, init)
     })
-    await user.click(screen.getByLabelText('Choose Zoya Head (000456) as head of fc001'))
+    await user.click(screen.getByLabelText('Choose Zoya Head (000456) as head of FC001'))
     await user.click(screen.getByRole('button', { name: 'Save family head' }))
     expect(within(dialog).getByRole('button', { name: 'Saving…' })).toBeDisabled()
     expect(within(dialog).getByRole('button', { name: 'Next page' })).toBeDisabled()
@@ -164,6 +192,6 @@ describe('Choosing a family head', () => {
     expect(screen.getByLabelText('Family policyholder name')).toBeDisabled()
     release()
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(screen.getByRole('status')).toHaveTextContent('Zoya Head is now the head of family fc001')
+    expect(screen.getByRole('status')).toHaveTextContent('Zoya Head is now the head of family FC001')
   })
 })

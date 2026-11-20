@@ -24,15 +24,15 @@ def mixed(client):
     for number, fup, values in [
         ("A-ACTIVE", "04/05/2026", {"total_premium": "10.00"}),
         ("L-LAPSED", "01/05/2026", {"total_premium": "20.00"}),
-        ("Y-POLICY", "02/05/2026", {"mode": "Y", "family": "fc002", "total_premium": "5.00"}),
+        ("Y-POLICY", "02/05/2026", {"mode": "Y", "family": "FC002", "total_premium": "5.00"}),
         ("EX-MATURE", "01/05/2026", {"commencement_date": "01/01/2000", "term": "20", "ppt": "10"}),
         ("EX-PAID", "01/05/2026", {"commencement_date": "01/01/2000", "term": "40", "ppt": "10"}),
         ("EX-SURRENDER", "01/05/2026", {"manual_status": "surrender"}),
         ("EX-DEATH", "01/05/2026", {"manual_status": "death_claim"}),
-        ("EX-FAMILY", "01/05/2026", {"manual_status": "surrender", "family": "fc004", "mode": "CUSTOM"}),
-        ("ARCHIVED", "04/05/2026", {"family": "fc003", "total_premium": "7.00"}),
+        ("EX-FAMILY", "01/05/2026", {"manual_status": "surrender", "family": "FC004", "mode": "CUSTOM"}),
+        ("ARCHIVED", "04/05/2026", {"family": "FC003", "total_premium": "7.00"}),
     ]:
-        create(client, number, fup, **{"family": "fc001", "mode": "M", "total_premium": "9000", "agent_code": "A", **values})
+        create(client, number, fup, **{"family": "FC001", "mode": "M", "total_premium": "9000", "agent_code": "A", **values})
     assert client.delete("/api/v1/policies/ARCHIVED?expected_version=1").status_code == 200
 
 
@@ -53,7 +53,7 @@ def test_family_counts_and_premiums_only_use_eligible_rows_in_selected_mode(clie
     result = client.get(ENDPOINT + "/families", params={**PERIOD, "mode": "M"}).json()
     assert result["total"] == 1 and result["policy_total"] == 2
     group = result["items"][0]
-    assert group["fc_code"] == "fc001" and group["policy_count"] == 2
+    assert group["fc_code"] == "FC001" and group["policy_count"] == 2
     assert group["total_premium"] == "30.00"
     assert {p["status"] for p in group["policies"]} == {"active", "lapsed"}
     archived = client.get(ENDPOINT + "/families", params={**PERIOD, "mode": "M", "include_archived": True}).json()

@@ -113,17 +113,17 @@ def test_many_selected_columns_are_complete_in_separate_pdf_sections(client):
 
 @pytest.mark.integration
 def test_family_pdf_uses_separate_default_columns_and_only_matching_premiums(client):
-    create(client, "DUE001", "03/10/2026", family="fc001", policy_holder="Alice Sample",
+    create(client, "DUE001", "03/10/2026", family="FC001", policy_holder="Alice Sample",
            date_of_birth="01/02/1990", mobile="0012345678", address="12 Sample Road",
            agent_code="0007", total_premium="00100.00", commencement_date="01/04/2025", plan="934", term="24", sum_assured="150000", mode="YLY")
-    create(client, "DUE002", "05/10/2026", family="fc001", policy_holder="Bob Sample",
+    create(client, "DUE002", "05/10/2026", family="FC001", policy_holder="Bob Sample",
            mobile="0098765432", agent_code="0007", total_premium="25.25")
-    create(client, "FUTURE", "01/11/2026", family="fc001", policy_holder="Excluded Future", agent_code="0007", total_premium="9000")
-    create(client, "AGENCY", "04/10/2026", family="fc001", policy_holder="Excluded Agency", agent_code="B02", total_premium="8000")
+    create(client, "FUTURE", "01/11/2026", family="FC001", policy_holder="Excluded Future", agent_code="0007", total_premium="9000")
+    create(client, "AGENCY", "04/10/2026", family="FC001", policy_holder="Excluded Agency", agent_code="B02", total_premium="8000")
     content = "\n".join(report(client, view="family", agent_code="0007"))
     for label in ["Policyholder", "DOB", "Mobile", "Policy number", "Ag. Cd.", "Com. date", "Plan", "Term", "Sum assd.", "Mode", "FUP date", "Premium"]:
         assert label in content
-    for expected in ["fc001", "Alice Sample", "Bob Sample", "01/02/1990", "0012345678", "12 Sample Road", "00100.00", "Total premium:", "125.25"]:
+    for expected in ["FC001", "Alice Sample", "Bob Sample", "01/02/1990", "0012345678", "12 Sample Road", "00100.00", "Total premium:", "125.25"]:
         assert expected in content
     assert "Excluded Future" not in content and "Excluded Agency" not in content
     assert "9000" not in content and "8000" not in content
@@ -154,20 +154,20 @@ def test_column_groups_always_have_a_policy_reference():
 
 
 def test_large_family_repeats_heading_and_wraps_long_cells_without_losing_policies():
-    items = [{"fc_code": "fc001", "values": PolicyValues(policy_number=f"P{i:03d}", f_code="F-LARGE", policy_holder="Long family member", fup_date="03/10/2026", total_premium="1", address="Long address " * 60).model_dump(), "metadata": {"deleted_at": None}} for i in range(90)]
+    items = [{"fc_code": "FC001", "values": PolicyValues(policy_number=f"P{i:03d}", f_code="F-LARGE", policy_holder="Long family member", fup_date="03/10/2026", total_premium="1", address="Long address " * 60).model_dump(), "metadata": {"deleted_at": None}} for i in range(90)]
     data = due_document({**PERIOD, "items": items, "total": len(items)}, report_columns(FAMILY_COLUMNS), {}, view="family")
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         pages = [page.extract_text() for page in pdf.pages]
     content = "\n".join(pages)
     assert len(pages) > 1
-    assert all("fc001" in page and "Policyholder" in page for page in pages)
+    assert all("FC001" in page and "Policyholder" in page for page in pages)
     assert all(f"P{i:03d}" in content for i in range(90))
     assert "90.00" in content
 
 
 @pytest.mark.parametrize("view,columns", [("policy", DEFAULT_COLUMNS), ("family", FAMILY_COLUMNS)])
 def test_portrait_layout_has_larger_text_one_title_and_unique_total_counts(view, columns):
-    items = [{"fc_code": f"fc{i // 3 + 1:03d}", "values": PolicyValues(policy_number=f"000{i:03d}", f_code=f"F{i // 3}",
+    items = [{"fc_code": f"FC{i // 3 + 1:03d}", "values": PolicyValues(policy_number=f"000{i:03d}", f_code=f"F{i // 3}",
                                     policy_holder=f"Family member {i}", fup_date="03/10/2026",
                                     mobile="0012345678", total_premium="00100.00").model_dump(),
               "metadata": {"deleted_at": None}} for i in range(100)]
@@ -198,7 +198,7 @@ def test_portrait_layout_has_larger_text_one_title_and_unique_total_counts(view,
 
 def test_family_all_columns_expand_page_and_keep_each_policy_on_one_complete_row():
     columns = report_columns(",".join([*POLICY_FIELDS, "status"]))
-    items = [{"fc_code": "fc001", "values": PolicyValues(policy_number=f"WIDE{i:04d}", f_code="F-WIDE",
+    items = [{"fc_code": "FC001", "values": PolicyValues(policy_number=f"WIDE{i:04d}", f_code="F-WIDE",
                                     policy_holder=f"Member {i}", date_of_birth="01/02/1990",
                                     mobile="0012345678", agent_code="0007", plan="936",
                                     term="25", sum_assured="800000", total_premium="003100.00",

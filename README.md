@@ -433,7 +433,7 @@ Auth reference: <https://supabase.com/docs/guides/auth/jwts>.
 
 Daily per-workspace Drive backups, manual policy-register ZIP downloads and
 reviewed in-app restore: [setup and recovery](docs/daily-register-backups.md).
-Apply migration **0011** before enabling the daily workflow.
+Apply migration **0012** for uppercase FC Codes; older migration-0011 register ZIPs remain restorable.
 
 For administrator downloads scoped to one workspace or user's owned workspaces,
 see the [workspace backup API](docs/workspace-backups.md). It includes application

@@ -148,7 +148,7 @@ def test_later_write_batch_failure_rolls_back_updates_inserts_history_and_fc_cou
     response = commit(client, file, decisions)
     assert response.status_code == 200, response.text
     assert response.json()['inserted'] == 200 and response.json()['updated'] == 1
-    assert client.get('/api/v1/policies/000000001').json()['fc_code'] == 'fc002'
+    assert client.get('/api/v1/policies/000000001').json()['fc_code'] == 'FC002'
     assert commit(client, file, decisions).json() == response.json()
 
 
@@ -183,7 +183,7 @@ def test_create_review_save_history_dedup_and_xlsx_download(client):
     assert staged['counts'] == {'new': 2}
     assert commit(client, file).json()['inserted'] == 2
     rows = client.get('/api/v1/policies').json()['items']
-    assert {r['fc_code'] for r in rows} == {'fc001', 'fc002'}
+    assert {r['fc_code'] for r in rows} == {'FC001', 'FC002'}
     assert all(r['values']['f_code'] == '' for r in rows)
     assert all(r['values']['total_premium'] == r['values']['base_premium'] == '001234.50' for r in rows)
     downloaded = client.get(f"/api/v1/uploaded-files/{file['id']}/download")

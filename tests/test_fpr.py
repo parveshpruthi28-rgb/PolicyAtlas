@@ -173,7 +173,7 @@ def test_new_policy_requires_add_policy_link_and_preserves_original_receipt(clie
     assert client.get("/api/v1/policies").json()["total"] == 0
     response = client.post("/api/v1/policies", json={**staged["values"], "fpr_import_id": file["import_id"], "fup_date": "15/11/2026"})
     assert response.status_code == 201, response.text
-    assert response.json()["fc_code"] == "fc001"
+    assert response.json()["fc_code"] == "FC001"
     assert response.json()["metadata"]["last_import_id"] == file["import_id"]
     assert preview(client, file)["status"] == "committed"
     assert commit(client, file).json()["inserted"] == 1

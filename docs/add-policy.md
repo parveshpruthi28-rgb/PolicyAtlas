@@ -25,7 +25,7 @@ retained separately as document data. See [FC Codes](fc-codes.md).
 
 ## Reuse a family member's details
 
-1. Enter the family's exact **FC Code**, such as `fc001`. Suggestions include active policies across all
+1. Enter the family's exact **FC Code**, such as `FC001`. Suggestions include active policies across all
    agencies in your private register.
 2. Open **Existing family member** and select the person to reuse. Options show
    their name, saved date of birth when present, and a reference policy number.
@@ -50,7 +50,7 @@ leave FC Code blank; an unmatched code is rejected.
 ## API and deployment
 
 - `GET /api/v1/payment-modes` returns distinct nonblank saved mode strings.
-- `GET /api/v1/family-members?fc_code=fc001` returns matching active member/contact
+- `GET /api/v1/family-members?fc_code=FC001` returns matching active member/contact
   snapshots with `total`, `offset`, `limit`, and `items`. The default page size is
   50; `limit` accepts 1–200. All requests require normal workspace authentication.
 - The existing `GET /api/v1/agent-codes` supplies agency choices.

@@ -50,7 +50,12 @@ ManualStatus = Literal["surrender", "death_claim"] | None
 class PolicyCreate(PolicyValues):
     manual_status: ManualStatus = None
     fpr_import_id: UUID | None = None
-    fc_code: str | None = Field(default=None, pattern=r"^fc[0-9]{3,19}$", max_length=21)
+    fc_code: str | None = Field(default=None, pattern=r"^FC[0-9]{3,19}$", max_length=21)
+
+    @field_validator("fc_code", mode="before")
+    @classmethod
+    def uppercase_fc_code(cls, value):
+        return value.upper() if isinstance(value, str) else value
 
 
 class PolicyPatch(BaseModel):
@@ -163,14 +168,24 @@ class FCTransferSelection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     policy_number: PolicyNumber
     expected_version: int = Field(ge=1, strict=True)
-    expected_fc_code: str = Field(pattern=r"^fc[0-9]{3,19}$", max_length=21)
+    expected_fc_code: str = Field(pattern=r"^FC[0-9]{3,19}$", max_length=21)
+
+    @field_validator("expected_fc_code", mode="before")
+    @classmethod
+    def uppercase_expected_fc_code(cls, value):
+        return value.upper() if isinstance(value, str) else value
 
 
 class FCCodeTransferRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    destination_fc_code: str = Field(pattern=r"^fc[0-9]{3,19}$", max_length=21)
+    destination_fc_code: str = Field(pattern=r"^FC[0-9]{3,19}$", max_length=21)
     policies: list[FCTransferSelection] = Field(min_length=1, max_length=500)
     destination_policy: FCTransferSelection | None = None
+
+    @field_validator("destination_fc_code", mode="before")
+    @classmethod
+    def uppercase_destination_fc_code(cls, value):
+        return value.upper() if isinstance(value, str) else value
 
     @field_validator("destination_fc_code")
     @classmethod

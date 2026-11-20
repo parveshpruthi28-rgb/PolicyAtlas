@@ -7,7 +7,7 @@ import { emptyValues } from '../types'
 import { validateFiles } from '../components/UploadModal'
 
 const values = { ...emptyValues(), policy_number: '000123456', policy_holder: 'Excel Person', base_premium: '001234.50', total_premium: '001234.50', mode: 'M' }
-const saved = { fc_code: 'fc001', values, metadata: { version: 1, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
+const saved = { fc_code: 'FC001', values, metadata: { version: 1, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
 const file = { id: 'xlsx-file', original_filename: 'policy-list.xlsx', uploaded_at: '', byte_size: 200, status: 'processed', error_message: null, duplicate_of_id: null, import_id: 'xlsx-import', document_type: 'xlsx', has_original: true, uploaded_by: 'test' }
 const response = (data: unknown) => new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } })
 let fetchMock: ReturnType<typeof vi.fn>

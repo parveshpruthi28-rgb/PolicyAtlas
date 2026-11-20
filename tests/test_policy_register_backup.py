@@ -78,7 +78,7 @@ def seed_family(client, postgres_engine, headers=None):
                 "base_premium": "00100.50",
                 "total_premium": "00118.59",
                 "neft": "YES",
-                "fc_code": None if number == "000001" else "fc042",
+                "fc_code": None if number == "000001" else "FC042",
                 "manual_status": "surrender" if number == "000002" else None,
             },
         )
@@ -93,7 +93,7 @@ def seed_family(client, postgres_engine, headers=None):
         json={
             "policy_number": "000001",
             "expected_version": 1,
-            "expected_fc_code": "fc042",
+            "expected_fc_code": "FC042",
             "expected_head_revision": None,
         },
     )
@@ -148,7 +148,7 @@ def test_download_preview_and_restore_round_trip_all_values_and_family_counter(
     next_policy = client.post(
         "/api/v1/policies", headers=accounts("bob"), json={"policy_number": "NEXT"}
     )
-    assert next_policy.json()["fc_code"] == "fc801"
+    assert next_policy.json()["fc_code"] == "FC801"
     assert source != target
 
 
@@ -202,7 +202,7 @@ def test_invalid_archives_fail_preview_and_commit_without_partial_writes(
             else:
                 field, value = {
                     "metadata": ("policy_number", "UNKNOWN"),
-                    "family": ("f_code", "fc099"),
+                    "family": ("f_code", "FC099"),
                     "version": ("version", "-2"),
                     "timestamp": ("created_at", "2026-01-01"),
                 }[corruption]
@@ -491,6 +491,49 @@ def test_restore_rejects_schema_mismatch_bad_zip_and_upload_limits(client, monke
     assert archive_upload(client, b"not-a-zip").status_code == 422
     monkeypatch.setattr("app.policy_register_backup.MAX_ZIP_BYTES", 5)
     assert archive_upload(client, content).status_code == 413
+
+
+def test_pre_uppercase_zip_restores_head_and_shared_fc_codes(client, accounts, postgres_engine):
+    seed_family(client, postgres_engine, accounts("alice"))
+    content = client.get(BASE + "/download", headers=accounts("alice")).content
+
+    def lowercase_metadata(rows):
+        index = rows[0].index("fc_code")
+        for row in rows[1:]:
+            row[index] = row[index].lower()
+
+    def lowercase_heads(rows):
+        code_index, hash_index = rows[0].index("f_code"), rows[0].index("f_code_key")
+        for row in rows[1:]:
+            row[code_index] = row[code_index].lower()
+            row[hash_index] = hashlib.sha256(row[code_index].encode()).hexdigest()
+
+    older = change_archive(content, table="policy_metadata", mutate=lowercase_metadata)
+    older = change_archive(older, table="families", mutate=lowercase_heads)
+    older = change_archive(older, manifest_change=lambda manifest, files: manifest.update(migration_heads=["0011"]))
+    preview = archive_upload(client, older, accounts("bob"))
+    assert preview.status_code == 200, preview.text
+    restored = archive_upload(client, older, accounts("bob"), restore=True, sha=preview.json()["sha256"])
+    assert restored.status_code == 200, restored.text
+    _, original = read_policy_register(content)
+    _, recovered = read_policy_register(client.get(BASE + "/download", headers=accounts("bob")).content)
+    assert recovered == original
+    assert {row["fc_code"] for row in recovered["policy_metadata"]} == {"FC042"}
+    assert recovered["families"][0]["f_code"] == "FC042"
+
+
+def test_singleton_backup_recomputes_automatic_head_without_a_saved_head_row(client, accounts):
+    assert client.post("/api/v1/policies", headers=accounts("alice"), json={
+        "policy_number": "ONLY", "policy_holder": "Automatic head", "mobile": "000123", "address": "Head address",
+    }).status_code == 201
+    content = client.get(BASE + "/download", headers=accounts("alice")).content
+    manifest, records = read_policy_register(content)
+    assert manifest["tables"]["families"]["rows"] == 0 and records["families"] == []
+    assert archive_upload(client, content, accounts("bob"), restore=True).status_code == 200
+    family = client.get("/api/v1/families", headers=accounts("bob")).json()["items"][0]
+    assert family["fc_code"] == "FC001"
+    assert family["family_head"] == {"policy_number": "ONLY", "name": "Automatic head", "mobile": "000123",
+                                     "address": "Head address", "automatic": True, "revision": None}
 
 
 def test_daily_run_lock_prevents_overlapping_jobs(client, postgres_engine):

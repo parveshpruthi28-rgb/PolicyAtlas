@@ -6,7 +6,7 @@ import App from '../App'
 import { emptyValues } from '../types'
 
 const values = { ...emptyValues(), policy_number: '000123456', policy_holder: 'Receipt Holder', date_of_birth: '30/07/1990', commencement_date: '15/05/2026', maturity_date: '15/05/2042', term: '016', ppt: '010', sum_assured: '00300000', mode: 'H', address: 'Sample Lane', fup_date: '15/11/2026', agent_code: '0007123R', base_premium: '0013753', total_premium: '0013753' }
-const record = { values: { ...emptyValues(), policy_number: 'EXISTING' }, fc_code: 'fc001', metadata: { version: 7, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
+const record = { values: { ...emptyValues(), policy_number: 'EXISTING' }, fc_code: 'FC001', metadata: { version: 7, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
 const response = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
 let existing: boolean
 let uploadFails: boolean

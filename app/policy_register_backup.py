@@ -42,7 +42,7 @@ def aware_date(value):
 
 
 def valid_fc(value):
-    if not isinstance(value, str) or not re.fullmatch(r"fc[0-9]{3,19}", value):
+    if not isinstance(value, str) or not re.fullmatch(r"(?i:FC)[0-9]{3,19}", value):
         raise BackupError("Invalid FC Code in backup")
     number = int(value[2:])
     if not 0 < number <= 9223372036854775807:
@@ -243,6 +243,13 @@ def read_policy_register(content):
                     raise BackupError("Invalid family head or family membership")
                 UUID(head["revision"])
                 families.add(code)
+            # Validate the original file hashes and relationships first. Older
+            # v2 archives store lowercase codes and hash their original spelling.
+            for row in records["policy_metadata"]:
+                row["fc_code"] = row["fc_code"].upper()
+            for row in records["families"]:
+                row["f_code"] = row["f_code"].upper()
+                row["f_code_key"] = hashlib.sha256(row["f_code"].encode()).hexdigest()
             return manifest, records
     except (
         ValueError,
@@ -263,7 +270,9 @@ def read_policy_register(content):
 
 
 def check_schema(connection, manifest):
-    if manifest.get("migration_heads") != schema_heads(connection):
+    current = schema_heads(connection)
+    compatible = current == ["0012"] and manifest.get("migration_heads") == ["0011"]
+    if manifest.get("migration_heads") != current and not compatible:
         raise BackupError(
             "Backup schema differs from this app; restore with the matching app version"
         )

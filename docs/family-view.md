@@ -9,6 +9,10 @@ other policies are labelled **Family policy**. An empty search browses all group
 - Membership uses the shared FC Code. Every policy receives one automatically;
   new policies remain separate until assigned to an existing family during Add
   Policy or moved using **Transfer FC Code**. Imported F Code never controls grouping.
+- A family with one unarchived policy automatically uses it as head, counted
+  across the whole register. Existing explicit choices take priority. The header
+  centers the head's name, address and mobile; the total premium appears at the
+  bottom right of the card. Long or multiline addresses wrap on smaller screens.
 - Inside a family, policies are grouped for display by the exact policyholder
   name and date of birth. Unnamed policies remain separate. These headings do
   not establish identity or infer relationships such as parent or spouse.
@@ -95,7 +99,7 @@ fields contain `Green Lane`, then includes their families' other policies too.
 
 ## Deployment and verification
 
-Deploy the backend and frontend together. Apply migration **0009** before starting the updated backend. See
+Deploy the backend and frontend together. Apply migration **0012** before starting the updated backend. See
 [FC Codes](fc-codes.md) for conversion of existing families and recovery rules.
 
 Backend tests cover every searchable field, expansion to nonmatching relatives,

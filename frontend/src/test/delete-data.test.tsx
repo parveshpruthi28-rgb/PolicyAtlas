@@ -6,7 +6,7 @@ import App from '../App'
 import DeleteDataModal from '../components/DeleteDataModal'
 import { emptyValues } from '../types'
 
-const policy = { fc_code: 'fc001', values: { ...emptyValues(), policy_number: 'KEEP', policy_holder: 'Example' }, metadata: { version: 1, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
+const policy = { fc_code: 'FC001', values: { ...emptyValues(), policy_number: 'KEEP', policy_holder: 'Example' }, metadata: { version: 1, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
 const response = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
 let fetchMock: ReturnType<typeof vi.fn>
 let policyTotal: number

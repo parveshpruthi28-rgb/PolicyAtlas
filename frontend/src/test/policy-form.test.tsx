@@ -8,7 +8,7 @@ import { emptyValues, type FamilyMember } from '../types'
 
 const alice: FamilyMember = { policy_number: '000001', policy_holder: 'Alice Family', date_of_birth: '1/2/1980', mobile: '00012345', address: 'House 01\nGreen Lane', email: 'alice@example.test', policy_count: 2 }
 const bob: FamilyMember = { ...alice, policy_number: '000002', policy_holder: 'Bob Family', date_of_birth: '', mobile: '00999', address: '', email: '' }
-const record = { fc_code: 'fc007', values: { ...emptyValues(), policy_number: 'EXISTING' }, metadata: { version: 1, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
+const record = { fc_code: 'FC007', values: { ...emptyValues(), policy_number: 'EXISTING' }, metadata: { version: 1, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>
 let fetchMock: ReturnType<typeof vi.fn<Fetch>>
@@ -16,7 +16,7 @@ let submitted: Record<string, string> | undefined
 let membersResponse: (url: URL) => Response | Promise<Response>
 beforeEach(() => {
   submitted = undefined
-  membersResponse = url => response({ total: 2, offset: Number(url.searchParams.get('offset')), limit: 50, items: url.searchParams.get('fc_code') === 'fc001' ? [alice, bob] : [] })
+  membersResponse = url => response({ total: 2, offset: Number(url.searchParams.get('offset')), limit: 50, items: url.searchParams.get('fc_code') === 'FC001' ? [alice, bob] : [] })
   fetchMock = vi.fn<Fetch>(async (input, init = {}) => {
     const url = new URL(input, 'http://localhost')
     if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
@@ -47,10 +47,10 @@ describe('Add Policy form', () => {
     const { user, form } = await openForm()
     await user.click(form.getByRole('button', { name: 'Close' }))
     expect(screen.getByRole('columnheader', { name: 'FC Code' })).toBeInTheDocument()
-    expect(screen.getByRole('cell', { name: 'fc007' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: 'FC007' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'EXISTING' }))
     const details = within(screen.getByRole('dialog', { name: 'Policy details' }))
-    expect(details.getByLabelText('FC Code')).toHaveValue('fc007')
+    expect(details.getByLabelText('FC Code')).toHaveValue('FC007')
     await user.click(details.getByRole('button', { name: 'Edit policy' }))
     expect(details.getByLabelText('FC Code')).toHaveAttribute('readonly')
     expect(submitted).toBeUndefined()
@@ -89,7 +89,7 @@ describe('Add Policy form', () => {
     const { user, form } = await openForm()
     await user.type(form.getByLabelText('Policy number'), '000987')
     await user.type(form.getByLabelText('Total premium'), '00123.00')
-    await user.type(form.getByLabelText('FC Code'), 'fc001')
+    await user.type(form.getByLabelText('FC Code'), 'FC001')
     await findAlice()
     expect(form.getByLabelText('Policyholder')).toHaveValue('')
     await user.selectOptions(form.getByLabelText('Existing family member'), '000001')
@@ -104,12 +104,12 @@ describe('Add Policy form', () => {
     await user.type(form.getByLabelText('Mobile'), '001111')
     expect(submitted).toBeUndefined()
     await user.click(form.getByRole('button', { name: 'Create policy' }))
-    await waitFor(() => expect(submitted).toMatchObject({ fc_code: 'fc001', policy_holder: alice.policy_holder, date_of_birth: '01/02/1980', mobile: '001111', address: alice.address, email: alice.email, total_premium: '00123.00' }))
+    await waitFor(() => expect(submitted).toMatchObject({ fc_code: 'FC001', policy_holder: alice.policy_holder, date_of_birth: '01/02/1980', mobile: '001111', address: alice.address, email: alice.email, total_premium: '00123.00' }))
   })
 
   it('clears stale contact values when a different member has missing details', async () => {
     const { user, form } = await openForm()
-    await user.type(form.getByLabelText('FC Code'), 'fc001'); await findAlice()
+    await user.type(form.getByLabelText('FC Code'), 'FC001'); await findAlice()
     await user.selectOptions(form.getByLabelText('Existing family member'), '000001')
     await user.selectOptions(form.getByLabelText('Existing family member'), '000002')
     expect(form.getByLabelText('Policyholder')).toHaveValue('Bob Family')
@@ -121,7 +121,7 @@ describe('Add Policy form', () => {
 
   it('clears unchanged copied values on a family change and preserves manual edits', async () => {
     const { user, form } = await openForm()
-    await user.type(form.getByLabelText('FC Code'), 'fc001'); await findAlice()
+    await user.type(form.getByLabelText('FC Code'), 'FC001'); await findAlice()
     await user.selectOptions(form.getByLabelText('Existing family member'), '000001')
     await user.clear(form.getByLabelText('Email')); await user.type(form.getByLabelText('Email'), 'new@example.test')
     await user.clear(form.getByLabelText('FC Code'))
@@ -138,11 +138,11 @@ describe('Add Policy form', () => {
   it('ignores a late response from an earlier FC Code', async () => {
     let release!: (value: Response) => void
     const delayed = new Promise<Response>(resolve => { release = resolve })
-    membersResponse = url => url.searchParams.get('fc_code') === 'fc001' ? delayed : response({ total: 1, offset: 0, limit: 50, items: [bob] })
+    membersResponse = url => url.searchParams.get('fc_code') === 'FC001' ? delayed : response({ total: 1, offset: 0, limit: 50, items: [bob] })
     const { user, form } = await openForm()
-    await user.type(form.getByLabelText('FC Code'), 'fc001')
-    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => input.includes('fc_code=fc001'))).toBe(true))
-    await user.clear(form.getByLabelText('FC Code')); await user.type(form.getByLabelText('FC Code'), 'fc002')
+    await user.type(form.getByLabelText('FC Code'), 'FC001')
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => input.includes('fc_code=FC001'))).toBe(true))
+    await user.clear(form.getByLabelText('FC Code')); await user.type(form.getByLabelText('FC Code'), 'FC002')
     await screen.findByRole('option', { name: /Bob Family/ })
     release(response({ total: 1, offset: 0, limit: 50, items: [alice] }))
     await waitFor(() => expect(form.queryByRole('option', { name: /Alice Family/ })).not.toBeInTheDocument())
@@ -152,7 +152,7 @@ describe('Add Policy form', () => {
 
   it('keeps a manually edited DOB when the family code changes', async () => {
     const { user, form } = await openForm()
-    await user.type(form.getByLabelText('FC Code'), 'fc001'); await findAlice()
+    await user.type(form.getByLabelText('FC Code'), 'FC001'); await findAlice()
     await user.selectOptions(form.getByLabelText('Existing family member'), '000001')
     fireEvent.change(form.getByLabelText('Date of birth'), { target: { value: '1990-03-04' } })
     await user.clear(form.getByLabelText('FC Code'))
@@ -163,7 +163,7 @@ describe('Add Policy form', () => {
   it('recognizes an ISO source DOB and saves the copied date in register format', async () => {
     membersResponse = () => response({ total: 1, offset: 0, limit: 50, items: [{ ...alice, date_of_birth: ' 1980-02-01 ' }] })
     const { user, form } = await openForm()
-    await user.type(form.getByLabelText('FC Code'), 'fc001'); await findAlice()
+    await user.type(form.getByLabelText('FC Code'), 'FC001'); await findAlice()
     await user.selectOptions(form.getByLabelText('Existing family member'), '000001')
     expect(form.getByLabelText('Date of birth')).toHaveValue('1980-02-01')
     await user.type(form.getByLabelText('Policy number'), 'NEW')
@@ -174,7 +174,7 @@ describe('Add Policy form', () => {
   it('asks for manual entry of an unrecognized source DOB', async () => {
     membersResponse = () => response({ total: 1, offset: 0, limit: 50, items: [{ ...alice, date_of_birth: 'Unknown' }] })
     const { user, form } = await openForm()
-    await user.type(form.getByLabelText('FC Code'), 'fc001'); await findAlice()
+    await user.type(form.getByLabelText('FC Code'), 'FC001'); await findAlice()
     await user.selectOptions(form.getByLabelText('Existing family member'), '000001')
     expect(form.getByLabelText('Date of birth')).toHaveValue('')
     expect(form.getByText(/saved DOB is not a recognized date/)).toBeInTheDocument()
@@ -185,7 +185,7 @@ describe('Add Policy form', () => {
   it('loads later members and keeps a previous selection available', async () => {
     membersResponse = url => response({ total: 51, offset: Number(url.searchParams.get('offset')), limit: 50, items: url.searchParams.get('offset') === '50' ? [bob] : [alice] })
     const { user, form } = await openForm()
-    await user.type(form.getByLabelText('FC Code'), 'fc001'); await findAlice()
+    await user.type(form.getByLabelText('FC Code'), 'FC001'); await findAlice()
     await user.selectOptions(form.getByLabelText('Existing family member'), '000001')
     await user.click(form.getByRole('button', { name: 'Load more members' }))
     await screen.findByRole('option', { name: /Bob Family/ })
@@ -197,7 +197,7 @@ describe('Add Policy form', () => {
     membersResponse = () => response({ detail: 'Lookup unavailable' }, 500)
     const { user, form } = await openForm()
     await user.type(form.getByLabelText('Policy number'), '000987')
-    await user.type(form.getByLabelText('FC Code'), 'fc001')
+    await user.type(form.getByLabelText('FC Code'), 'FC001')
     await screen.findByText('Lookup unavailable')
     membersResponse = () => response({ total: 1, offset: 0, limit: 50, items: [alice] })
     await user.click(form.getByRole('button', { name: 'Try again' }))

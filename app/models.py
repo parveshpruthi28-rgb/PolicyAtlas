@@ -220,7 +220,7 @@ class PolicyMetadata(WorkspaceOwned, Base):
     __tablename__ = "policy_metadata"
     __table_args__ = (
         Index("ix_policy_family_fc_code", "workspace_id", "fc_code"),
-        CheckConstraint("fc_code ~ '^fc[0-9]{3,19}$' AND substring(fc_code FROM 3)::numeric > 0", name="ck_policy_fc_code"),
+        CheckConstraint("fc_code ~ '^FC[0-9]{3,19}$' AND substring(fc_code FROM 3)::numeric > 0", name="ck_policy_fc_code"),
         CheckConstraint("manual_status IS NULL OR manual_status IN ('surrender', 'death_claim')", name="ck_policy_manual_status"),
         ForeignKeyConstraint(
             ["workspace_id", "policy_number"],

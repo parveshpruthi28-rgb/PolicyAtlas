@@ -26,8 +26,14 @@ filters, including archived records. The ZIP contains:
 - `manifest.json`: format version, workspace identity, FC allocation high-water
   mark, migration versions, row counts and SHA-256 checksums.
 
-The format is `policyatlas-policy-register-v2`. CSV cells use the existing backup
-escaping convention: `\N` represents null; a leading backslash is doubled.
+The format is `policyatlas-policy-register-v2`. From migration **0012**, FC Codes
+in new backups use uppercase (`FC001`).
+The restore flow also accepts v2 ZIPs from migration **0011**: it validates their
+original checksums and family relationships, then converts lowercase FC Codes and
+family-head hashes to uppercase during restore. Original ZIP contents are not edited.
+
+CSV cells use the existing backup escaping convention: `\N` represents null;
+a leading backslash is doubled.
 Blank strings, leading zeros, Unicode, embedded newlines and exact text values
 are preserved. Keep the ZIP intact; opening and resaving its CSVs in Excel can
 alter identifiers. These ZIPs are **not encrypted** and contain personal policy
@@ -75,9 +81,14 @@ request limit is also subject to `MAX_BATCH_BYTES`. Restore currently requires
 matching app migration versions; future schema changes need an explicit backup
 migration rather than silently dropping fields.
 
+The supported exception is migration 0011 → 0012, which converts FC Code case
+without dropping fields. Explicit family-head choices are restored from
+`families.csv`; automatic heads for families with one unarchived policy are
+recomputed from the restored assignments and do not require a saved head row.
+
 ## Enable daily backups
 
-1. Deploy backend and frontend together and apply migration **0011** using the
+1. Deploy backend and frontend together and apply migration **0012** using the
    normal deployment process. No tables are created at API startup.
 2. Reuse the existing [Drive setup](legacy-register-backups.md#1-finish-google-setup)
    and GitHub secrets `BACKUP_DATABASE_URL`, `GOOGLE_DRIVE_TOKEN_JSON`, and

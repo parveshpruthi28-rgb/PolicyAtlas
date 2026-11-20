@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import { emptyValues, type Policy } from '../types'
 
-const source: Policy = { fc_code: 'fc001', values: { ...emptyValues(), policy_number: '000123', policy_holder: 'Asha Sample', f_code: 'Imported' }, metadata: { version: 7, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
-const blank: Policy = { ...source, fc_code: 'fc003', values: { ...source.values, policy_number: '000456', policy_holder: 'Ravi Unlinked', f_code: '' }, metadata: { ...source.metadata, version: 3 } }
-const target: Policy = { ...source, fc_code: 'fc002', values: { ...source.values, policy_number: '000789', policy_holder: 'Maya Destination', f_code: 'Other' }, metadata: { ...source.metadata, version: 9 } }
+const source: Policy = { fc_code: 'FC001', values: { ...emptyValues(), policy_number: '000123', policy_holder: 'Asha Sample', f_code: 'Imported' }, metadata: { version: 7, created_at: '', updated_at: '', deleted_at: null, last_import_id: null } }
+const blank: Policy = { ...source, fc_code: 'FC003', values: { ...source.values, policy_number: '000456', policy_holder: 'Ravi Unlinked', f_code: '' }, metadata: { ...source.metadata, version: 3 } }
+const target: Policy = { ...source, fc_code: 'FC002', values: { ...source.values, policy_number: '000789', policy_holder: 'Maya Destination', f_code: 'Other' }, metadata: { ...source.metadata, version: 9 } }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 let fetchMock: ReturnType<typeof vi.fn>
 let submitted: unknown
@@ -57,16 +57,16 @@ describe('FC Code transfer', () => {
     await user.click(screen.getByLabelText('Select policy 000456'))
     expect(screen.getByLabelText('Select policy 000789')).not.toBeChecked()
     await user.type(screen.getByLabelText('Destination name'), 'Maya')
-    await user.click(await screen.findByLabelText('Use FC Code fc002 from policy 000789'))
+    await user.click(await screen.findByLabelText('Use FC Code FC002 from policy 000789'))
     await user.click(screen.getByRole('button', { name: 'Review transfer' }))
     const confirm = screen.getByRole('dialog', { name: 'Transfer 2 policies?' })
-    expect(confirm).toHaveTextContent('fc003')
+    expect(confirm).toHaveTextContent('FC003')
     expect(submitted).toBeUndefined()
     await user.click(within(confirm).getByRole('button', { name: 'Transfer policies' }))
-    await waitFor(() => expect(submitted).toEqual({ destination_fc_code: 'fc002', policies: [
-      { policy_number: '000123', expected_version: 7, expected_fc_code: 'fc001' },
-      { policy_number: '000456', expected_version: 3, expected_fc_code: 'fc003' },
-    ], destination_policy: { policy_number: '000789', expected_version: 9, expected_fc_code: 'fc002' } }))
+    await waitFor(() => expect(submitted).toEqual({ destination_fc_code: 'FC002', policies: [
+      { policy_number: '000123', expected_version: 7, expected_fc_code: 'FC001' },
+      { policy_number: '000456', expected_version: 3, expected_fc_code: 'FC003' },
+    ], destination_policy: { policy_number: '000789', expected_version: 9, expected_fc_code: 'FC002' } }))
     expect(await screen.findByRole('status')).toHaveTextContent('FC Code transfer complete')
   })
 
@@ -79,18 +79,18 @@ describe('FC Code transfer', () => {
     expect(screen.getByRole('region', { name: 'Selected policies' })).toHaveTextContent('2 policies selected')
     await user.click(screen.getByRole('button', { name: 'Remove selected policy 000123' }))
     await user.click(screen.getByLabelText('Enter FC Code'))
-    await user.type(screen.getByLabelText('Destination FC Code'), 'fc009')
+    await user.type(screen.getByLabelText('Destination FC Code'), 'FC009')
     await user.click(screen.getByRole('button', { name: 'Review transfer' }))
     await user.click(screen.getByRole('button', { name: 'Back to selection' }))
     expect(submitted).toBeUndefined()
     await user.click(screen.getByRole('button', { name: 'Review transfer' }))
     await user.click(screen.getByRole('button', { name: 'Transfer policies' }))
-    await waitFor(() => expect(submitted).toEqual({ destination_fc_code: 'fc009', policies: [{ policy_number: '000456', expected_version: 3, expected_fc_code: 'fc003' }] }))
+    await waitFor(() => expect(submitted).toEqual({ destination_fc_code: 'FC009', policies: [{ policy_number: '000456', expected_version: 3, expected_fc_code: 'FC003' }] }))
   })
 
   it('filters unlinked records, blocks whitespace destinations, and allows cancellation', async () => {
     const user = await openTransfer()
-    await user.type(screen.getByLabelText('Source FC Code filter'), 'fc003')
+    await user.type(screen.getByLabelText('Source FC Code filter'), 'FC003')
     await waitFor(() => expect(screen.queryByLabelText('Select policy 000123')).not.toBeInTheDocument())
     await user.click(await screen.findByLabelText('Select policy 000456'))
     await user.click(screen.getByLabelText('Enter FC Code'))
@@ -106,7 +106,7 @@ describe('FC Code transfer', () => {
     const user = await openTransfer()
     await user.click(screen.getByLabelText('Select policy 000123'))
     await user.click(screen.getByLabelText('Enter FC Code'))
-    await user.type(screen.getByLabelText('Destination FC Code'), 'fc003')
+    await user.type(screen.getByLabelText('Destination FC Code'), 'FC003')
     await user.click(screen.getByRole('button', { name: 'Review transfer' }))
     await user.click(screen.getByRole('button', { name: 'Transfer policies' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('A selected policy has changed')

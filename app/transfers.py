@@ -79,7 +79,7 @@ def fc_transfer_candidates(
     if policy_number:
         query = query.where(Policy.policy_number.icontains(policy_number, autoescape=True))
     if fc_code is not None:
-        query = query.where(PolicyMetadata.fc_code == fc_code)
+        query = query.where(PolicyMetadata.fc_code == fc_code.upper())
     total = session.scalar(select(func.count()).select_from(query.subquery()))
     rows = session.execute(query.order_by(Policy.policy_holder, Policy.policy_number).offset(offset).limit(limit))
     return {"total": total, "offset": offset, "limit": limit,

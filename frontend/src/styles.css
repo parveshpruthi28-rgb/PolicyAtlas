@@ -52,3 +52,14 @@
 .register-backup-body section > .button { justify-self: start; }
 .backup-confirmation { display: flex; align-items: flex-start; gap: .6rem; }
 .backup-confirmation input { margin-top: .25rem; flex-shrink: 0; }
+
+.family-heading{display:grid;grid-template-columns:minmax(170px,1fr) minmax(0,2fr) minmax(0,1fr);align-items:center;gap:20px}
+.family-title{min-width:0}.family-title h3{overflow-wrap:anywhere}
+.family-head-contact{text-align:center;min-width:0;overflow-wrap:anywhere}
+.family-heading .family-head-caption{font-size:10px;letter-spacing:.04em;color:#718368;margin:0 0 5px}
+.family-head-title{display:block;font-size:22px;line-height:1.25;font-weight:600;color:#365b35}
+.family-heading .family-head-address{white-space:pre-line;font-size:12px;line-height:1.6;color:#53654e;margin-top:7px}
+.family-heading .family-head-mobile{font-size:12px;color:#53654e;margin-top:7px}.family-head-mobile span{color:#718368;margin-right:9px}.family-head-mobile strong{font-weight:500}
+.family-footer{display:flex;justify-content:flex-end;border-top:1px solid var(--border);padding:14px 20px;background:#f7f9f4}.family-footer .family-premium{text-align:right}
+@media(max-width:850px){.family-heading{grid-template-columns:minmax(150px,1fr) minmax(0,2fr)}.family-head-title{font-size:20px}.family-unlinked{grid-column:1/-1}}
+@media(max-width:600px){.family-heading{grid-template-columns:1fr;gap:16px}.family-head-contact{text-align:left}.family-head-title{font-size:19px}.family-heading .family-head-address{margin-top:5px}.family-footer{padding:12px 13px}}

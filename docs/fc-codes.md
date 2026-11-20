@@ -1,6 +1,6 @@
 # FC Codes and families
 
-**FC Code** (`fc001`, `fc002`, …) is the application's family code. Policies
+**FC Code** (`FC001`, `FC002`, …) is the application's family code. Policies
 sharing an FC Code belong to the same family, even when they have different
 imported F Codes. **Imported F Code** remains the original document field for
 reference and search; changing it does not change family membership.
@@ -13,7 +13,7 @@ reference and search; changing it does not change family membership.
   FC Code to join that family and select an existing member to copy their name,
   DOB, mobile, address, and email. Review those values before saving.
 - **Actions → Transfer FC Code** moves selected policies into another family.
-  Select a destination policy, or enter a code such as `fc015` manually. An
+  Select a destination policy, or enter a code such as `FC015` manually. An
   unused code starts a new family. Review and confirm before anything changes.
   Unselected policies stay in their current families. Up to 500 policies can move
   in one atomic transfer; archived policies must be restored first.
@@ -32,11 +32,23 @@ reference and search; changing it does not change family membership.
 
 ## Numbering and migration
 
+Migration **0012** converts existing FC Code prefixes to uppercase (`FC001`),
+including the keys of saved family-head choices. Numbers, family memberships,
+head selections, metadata versions/timestamps and allocation counters are
+preserved. New allocations and backups use uppercase. Lowercase API inputs are
+accepted and normalized for older clients; imported F Codes keep their original
+text and case. Historical audit snapshots retain their original spelling.
+
+A family with one unarchived policy automatically displays that policy as its
+head, using its current name, address and mobile. This default is calculated
+across all agencies, independently of filters. Multi-policy families use an
+explicit head choice; see [Family heads](family-heads.md).
+
 Each workspace has its own sequence. Codes grow beyond three digits
-(`fc999` → `fc1000`). Automatic allocation and manual assignments advance the
+(`FC999` → `FC1000`). Automatic allocation and manual assignments advance the
 workspace counter atomically; deleted or merged-away numbers are not automatically
-reused. Assigning `fc900` manually means the next automatic code is at least
-`fc901`. Failed transactions roll back both assignments and counters.
+reused. Assigning `FC900` manually means the next automatic code is at least
+`FC901`. Failed transactions roll back both assignments and counters.
 
 Migration **0009** changes FC Code from a unique policy reference to a shared
 family code. Existing policies with the same exact nonblank imported F Code
@@ -68,8 +80,8 @@ backup. Development and test verification does not migrate the live database.
 
 - `POST /api/v1/policies` optionally accepts top-level `fc_code` for an existing
   active family in the current workspace. Omit it to allocate a new family.
-- `GET /api/v1/family-members?fc_code=fc001` lists active member suggestions.
-- `GET /api/v1/family-heads/candidates?fc_code=fc001` searches families.
+- `GET /api/v1/family-members?fc_code=FC001` lists active member suggestions.
+- `GET /api/v1/family-heads/candidates?fc_code=FC001` searches families.
   Choosing a head requires `expected_fc_code`, policy version, and head revision.
 - `GET /api/v1/fc-code-transfers/candidates` filters by `name`, `policy_number`,
   or exact `fc_code`, with normal pagination.
