@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import { emptyValues, type ImportRow, type Policy, type UploadedFile } from '../types'
 import { validateFiles } from '../components/UploadModal'
+import { monthRange } from '../dueDates'
 
 const record: Policy = {
   values: { ...emptyValues(), policy_number: '000123', policy_holder: 'Asha Sample', mode: 'YLY', total_premium: '00123.00', mobile: '0012345678', address: '12 Green Lane\nSample Town', fup_date: '01/02/2027' },
@@ -24,7 +25,7 @@ beforeEach(() => {
     if (url.pathname.endsWith('/workspaces')) return jsonResponse({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
     if (url.pathname.endsWith('/payment-modes')) return jsonResponse({ items: ['YLY'] })
     if (url.pathname.endsWith('/agent-codes')) return jsonResponse({ items: ['0007', 'B02'], has_unassigned: true })
-    if (url.pathname.endsWith('/policies') && !init.method) return jsonResponse({ total: 1, items: [record] })
+    if (url.pathname.endsWith('/policies') && !init.method) return jsonResponse({ total: 1, active_total: 1, due_this_month: 0, items: [record] })
     if (url.pathname.endsWith('/policies/000123')) return jsonResponse(record)
     if (url.pathname.endsWith('/uploaded-files')) return jsonResponse({ total: 1, items: [uploaded] })
     if (url.pathname.endsWith('/history')) return jsonResponse({ items: [] })
@@ -85,10 +86,18 @@ describe('Policy workspace', () => {
   })
   it('shares the agency selection across policy search, family totals, and overview while leaving files unfiltered', async () => {
     custom = url => {
-      if (url.pathname.endsWith('/policies')) return jsonResponse({ total: 30, items: [record] })
+      if (url.pathname.endsWith('/policies')) return jsonResponse({ total: url.searchParams.get('include_archived') === 'true' ? 35 : 30, active_total: url.searchParams.has('without_agent_code') ? 0 : url.searchParams.has('agent_code') ? 2 : 7, due_this_month: url.searchParams.has('without_agent_code') ? 0 : url.searchParams.has('agent_code') ? 1 : 4, items: [record] })
+      if (url.pathname.endsWith('/due-list')) return jsonResponse({ total: 4, items: [record] })
       if (url.pathname.endsWith('/families')) return jsonResponse({ total: 12, items: [{ id: 'family:F001', fc_code: 'F001', policy_count: 1, matching_policy_count: 1, total_premium: url.searchParams.has('without_agent_code') ? '45.00' : '123.00', premium_unavailable_count: 0, policies: [{ ...record, matches_search: true, matched_fields: ['policy_holder'] }] }] })
     }
     const user = await openWorkspace()
+    const metric = (label: string) => within(screen.getByText(label).closest('article')!)
+    await waitFor(() => expect(metric('Active records').getByText('7')).toBeVisible())
+    expect(metric('Total policies').getByText('35')).toBeVisible()
+    expect(screen.queryByText('Archived records')).not.toBeInTheDocument()
+    const dueCard = () => within(screen.getByRole('button', { name: 'Due this month — open Due List' }))
+    expect(dueCard().getByText('4')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Policies 30' })).toBeVisible()
     const selector = screen.getByRole('combobox', { name: 'Agency / Agent code' })
     await waitFor(() => expect(selector).toBeEnabled())
     expect(selector).toHaveValue('all')
@@ -98,6 +107,8 @@ describe('Policy workspace', () => {
     await user.type(screen.getByLabelText('Payment mode filter'), 'YLY')
     await user.click(screen.getByRole('button', { name: 'Next page' }))
     await user.selectOptions(selector, 'code:0007')
+    await waitFor(() => expect(metric('Active records').getByText('2')).toBeVisible())
+    expect(dueCard().getByText('1')).toBeVisible()
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => {
       const u = new URL(url, 'http://localhost'); return u.pathname.endsWith('/policies') && u.searchParams.get('agent_code') === '0007' && u.searchParams.get('offset') === '0' && u.searchParams.get('search') === 'Asha' && u.searchParams.get('mode') === 'YLY'
     })).toBe(true))
@@ -108,6 +119,8 @@ describe('Policy workspace', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => { const u = new URL(url, 'http://localhost'); return u.pathname.endsWith('/families') && u.searchParams.get('search') === 'Asha' && u.searchParams.get('agent_code') === '0007' })).toBe(true))
     await user.click(screen.getByRole('button', { name: 'Next page' }))
     await user.selectOptions(selector, 'unassigned')
+    await waitFor(() => expect(metric('Active records').getByText('0')).toBeVisible())
+    expect(dueCard().getByText('0')).toBeVisible()
     expect(await screen.findByText('45.00')).toBeVisible()
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => { const u = new URL(url, 'http://localhost'); return u.pathname.endsWith('/families') && u.searchParams.get('without_agent_code') === 'true' && !u.searchParams.has('agent_code') && u.searchParams.get('offset') === '0' && u.searchParams.get('search') === 'Asha' })).toBe(true))
     await user.click(screen.getByRole('button', { name: /Uploaded files/ }))
@@ -117,6 +130,16 @@ describe('Policy workspace', () => {
     await user.selectOptions(selector, 'all')
     await user.click(screen.getByRole('button', { name: 'Family View' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => { const u = new URL(url, 'http://localhost'); return u.pathname.endsWith('/families') && !u.searchParams.has('agent_code') && !u.searchParams.has('without_agent_code') })).toBe(true))
+    await user.click(screen.getByRole('button', { name: 'Due this month — open Due List' }))
+    expect(await screen.findByRole('button', { name: 'Current month' })).toHaveAttribute('aria-pressed', 'true')
+    const range = monthRange()
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => {
+      const u = new URL(url, 'http://localhost')
+      return u.pathname.endsWith('/due-list') && u.searchParams.get('date_from') === range.from && u.searchParams.get('date_to') === range.to
+    })).toBe(true))
+    await user.click(screen.getByRole('button', { name: 'Last month' }))
+    await user.click(screen.getByRole('button', { name: 'Due this month — open Due List' }))
+    expect(await screen.findByRole('button', { name: 'Current month' })).toHaveAttribute('aria-pressed', 'true')
   })
   it('uploads policy lists through Actions and reviews address-only changes with automatic skips', async () => {
     let submitted: unknown

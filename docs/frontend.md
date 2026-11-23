@@ -41,6 +41,16 @@ Accounts must be confirmed and their UUIDs must be in the backend allowlist.
 
 ## Included workflows
 
+The **Active records** card counts unarchived policies whose calculated business
+status is **Active**, following the selected agency. Lapsed, Fully paid up,
+Maturity, Surrender and Death claim policies are excluded. The sidebar policy
+count still includes all unarchived statuses; Total policies includes archived
+policies too. **Due this month** replaces Archived records and counts eligible,
+unarchived Active/Lapsed policies with FUP in the current calendar month in India
+time, following the selected agency. Clicking the card opens the current month's
+Due List, including when another period was previously selected. Counts refresh
+after policy changes.
+
 Each approved account automatically opens its own register. The existing owner's
 account keeps the original register. Each user opens a single private register
 directly; there are no workspace switching, creation, or member controls. Deploy migration

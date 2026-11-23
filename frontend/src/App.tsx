@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, BriefcaseBusiness, CalendarClock, CalendarDays, Check, FileStack, Files, FolderUp, LayoutList, LogOut, Plus, RefreshCw, ShieldCheck, UsersRound, X } from 'lucide-react'
+import { BriefcaseBusiness, CalendarClock, CalendarDays, Check, FileStack, Files, FolderUp, LayoutList, LogOut, Plus, RefreshCw, ShieldCheck, UsersRound, X } from 'lucide-react'
 import { AuthGate, Brand, useAuth } from './auth'
 import { ApiError, request, timestamp } from './lib'
 import { agencyParams, OTHER_AGENCY_CODE } from './agency'
@@ -36,6 +36,7 @@ function Workspace() {
   const { canWrite, workspace } = useWorkspace()
   const cache = useQueryClient()
   const [page, setPage] = useState<keyof typeof pageDetails>('policies')
+  const [dueVisit, setDueVisit] = useState(0)
   const [uploading, setUploading] = useState<DocumentType | null>(null)
   const [review, setReview] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
@@ -52,18 +53,18 @@ function Workspace() {
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 6500); return () => clearTimeout(timer) }, [toast])
   const agencyQuery = agencyParams(agency).toString()
   const overview = useQuery({ queryKey: ['overview', agency], queryFn: async ({ signal }) => {
-    const [active, all, files] = await Promise.all([
-      request<Page<Policy>>(`/api/v1/policies?limit=1&${agencyQuery}`, token, { signal }),
+    const [records, all, files] = await Promise.all([
+      request<Page<Policy> & { active_total: number; due_this_month: number }>(`/api/v1/policies?limit=1&count_active=true&${agencyQuery}`, token, { signal }),
       request<Page<Policy>>(`/api/v1/policies?limit=1&include_archived=true&${agencyQuery}`, token, { signal }),
       request<Page<UploadedFile>>('/api/v1/uploaded-files?limit=1', token, { signal }),
     ])
-    return { active: active.total, all: all.total, archived: all.total - active.total, files: files.total }
+    return { records: records.total, active: records.active_total, due: records.due_this_month, all: all.total, files: files.total }
   } })
   const accessError = overview.error instanceof ApiError && [401, 403].includes(overview.error.status)
   const name = email.includes('@') ? email.split('@')[0] : email
   return <div className="app-shell">
     <aside className="sidebar"><Brand /><div className="workspace-label"><span className="workspace-avatar">P</span><span>Your policy register<small>Private · Policy management</small></span><ShieldCheck size={15} /></div>
-      <div className="nav-caption">WORKSPACE</div><nav aria-label="Main navigation"><button className={`nav-item ${page === 'policies' ? 'selected' : ''}`} onClick={() => setPage('policies')}><LayoutList size={19} />Policies<span className="nav-count">{overview.data?.active ?? '—'}</span></button>
+      <div className="nav-caption">WORKSPACE</div><nav aria-label="Main navigation"><button className={`nav-item ${page === 'policies' ? 'selected' : ''}`} onClick={() => setPage('policies')}><LayoutList size={19} />Policies<span className="nav-count">{overview.data?.records ?? '—'}</span></button>
         <button className={`nav-item ${page === 'due' ? 'selected' : ''}`} onClick={() => setPage('due')}><CalendarDays size={19} />Due List</button>
         <button className={`nav-item ${page === 'business' ? 'selected' : ''}`} onClick={() => setPage('business')}><BriefcaseBusiness size={19} />New Business</button>
         <button className={`nav-item ${page === 'lapsation' ? 'selected' : ''}`} onClick={() => setPage('lapsation')}><CalendarClock size={19} />Policy Lapsation</button>
@@ -77,14 +78,17 @@ function Workspace() {
         {agents.error && <ErrorNotice error={agents.error} retry={() => void agents.refetch()} />}
         <section className="metrics" aria-label="Workspace overview">{[
           { label: 'Total policies', value: overview.data?.all, icon: FileStack, note: agency === 'all' ? 'All your policy records' : 'Within the selected agency', tone: 'sage' },
-          { label: 'Active records', value: overview.data?.active, icon: ShieldCheck, note: 'Records in your workspace', tone: 'mint' },
+          { label: 'Active records', value: overview.data?.active, icon: ShieldCheck, note: 'Policies with Active status', tone: 'mint' },
           { label: 'Uploaded files', value: overview.data?.files, icon: Files, note: 'Uploads across all agencies', tone: 'sand' },
-          { label: 'Archived records', value: overview.data?.archived, icon: Archive, note: 'Kept safely for reference', tone: 'lavender' },
-        ].map(({ label, value, icon: Icon, note, tone }) => <article className="metric" key={label}><div className="metric-top"><span>{label}</span><span className={`metric-icon ${tone}`}><Icon size={19} strokeWidth={1.7} /></span></div><strong>{value === undefined ? '—' : value.toLocaleString('en-IN')}</strong><small>{note}</small></article>)}</section>
+          { label: 'Due this month', value: overview.data?.due, icon: CalendarDays, note: 'Open this month’s Due List', tone: 'lavender', onClick: () => { setDueVisit(value => value + 1); setPage('due') } },
+        ].map(({ label, value, icon: Icon, note, tone, onClick }) => {
+          const content = <><div className="metric-top"><span>{label}</span><span className={`metric-icon ${tone}`}><Icon size={19} strokeWidth={1.7} /></span></div><strong>{value === undefined ? '—' : value.toLocaleString('en-IN')}</strong><small>{note}</small></>
+          return onClick ? <button type="button" className="metric metric-link" key={label} aria-label="Due this month — open Due List" onClick={onClick}>{content}</button> : <article className="metric" key={label}>{content}</article>
+        })}</section>
         {!!signoutError && <ErrorNotice error={signoutError} />}
         {accessError ? <div className="panel access-panel"><ErrorNotice error={overview.error} /><p>Sign in with an approved account. A local development token works only with a local development backend.</p><button className="button" onClick={() => void signOut().catch(setSignoutError)}>Return to sign in</button></div> : <>
           {overview.error && <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />}
-          {page === 'policies' ? <Policies key="register" agency={agency} creating={creating} onCreatingChange={setCreating} onUpload={() => setUploading('nb_statement')} notify={notify} /> : page === 'due' ? <DueList agency={agency} notify={notify} /> : page === 'business' ? <NewBusiness agency={agency} notify={notify} /> : page === 'lapsation' ? <Lapsation agency={agency} notify={notify} /> : page === 'families' ? <Families agency={agency} notify={notify} /> : <FileLibrary onReview={setReview} onUpload={() => setUploading('nb_statement')} notify={notify} />}
+          {page === 'policies' ? <Policies key="register" agency={agency} creating={creating} onCreatingChange={setCreating} onUpload={() => setUploading('nb_statement')} notify={notify} /> : page === 'due' ? <DueList key={dueVisit} agency={agency} notify={notify} /> : page === 'business' ? <NewBusiness agency={agency} notify={notify} /> : page === 'lapsation' ? <Lapsation agency={agency} notify={notify} /> : page === 'families' ? <Families agency={agency} notify={notify} /> : <FileLibrary onReview={setReview} onUpload={() => setUploading('nb_statement')} notify={notify} />}
         </>}
         <footer className="page-footer"><span><ShieldCheck size={14} />Your original policy values are preserved.</span><span>{overview.dataUpdatedAt ? `Updated ${timestamp(new Date(overview.dataUpdatedAt).toISOString())}` : 'PolicyAtlas · Your policy workspace'}</span></footer>
       </main>

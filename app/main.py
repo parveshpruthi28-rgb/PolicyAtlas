@@ -23,6 +23,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.formparsers import MultiPartException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app import policy_status
 from app.agencies import agency_predicate
 from app.auth import current_user
 from app.config import Settings, get_settings
@@ -37,6 +38,7 @@ from app.file_maintenance import delete_all_files
 from app.lapsation import lapsation_policies, payment_modes
 from app.models import Import, Policy, PolicyChange, PolicyMetadata, UploadedFile, now
 from app.new_business import new_business_policies
+from app.policy_dates import parse_policy_date
 from app.policy_deposits import deposit_candidates, mark_policy_paid, preview_deposit
 from app.policy_form import family_members
 from app.policy_register_backup import register_policy_backup_routes
@@ -585,6 +587,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         commission_source: Literal["created", "updated", "any"] | None = None,
         sort_by: Literal["policy_number", "policy_holder"] = "policy_number",
         descending: bool = False,
+        count_active: bool = Query(False, description="Include unarchived Active-status and current-month due counts before pagination"),
     ):
         query = select(Policy, PolicyMetadata).join(PolicyMetadata)
         query = query.where(agency_predicate(agent_code, without_agent_code))
@@ -605,6 +608,23 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
             query = query.where(Policy.mode == mode)
         if fup_date is not None:
             query = query.where(Policy.fup_date == fup_date)
+        active_counts = {}
+        if count_active:
+            today = policy_status.current_date()
+            session.info["policy_status_date"] = today
+            candidates = session.execute(
+                query.with_only_columns(
+                    Policy.commencement_date, Policy.term, Policy.ppt, Policy.fup_date,
+                    PolicyMetadata.manual_status,
+                ).where(PolicyMetadata.deleted_at.is_(None)).execution_options(yield_per=1000)
+            ).mappings()
+            active_counts = {"active_total": 0, "due_this_month": 0}
+            for row in candidates:
+                status = policy_status.calculate_status(row, row["manual_status"], today=today)["status"]
+                active_counts["active_total"] += status == "active"
+                fup = parse_policy_date(row["fup_date"])
+                if status in {"active", "lapsed"} and fup and (fup.year, fup.month) == (today.year, today.month):
+                    active_counts["due_this_month"] += 1
         total = session.scalar(select(func.count()).select_from(query.subquery()))
         column = getattr(Policy, sort_by)
         rows = session.execute(
@@ -613,6 +633,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
             .limit(limit)
         ).all()
         return {
+            **active_counts,
             "total": total,
             "offset": offset,
             "limit": limit,

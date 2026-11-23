@@ -88,6 +88,53 @@ def test_status_is_computed_on_every_read_and_shared_by_register_and_family_view
 
 
 @pytest.mark.integration
+def test_active_count_uses_business_status_before_pagination_and_excludes_archives(client, monkeypatch):
+    monkeypatch.setattr("app.policy_status.current_date", lambda: TODAY)
+    for number, values in [
+        ("A-LAPSED", {"fup_date": "01/01/2020"}),
+        ("B-MATURE", {"commencement_date": "01/01/2000", "term": "20", "ppt": "10"}),
+        ("C-PAID", {"commencement_date": "01/01/2000", "term": "40", "ppt": "10"}),
+        ("D-SURRENDER", {"manual_status": "surrender"}),
+        ("E-DEATH", {"manual_status": "death_claim"}),
+        ("F-ACTIVE", {"fup_date": "09/11/2026"}),
+        ("G-OTHER", {"agent_code": "B"}),
+        ("H-ARCHIVED", {}),
+        ("I-BLANK", {"agent_code": "", "fup_date": ""}),
+    ]:
+        create(client, number, **{"agent_code": "A", "fup_date": "09/11/2026", **values})
+    assert client.delete("/api/v1/policies/H-ARCHIVED?expected_version=1").status_code == 200
+    for filters, total, active, due in [
+        ({}, 8, 3, 2), ({"include_archived": True}, 9, 3, 2),
+        ({"offset": 5}, 8, 3, 2), ({"agent_code": "A"}, 6, 1, 1),
+        ({"agent_code": "B"}, 1, 1, 1), ({"without_agent_code": True}, 1, 1, 0),
+        ({"search": "A-LAPSED"}, 1, 0, 0),
+    ]:
+        result = client.get("/api/v1/policies", params={"count_active": True, "limit": 1, **filters})
+        assert result.status_code == 200, result.text
+        assert result.json()["total"] == total and result.json()["active_total"] == active
+        assert result.json()["due_this_month"] == due
+        assert len(result.json()["items"]) == 1
+    assert "active_total" not in client.get("/api/v1/policies").json()
+    assert client.patch("/api/v1/policies/F-ACTIVE", json={"expected_version": 1, "manual_status": "surrender"}).status_code == 200
+    assert client.get("/api/v1/policies?count_active=true").json()["active_total"] == 2
+    assert client.get("/api/v1/policies?count_active=true").json()["due_this_month"] == 1
+
+
+@pytest.mark.integration
+def test_due_month_count_matches_due_list_at_month_and_leap_year_boundaries(client, monkeypatch):
+    monkeypatch.setattr("app.policy_status.current_date", lambda: date(2024, 2, 29))
+    for number, fup in [
+        ("START", " 1/2/2024 "), ("END", "2024-02-29"),
+        ("BEFORE", "31/01/2024"), ("AFTER", "01/03/2024"),
+        ("INVALID", "30/02/2024"), ("BLANK", ""),
+    ]:
+        create(client, number, fup_date=fup)
+    summary = client.get("/api/v1/policies?count_active=true&limit=1").json()
+    due = client.get("/api/v1/due-list?date_from=2024-02-01&date_to=2024-02-29").json()
+    assert summary["due_this_month"] == due["total"] == 2
+
+
+@pytest.mark.integration
 def test_manual_status_updates_are_atomic_versioned_audited_and_clearable(client, monkeypatch):
     monkeypatch.setattr("app.policy_status.current_date", lambda: TODAY)
     original = create(client, "A", commencement_date="01/01/2000", term="20", ppt="10")
@@ -133,6 +180,8 @@ def test_status_changes_cannot_cross_workspaces_or_viewer_permissions(client, ac
         assert client.post("/api/v1/policies", headers=accounts(actor), json={"policy_number": "SAME"}).status_code == 201
     assert client.patch("/api/v1/policies/SAME", headers=accounts("alice"), json={"expected_version": 1, "manual_status": "surrender"}).status_code == 200
     assert client.get("/api/v1/policies/SAME", headers=accounts("bob")).json()["metadata"]["manual_status"] is None
+    assert client.get("/api/v1/policies?count_active=true", headers=accounts("alice")).json()["active_total"] == 0
+    assert client.get("/api/v1/policies?count_active=true", headers=accounts("bob")).json()["active_total"] == 1
     alice = workspace(client, accounts, "alice")
     assert client.patch("/api/v1/policies/SAME", headers=accounts("bob", alice), json={"expected_version": 2, "manual_status": "death_claim"}).status_code == 403
     with Session(postgres_engine) as session:

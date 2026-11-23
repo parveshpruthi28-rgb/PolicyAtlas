@@ -49,6 +49,9 @@
 .register-backup-body { display: grid; gap: 1.25rem; }
 .register-backup-body h3 { margin: 0 0 .5rem; }
 .register-backup-body section { display: grid; gap: .65rem; }
+.metric-link { text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.metric-link:hover { border-color: #b9cbae; }
+.metric-link:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
 .data-table .register-policy-row > td { border-bottom: 0; padding-bottom: 8px; }
 .data-table .register-contact-row > td { padding-top: 0; padding-bottom: 16px; max-width: none; white-space: normal; overflow: visible; }
 .register-contact-details { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 28px; max-width: 850px; font-size: 12px; line-height: 1.6; }
