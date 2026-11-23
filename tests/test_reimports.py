@@ -103,6 +103,7 @@ def test_same_pdf_can_restore_deleted_policies_without_replaying_old_commit(clie
     assert result.json()["inserted"] == 2
     assert client.post(rebuilt_endpoint, json={}).json() == result.json()
     assert client.get("/api/v1/policies").json()["total"] == 2
+    assert {policy["fc_code"] for policy in client.get("/api/v1/policies").json()["items"]} == {"FC001", "FC002"}
     for row in preview["rows"]:
         policy = client.get(f"/api/v1/policies/{row['values']['policy_number']}").json()
         # Commission imports intentionally leave source_page unmapped.
@@ -119,6 +120,8 @@ def test_same_pdf_can_restore_deleted_policies_without_replaying_old_commit(clie
     again = upload_source(client, source)
     assert again["status"] == "processed"
     assert again["import_id"] not in {original["import_id"], rebuilt["import_id"]}
+    assert client.post(f"/api/v1/imports/{again['import_id']}/commit", json={}).status_code == 200
+    assert {policy["fc_code"] for policy in client.get("/api/v1/policies").json()["items"]} == {"FC001", "FC002"}
 
 
 def test_reimport_missing_rows_still_requires_review_of_existing_changed_policy(client, source):

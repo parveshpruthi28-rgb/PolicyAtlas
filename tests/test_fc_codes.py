@@ -76,11 +76,11 @@ def test_fc_codes_cannot_be_supplied_or_edited_by_api_or_database(client, postgr
     assert create(client, "AFTER")["fc_code"] == "FC1000"
 
 
-def test_codes_do_not_repeat_after_deletion_and_grow_beyond_three_digits(client, postgres_engine):
+def test_codes_restart_after_full_deletion_and_grow_beyond_three_digits(client, postgres_engine):
     assert create(client, "FIRST")["fc_code"] == "FC001"
     removed = client.request("DELETE", "/api/v1/maintenance/policies", json={"confirmation": "DELETE_ALL_POLICIES", "expected_policy_count": 1})
     assert removed.status_code == 200, removed.text
-    assert create(client, "SECOND")["fc_code"] == "FC002"
+    assert create(client, "SECOND")["fc_code"] == "FC001"
     with postgres_engine.begin() as connection:
         connection.execute(text("UPDATE workspaces SET last_fc_number = 998 WHERE id = :id"), {"id": DEFAULT_WORKSPACE_ID})
     assert create(client, "END")["fc_code"] == "FC999"

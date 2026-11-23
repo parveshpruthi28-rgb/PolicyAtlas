@@ -193,6 +193,14 @@ def test_create_review_save_history_dedup_and_xlsx_download(client):
     assert duplicate['import_id'] == file['import_id'] and duplicate['status'] == 'duplicate'
     assert commit(client, duplicate).json()['inserted'] == 2
     assert client.get('/api/v1/uploaded-files?document_type=xlsx').json()['total'] == 2
+    cleared = client.request('DELETE', '/api/v1/maintenance/policies', json={
+        'confirmation': 'DELETE_ALL_POLICIES', 'expected_policy_count': 2,
+    })
+    assert cleared.status_code == 200, cleared.text
+    reuploaded = upload(client, data)
+    assert reuploaded['status'] == 'processed' and reuploaded['import_id'] != file['import_id']
+    assert commit(client, reuploaded).json()['inserted'] == 2
+    assert {row['fc_code'] for row in client.get('/api/v1/policies').json()['items']} == {'FC001', 'FC002'}
 
 
 @pytest.mark.integration

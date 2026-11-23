@@ -18,7 +18,7 @@ export default function RegisterBackupModal({ onClose, notify }: { onClose: () =
   const [selectionError, setSelectionError] = useState<Error | null>(null)
   const [confirmed, setConfirmed] = useState(false)
   const [replaceExisting, setReplaceExisting] = useState(false)
-  const [restartCodes, setRestartCodes] = useState(false)
+  const [restartCodes, setRestartCodes] = useState(true)
   const [confirmDeletion, setConfirmDeletion] = useState(false)
   const owner = workspace?.role === 'owner'
   const status = useQuery({ queryKey: ['register-backup-status'], queryFn: ({ signal }) => request<BackupStatus>('/api/v1/register-backups/status', token, { signal }), enabled: owner, retry: false })
@@ -32,11 +32,11 @@ export default function RegisterBackupModal({ onClose, notify }: { onClose: () =
   const preview = useMutation({ mutationFn: () => {
     const data = new FormData(); data.append('file', file!)
     return request<RegisterPreview>('/api/v1/register-backups/preview', token, { method: 'POST', body: data })
-  }, onSuccess: () => { setConfirmed(false); setReplaceExisting(false); setRestartCodes(false) } })
+  }, onSuccess: () => { setConfirmed(false); setReplaceExisting(false); setRestartCodes(true) } })
   const restore = useMutation({ mutationFn: () => {
     const data = new FormData(); data.append('file', file!); data.append('expected_sha256', preview.data!.sha256); data.append('confirmation', replaceExisting ? 'REPLACE_EXISTING_REGISTER' : 'RESTORE_EMPTY_REGISTER')
     if (replaceExisting) { data.append('replace_existing', 'true'); data.append('expected_register_revision', preview.data!.register_revision) }
-    if (restartCodes) data.append('restart_fc_codes', 'true')
+    data.append('restart_fc_codes', String(restartCodes))
     return request<{ restored_policies: number; restored_family_heads: number }>('/api/v1/register-backups/restore', token, { method: 'POST', body: data })
   }, retry: false, onSuccess: async result => {
     setConfirmDeletion(false)
@@ -46,7 +46,7 @@ export default function RegisterBackupModal({ onClose, notify }: { onClose: () =
   const busy = preview.isPending || restore.isPending || download.isPending
   const canRestore = preview.data?.can_restore || replaceExisting && !!preview.data?.register_revision
   function choose(incoming: File | null) {
-    preview.reset(); restore.reset(); setConfirmed(false); setReplaceExisting(false); setRestartCodes(false); setConfirmDeletion(false); setFile(null); setSelectionError(null)
+    preview.reset(); restore.reset(); setConfirmed(false); setReplaceExisting(false); setRestartCodes(true); setConfirmDeletion(false); setFile(null); setSelectionError(null)
     if (!incoming) return
     if (!incoming.name.toLowerCase().endsWith('.zip') || incoming.size > 16 * 1024 * 1024) {
       setSelectionError(new Error('Choose one PolicyAtlas backup ZIP, 16 MB or smaller.')); return

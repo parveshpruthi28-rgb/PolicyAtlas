@@ -324,6 +324,8 @@ behavior](docs/delete-all-files.md) before using it. No database migration is ne
 
 `DELETE /api/v1/maintenance/policies` permanently deletes **all** policy records,
 including archived records, and their `policy_metadata` and `policy_changes` rows.
+The current workspace's FC counter resets in the same transaction, so new or
+reuploaded policies start again at `FC001`. Other workspaces keep their counters.
 It requires the same approved-user bearer authentication as other private APIs.
 There is no frontend control or frontend call for this operation; it remains
 available in the backend API documentation. It does not introduce a separate

@@ -36,7 +36,7 @@ def archive_upload(client, content, headers=None, *, restore=False, sha=None, re
             "expected_sha256": sha or hashlib.sha256(content).hexdigest(),
             "confirmation": confirmation or ("REPLACE_EXISTING_REGISTER" if replace else "RESTORE_EMPTY_REGISTER"),
             **({"replace_existing": "true"} if replace else {}),
-            **({"restart_fc_codes": "true"} if restart else {}),
+            **({"restart_fc_codes": str(restart).lower()} if restart is not None else {}),
             **({"expected_register_revision": revision} if revision else {}),
         }
         if restore
@@ -156,7 +156,8 @@ def test_download_preview_and_restore_round_trip_all_values_and_family_counter(
 
 
 @pytest.mark.parametrize("replace", [False, True])
-def test_restart_fc_codes_preserves_families_heads_and_values(client, accounts, postgres_engine, replace):
+@pytest.mark.parametrize("restart", [True, None])
+def test_restart_fc_codes_preserves_families_heads_and_values(client, accounts, postgres_engine, replace, restart):
     seed_family(client, postgres_engine, accounts("alice"))
     assert client.post("/api/v1/policies", headers=accounts("alice"), json={"policy_number": "ARCHIVED_FAMILY"}).status_code == 201
     assert client.delete("/api/v1/policies/ARCHIVED_FAMILY?expected_version=1", headers=accounts("alice")).status_code == 200
@@ -170,7 +171,7 @@ def test_restart_fc_codes_preserves_families_heads_and_values(client, accounts, 
     reviewed = archive_upload(client, content, accounts("bob")).json()
     assert reviewed["fc_families"] == 2
     result = archive_upload(client, content, accounts("bob"), restore=True, replace=replace,
-                            revision=reviewed["register_revision"], restart=True)
+                            revision=reviewed["register_revision"], restart=restart)
     assert result.status_code == 200, result.text
     manifest, after = read_policy_register(client.get(BASE + "/download", headers=accounts("bob")).content)
     assert manifest["workspace"]["last_fc_number"] == 2
@@ -382,7 +383,7 @@ def test_invalid_archives_fail_preview_and_commit_without_partial_writes(
     assert archive_upload(client, content, restore=True).status_code == 409
     with postgres_engine.connect() as connection:
         assert (
-            connection.scalar(select(Workspace.last_fc_number).where(Workspace.id == own_id)) == 800
+            connection.scalar(select(Workspace.last_fc_number).where(Workspace.id == own_id)) == 0
         )
         assert connection.execute(select(Policy)).all() == []
 

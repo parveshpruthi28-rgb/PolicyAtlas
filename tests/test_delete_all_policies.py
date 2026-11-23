@@ -2,10 +2,19 @@ from concurrent.futures import ThreadPoolExecutor
 from time import monotonic, sleep
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import event, func, select, text
 from sqlalchemy.orm import Session
 
-from app.models import Import, ImportRow, Policy, PolicyChange, PolicyMetadata, UploadedFile
+from app.models import (
+    DEFAULT_WORKSPACE_ID,
+    Import,
+    ImportRow,
+    Policy,
+    PolicyChange,
+    PolicyMetadata,
+    UploadedFile,
+    Workspace,
+)
 from app.services import POLICY_WRITE_LOCK, lock_policy
 from tests.pdf_factory import example
 from tests.test_api import upload
@@ -50,7 +59,9 @@ def test_delete_all_removes_active_archived_and_dependents_retains_files(client,
     assert client.get("/api/v1/policies?include_archived=true").json()["total"] == 0
     assert client.get(f"/api/v1/uploaded-files/{uploaded['id']}/download").content.startswith(b"%PDF-")
     assert client.get(f"/api/v1/imports/{pending['import_id']}").status_code == 200
-    assert client.post("/api/v1/policies", json={"policy_number": "000000001"}).status_code == 201
+    assert client.post(f"/api/v1/imports/{pending['import_id']}/commit", json={}).status_code == 200
+    assert client.get("/api/v1/policies/000000002").json()["fc_code"] == "FC001"
+    assert client.post("/api/v1/policies", json={"policy_number": "000000001"}).json()["fc_code"] == "FC002"
 
 
 @pytest.mark.parametrize(
@@ -88,13 +99,37 @@ def test_delete_requires_auth_and_current_total(client, postgres_engine):
     assert counts(postgres_engine) == before
 
 
-def test_empty_table_can_be_cleared_without_error(client):
+def test_empty_table_can_be_cleared_without_error(client, postgres_engine):
+    with postgres_engine.begin() as connection:
+        connection.execute(text("UPDATE workspaces SET last_fc_number = 700 WHERE id = :id"), {"id": DEFAULT_WORKSPACE_ID})
     for _ in range(2):
         response = client.request("DELETE", ENDPOINT, json=delete_body(0))
         assert response.status_code == 200
         assert response.json() == {
             "deleted_policies": 0, "deleted_metadata": 0, "deleted_changes": 0
         }
+    assert client.post("/api/v1/policies", json={"policy_number": "FIRST"}).json()["fc_code"] == "FC001"
+
+
+def test_failed_counter_reset_rolls_back_deletion_and_counter(client, postgres_engine):
+    assert client.post("/api/v1/policies", json={"policy_number": "KEEP"}).status_code == 201
+    with postgres_engine.begin() as connection:
+        connection.execute(text("UPDATE workspaces SET last_fc_number = 700 WHERE id = :id"), {"id": DEFAULT_WORKSPACE_ID})
+    before = counts(postgres_engine)
+
+    def fail_after_reset(connection, cursor, statement, parameters, context, executemany):
+        if statement.startswith("UPDATE workspaces SET last_fc_number="):
+            raise RuntimeError("injected failure after counter reset")
+
+    event.listen(postgres_engine, "after_cursor_execute", fail_after_reset)
+    try:
+        assert client.request("DELETE", ENDPOINT, json=delete_body(1)).status_code == 500
+    finally:
+        event.remove(postgres_engine, "after_cursor_execute", fail_after_reset)
+    assert counts(postgres_engine) == before
+    with postgres_engine.connect() as connection:
+        assert connection.scalar(select(Workspace.last_fc_number).where(Workspace.id == DEFAULT_WORKSPACE_ID)) == 700
+    assert client.post("/api/v1/policies", json={"policy_number": "NEXT"}).json()["fc_code"] == "FC701"
 
 
 def test_future_policy_reference_rolls_back_every_deletion(client, postgres_engine):

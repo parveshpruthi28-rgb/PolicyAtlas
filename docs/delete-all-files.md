@@ -24,8 +24,10 @@ not limit this operation. A zero count disables deletion.
 policies, metadata, family heads, and change history, and requires typing
 `DELETE_ALL_POLICIES`. It keeps uploaded files and imports. To clear both the
 register and its uploads, complete both operations; each has its own confirmation.
-FC numbering is retained rather than reset. Neither option deletes the workspace
-or its user memberships.
+Deleting all policies also resets that workspace's FC numbering, so the next
+new or reuploaded policy receives `FC001`. Deleting uploaded files alone keeps
+FC assignments and numbering. Neither option deletes the workspace or its user
+memberships.
 
 The dialog loads a fresh total and sends it with the request. A changed count
 blocks deletion. After an error, **Refresh count and review again** clears the

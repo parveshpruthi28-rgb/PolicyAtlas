@@ -61,6 +61,7 @@ describe('Delete workspace data', () => {
     await waitFor(() => expect(modal.getByRole('status')).toHaveTextContent('12 policies'))
     expect(modal.getByText('Workspace: My private register')).toBeVisible()
     expect(modal.getByText(/including archived policies/)).toBeVisible()
+    expect(modal.getByText(/FC Code numbering resets/)).toHaveTextContent('starts at FC001')
     const button = modal.getByRole('button', { name: 'Permanently delete policies' })
     expect(button).toBeDisabled()
     await user.type(modal.getByLabelText('Deletion confirmation'), 'delete_all_policies')

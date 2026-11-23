@@ -422,6 +422,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         description=(
             "Workspace maintenance operation, available from the UI Actions menu. Permanently removes "
             "policies and their dependent metadata and change history in one transaction. "
+            "Resets this workspace's FC Code counter so new policies start at FC001. "
             "Uploaded PDFs, upload history, imports, and extracted import rows are retained. "
             "Requires normal bearer authentication, the literal confirmation DELETE_ALL_POLICIES, "
             "and the total from GET /api/v1/policies?include_archived=true&limit=1."

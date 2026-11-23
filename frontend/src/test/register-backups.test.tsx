@@ -54,26 +54,27 @@ it('requires preview and confirmation, restores the same ZIP, and refreshes the 
   await modal.findByText('Restore complete.')
   expect(restoreBody!.get('expected_sha256')).toBe(reviewed.sha256)
   expect(restoreBody!.get('confirmation')).toBe('RESTORE_EMPTY_REGISTER')
-  expect(restoreBody!.get('restart_fc_codes')).toBeNull()
+  expect(restoreBody!.get('restart_fc_codes')).toBe('true')
   expect(restoreBody!.get('file')).toBe(previewBody!.get('file'))
   const request = fetchMock.mock.calls.find(([path]) => path.endsWith('/register-backups/restore'))!
   expect((request[1].headers as Headers).get('X-Workspace-ID')).toBe('own-register')
   await waitFor(() => expect(fetchMock.mock.calls.filter(([path]) => path.includes('/policies?')).length).toBeGreaterThan(2))
 })
 
-it('renumbers families from FC001 when selected and requires acknowledgement after changing the option', async () => {
+it('defaults to renumbering and lets users explicitly keep saved codes with fresh acknowledgement', async () => {
   const { user, modal } = await openBackups()
   await reviewBackup(user, modal)
   const restart = modal.getByRole('checkbox', { name: 'Restart FC Codes from FC001' })
-  expect(restart).not.toBeChecked()
+  expect(restart).toBeChecked()
+  expect(modal.getByText(/4 families will be renumbered/)).toHaveTextContent('next new family will use FC005')
   await user.click(modal.getByRole('checkbox', { name: /^Restore all/ }))
   await user.click(restart)
   expect(modal.getByRole('button', { name: 'Restore policy register' })).toBeDisabled()
-  expect(modal.getByText(/4 families will be renumbered/)).toHaveTextContent('next new family will use FC005')
+  expect(modal.getByText(/Saved FC Codes and numbering are preserved/)).toBeVisible()
   await user.click(modal.getByRole('checkbox', { name: /^Restore all/ }))
   await user.click(modal.getByRole('button', { name: 'Restore policy register' }))
   await modal.findByText('Restore complete.')
-  expect(restoreBody!.get('restart_fc_codes')).toBe('true')
+  expect(restoreBody!.get('restart_fc_codes')).toBe('false')
 })
 
 it('keeps existing data unless replacement is chosen and a final deletion alert is confirmed', async () => {
@@ -83,7 +84,7 @@ it('keeps existing data unless replacement is chosen and a final deletion alert 
   expect(modal.getByRole('alert')).toHaveTextContent('empty policy register')
   expect(modal.getByRole('button', { name: 'Restore policy register' })).toBeDisabled()
   await user.click(modal.getByRole('checkbox', { name: 'Delete existing data before restoring' }))
-  await user.click(modal.getByRole('checkbox', { name: 'Restart FC Codes from FC001' }))
+  expect(modal.getByRole('checkbox', { name: 'Restart FC Codes from FC001' })).toBeChecked()
   expect(modal.getByRole('alert')).toHaveTextContent('20 existing policies (including 4 archived), 5 chosen family heads and 30 change history entries')
   expect(modal.getByRole('button', { name: 'Restore policy register' })).toBeDisabled()
   await user.click(modal.getByRole('checkbox', { name: /I understand/ }))

@@ -49,10 +49,13 @@ Each workspace has its own sequence. Codes grow beyond three digits
 workspace counter atomically; deleted or merged-away numbers are not automatically
 reused. Assigning `FC900` manually means the next automatic code is at least
 `FC901`. Failed transactions roll back both assignments and counters.
-For an intentional fresh numbering sequence when reuploading a register backup,
-select **Restart FC Codes from FC001** in the restore review. This renumbers
+**Actions → Delete all policies…** clears the entire register and resets its FC
+counter in the same transaction. New policies, including ordinary PDF or Excel
+reuploads, then start again at `FC001`. Archiving individual policies or deleting
+uploaded files alone keeps the counter. Other workspaces are unaffected.
+Register backup restores select **Restart FC Codes from FC001** by default. This renumbers
 families and resets the counter while preserving membership and chosen heads;
-see [ZIP restore](daily-register-backups.md#restore-a-register).
+clear the option to preserve saved codes. See [ZIP restore](daily-register-backups.md#restore-a-register).
 
 Migration **0009** changes FC Code from a unique policy reference to a shared
 family code. Existing policies with the same exact nonblank imported F Code

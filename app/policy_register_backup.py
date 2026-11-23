@@ -11,7 +11,7 @@ import json
 import re
 import zipfile
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import File, Form, HTTPException, Request, Response, UploadFile
@@ -325,7 +325,7 @@ def restart_family_codes(records):
     return len(codes)
 
 
-def restore_policy_register(engine, workspace_id, content, *, replace_existing=False, expected_register_revision=None, restart_fc_codes=False):
+def restore_policy_register(engine, workspace_id, content, *, replace_existing=False, expected_register_revision=None, restart_fc_codes=True):
     manifest, records = read_policy_register(content)
     family_count = restart_family_codes(records) if restart_fc_codes else None
     with engine.begin() as connection:
@@ -474,7 +474,9 @@ def register_policy_backup_routes(application):
         expected_sha256: Annotated[str, Form(pattern=r"^[0-9a-f]{64}$")],
         confirmation: Annotated[str, Form()],
         replace_existing: Annotated[bool, Form()] = False,
-        restart_fc_codes: Annotated[bool, Form()] = False,
+        # Missing boolean form fields are treated as unchecked by FastAPI.
+        # String choices preserve the restart default for older upload clients.
+        restart_fc_codes: Annotated[Literal["true", "false"], Form()] = "true",
         expected_register_revision: Annotated[str | None, Form(pattern=r"^[0-9a-f]{64}$")] = None,
     ):
         owner_only(workspace)
@@ -489,7 +491,7 @@ def register_policy_backup_routes(application):
             manifest = restore_policy_register(
                 request.app.state.engine, workspace.id, content,
                 replace_existing=replace_existing, expected_register_revision=expected_register_revision,
-                restart_fc_codes=restart_fc_codes,
+                restart_fc_codes=restart_fc_codes == "true",
             )
             return {
                 "restored_policies": manifest["tables"]["policies"]["rows"],

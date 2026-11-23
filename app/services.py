@@ -3,7 +3,7 @@ from collections import Counter
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session, object_session
 
 from app.address_parser import PARSER_VERSION as ADDRESS_PARSER_VERSION
@@ -28,6 +28,7 @@ from app.models import (
     PolicyChange,
     PolicyMetadata,
     UploadedFile,
+    Workspace,
     new_id,
     now,
 )
@@ -159,6 +160,11 @@ def delete_all_policies(session: Session, request: DeleteAllPoliciesRequest) -> 
     changes = session.execute(delete(PolicyChange)).rowcount
     metadata = session.execute(delete(PolicyMetadata)).rowcount
     policies = session.execute(delete(Policy)).rowcount
+    # Reset only the cleared register, under the same write lock and transaction
+    # as deletion. The next manual policy or committed import starts at FC001.
+    session.execute(
+        update(Workspace).where(Workspace.id == session.workspace_id).values(last_fc_number=0)
+    )
     session.commit()
     return {
         "deleted_policies": policies,
