@@ -46,7 +46,10 @@ async function openWorkspace() {
 describe('Policy workspace', () => {
   it('opens the account register directly without workspace or member controls', async () => {
     await openWorkspace()
-    expect(screen.getByText('Your policy register')).toBeVisible()
+    expect(screen.getAllByText('My workspace')[0]).toBeVisible()
+    expect(screen.queryByText('A CLEARER PICTURE')).not.toBeInTheDocument()
+    expect(screen.queryByText('Your policy register')).not.toBeInTheDocument()
+    expect(screen.queryByText('Private · Policy management')).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Workspace' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /new workspace|create workspace|members/i })).not.toBeInTheDocument()
     expect(screen.queryByText('Workspace owner')).not.toBeInTheDocument()

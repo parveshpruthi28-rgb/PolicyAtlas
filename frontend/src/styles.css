@@ -49,6 +49,19 @@
 .register-backup-body { display: grid; gap: 1.25rem; }
 .register-backup-body h3 { margin: 0 0 .5rem; }
 .register-backup-body section { display: grid; gap: .65rem; }
+.sidebar .brand small { display: none; }
+.sidebar .brand { padding-bottom: 24px; }
+.sidebar .workspace-label { margin-bottom: 24px; padding: 12px 10px; background: #f5f7f0; border-color: #e3e8dd; white-space: normal; }
+.workspace-label > strong { min-width: 0; font-size: 12px; line-height: 1.5; font-weight: 600; overflow-wrap: anywhere; }
+.workspace-avatar { font-family: inherit; font-size: 11px; font-weight: 600; }
+.workspace-main .page-heading { margin-bottom: 22px; }
+.workspace-main .page-heading h1 { margin: 0; font-size: 32px; letter-spacing: -.7px; }
+.workspace-main .page-actions { padding-top: 0; flex-wrap: wrap; }
+.page-actions > .icon-button { align-self: center; }
+.workspace-main .agency-bar { padding: 0; border: 0; background: transparent; justify-content: flex-end; gap: 12px; margin-bottom: 20px; }
+.agency-scope-note { margin-right: auto; font-size: 12px; color: #859079; }
+.workspace-main .page-footer { justify-content: flex-end; }
+@media(max-width:700px) { .sidebar .workspace-label { display: flex; margin-bottom: 12px; padding: 8px 10px; } .workspace-main .page-heading h1 { font-size: 28px; } .workspace-main .agency-bar { align-items: stretch; } }
 .metric-link { text-align: left; color: inherit; font: inherit; cursor: pointer; }
 .metric-link:hover { border-color: #b9cbae; }
 .metric-link:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
