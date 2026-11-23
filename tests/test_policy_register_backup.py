@@ -27,7 +27,7 @@ BASE = "/api/v1/register-backups"
 pytestmark = pytest.mark.integration
 
 
-def archive_upload(client, content, headers=None, *, restore=False, sha=None, replace=False, revision=None, confirmation=None):
+def archive_upload(client, content, headers=None, *, restore=False, sha=None, replace=False, revision=None, confirmation=None, restart=False):
     return client.post(
         BASE + ("/restore" if restore else "/preview"),
         headers=headers,
@@ -36,6 +36,7 @@ def archive_upload(client, content, headers=None, *, restore=False, sha=None, re
             "expected_sha256": sha or hashlib.sha256(content).hexdigest(),
             "confirmation": confirmation or ("REPLACE_EXISTING_REGISTER" if replace else "RESTORE_EMPTY_REGISTER"),
             **({"replace_existing": "true"} if replace else {}),
+            **({"restart_fc_codes": "true"} if restart else {}),
             **({"expected_register_revision": revision} if revision else {}),
         }
         if restore
@@ -154,6 +155,47 @@ def test_download_preview_and_restore_round_trip_all_values_and_family_counter(
     assert source != target
 
 
+@pytest.mark.parametrize("replace", [False, True])
+def test_restart_fc_codes_preserves_families_heads_and_values(client, accounts, postgres_engine, replace):
+    seed_family(client, postgres_engine, accounts("alice"))
+    assert client.post("/api/v1/policies", headers=accounts("alice"), json={"policy_number": "ARCHIVED_FAMILY"}).status_code == 201
+    assert client.delete("/api/v1/policies/ARCHIVED_FAMILY?expected_version=1", headers=accounts("alice")).status_code == 200
+    target_id = workspace(client, accounts, "bob")
+    if replace:
+        seed_family(client, postgres_engine, accounts("bob"))
+    with postgres_engine.begin() as connection:
+        connection.execute(update(Workspace).where(Workspace.id == target_id).values(last_fc_number=900))
+    content = client.get(BASE + "/download", headers=accounts("alice")).content
+    _, before = read_policy_register(content)
+    reviewed = archive_upload(client, content, accounts("bob")).json()
+    assert reviewed["fc_families"] == 2
+    result = archive_upload(client, content, accounts("bob"), restore=True, replace=replace,
+                            revision=reviewed["register_revision"], restart=True)
+    assert result.status_code == 200, result.text
+    manifest, after = read_policy_register(client.get(BASE + "/download", headers=accounts("bob")).content)
+    assert manifest["workspace"]["last_fc_number"] == 2
+    assert after["policies"] == before["policies"]
+    assert {row["policy_number"]: row["fc_code"] for row in after["policy_metadata"]} == {
+        "000001": "FC001", "000002": "FC001", "000003": "FC001", "ARCHIVED_FAMILY": "FC002",
+    }
+    for original, restored in zip(before["policy_metadata"], after["policy_metadata"], strict=True):
+        assert {k: v for k, v in original.items() if k != "fc_code"} == {k: v for k, v in restored.items() if k != "fc_code"}
+    head = after["families"][0]
+    assert head == {**before["families"][0], "f_code": "FC001", "f_code_key": hashlib.sha256(b"FC001").hexdigest()}
+    assert client.post("/api/v1/policies", headers=accounts("bob"), json={"policy_number": "NEXT"}).json()["fc_code"] == "FC003"
+    assert read_policy_register(client.get(BASE + "/download", headers=accounts("alice")).content)[1] == before
+
+
+def test_restart_empty_backup_resets_counter(client, accounts, postgres_engine):
+    content = client.get(BASE + "/download", headers=accounts("alice")).content
+    seed_family(client, postgres_engine, accounts("bob"))
+    reviewed = archive_upload(client, content, accounts("bob")).json()
+    result = archive_upload(client, content, accounts("bob"), restore=True, replace=True,
+                            revision=reviewed["register_revision"], restart=True)
+    assert result.status_code == 200, result.text
+    assert client.post("/api/v1/policies", headers=accounts("bob"), json={"policy_number": "FIRST"}).json()["fc_code"] == "FC001"
+
+
 def test_restore_rechecks_emptiness_and_review_hash_and_never_overwrites(client):
     content = client.get(BASE + "/download").content
     preview = archive_upload(client, content).json()
@@ -236,7 +278,8 @@ def test_replacement_validates_zip_and_hash_before_deleting_anything(client, pos
     assert read_policy_register(client.get(BASE + '/download').content)[1] == before
 
 
-def test_replacement_rolls_back_deletion_and_restoration_when_insert_fails(client, postgres_engine):
+@pytest.mark.parametrize("restart", [False, True])
+def test_replacement_rolls_back_deletion_and_restoration_when_insert_fails(client, postgres_engine, restart):
     seed_family(client, postgres_engine)
     content = client.get(BASE + '/download').content
     reviewed = archive_upload(client, content).json()
@@ -249,12 +292,13 @@ def test_replacement_rolls_back_deletion_and_restoration_when_insert_fails(clien
 
     event.listen(postgres_engine, 'before_cursor_execute', fail)
     try:
-        result = archive_upload(client, content, restore=True, replace=True, revision=reviewed['register_revision'])
+        result = archive_upload(client, content, restore=True, replace=True, revision=reviewed['register_revision'], restart=restart)
         assert result.status_code == 500
     finally:
         event.remove(postgres_engine, 'before_cursor_execute', fail)
     assert read_policy_register(client.get(BASE + '/download').content)[1] == before
     assert client.get('/api/v1/policies/000001/history').json() == history
+    assert read_policy_register(client.get(BASE + '/download').content)[0]['workspace']['last_fc_number'] == 800
 
 
 def test_only_one_concurrent_replacement_can_commit(client, postgres_engine):
@@ -596,7 +640,8 @@ def test_restore_rejects_schema_mismatch_bad_zip_and_upload_limits(client, monke
     assert archive_upload(client, content).status_code == 413
 
 
-def test_pre_uppercase_zip_restores_head_and_shared_fc_codes(client, accounts, postgres_engine):
+@pytest.mark.parametrize("restart", [False, True])
+def test_pre_uppercase_zip_restores_head_and_shared_fc_codes(client, accounts, postgres_engine, restart):
     seed_family(client, postgres_engine, accounts("alice"))
     content = client.get(BASE + "/download", headers=accounts("alice")).content
 
@@ -616,13 +661,18 @@ def test_pre_uppercase_zip_restores_head_and_shared_fc_codes(client, accounts, p
     older = change_archive(older, manifest_change=lambda manifest, files: manifest.update(migration_heads=["0011"]))
     preview = archive_upload(client, older, accounts("bob"))
     assert preview.status_code == 200, preview.text
-    restored = archive_upload(client, older, accounts("bob"), restore=True, sha=preview.json()["sha256"])
+    restored = archive_upload(client, older, accounts("bob"), restore=True, sha=preview.json()["sha256"], restart=restart)
     assert restored.status_code == 200, restored.text
     _, original = read_policy_register(content)
+    code = "FC001" if restart else "FC042"
+    if restart:
+        for row in original["policy_metadata"]:
+            row["fc_code"] = code
+        original["families"][0].update(f_code=code, f_code_key=hashlib.sha256(code.encode()).hexdigest())
     _, recovered = read_policy_register(client.get(BASE + "/download", headers=accounts("bob")).content)
     assert recovered == original
-    assert {row["fc_code"] for row in recovered["policy_metadata"]} == {"FC042"}
-    assert recovered["families"][0]["f_code"] == "FC042"
+    assert {row["fc_code"] for row in recovered["policy_metadata"]} == {code}
+    assert recovered["families"][0]["f_code"] == code
 
 
 def test_singleton_backup_recomputes_automatic_head_without_a_saved_head_row(client, accounts):

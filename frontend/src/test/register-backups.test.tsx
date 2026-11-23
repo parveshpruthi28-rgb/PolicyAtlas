@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import App from '../App'
 
 const response = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
-const reviewed = { sha256: 'a'.repeat(64), created_at: '2026-11-20T00:00:00Z', source_workspace: 'Original register', source_workspace_id: 'source-id', target_workspace: 'My register', policies: 12, archived: 2, family_heads: 3, can_restore: true, reason: null as string | null, excluded: [], existing_policies: 0, existing_archived: 0, existing_family_heads: 0, existing_changes: 0, register_revision: 'b'.repeat(64) }
+const reviewed = { sha256: 'a'.repeat(64), created_at: '2026-11-20T00:00:00Z', source_workspace: 'Original register', source_workspace_id: 'source-id', target_workspace: 'My register', policies: 12, archived: 2, family_heads: 3, fc_families: 4, can_restore: true, reason: null as string | null, excluded: [], existing_policies: 0, existing_archived: 0, existing_family_heads: 0, existing_changes: 0, register_revision: 'b'.repeat(64) }
 let previewResult: typeof reviewed
 let restoreBody: FormData | undefined
 let previewBody: FormData | undefined
@@ -49,15 +49,31 @@ it('requires preview and confirmation, restores the same ZIP, and refreshes the 
   expect(modal.getByText(/2 archived · 3 chosen family heads/)).toBeVisible()
   expect(modal.getByRole('button', { name: 'Restore policy register' })).toBeDisabled()
   expect(restoreBody).toBeUndefined()
-  await user.click(modal.getByRole('checkbox'))
+  await user.click(modal.getByRole('checkbox', { name: /^Restore all/ }))
   await user.click(modal.getByRole('button', { name: 'Restore policy register' }))
   await modal.findByText('Restore complete.')
   expect(restoreBody!.get('expected_sha256')).toBe(reviewed.sha256)
   expect(restoreBody!.get('confirmation')).toBe('RESTORE_EMPTY_REGISTER')
+  expect(restoreBody!.get('restart_fc_codes')).toBeNull()
   expect(restoreBody!.get('file')).toBe(previewBody!.get('file'))
   const request = fetchMock.mock.calls.find(([path]) => path.endsWith('/register-backups/restore'))!
   expect((request[1].headers as Headers).get('X-Workspace-ID')).toBe('own-register')
   await waitFor(() => expect(fetchMock.mock.calls.filter(([path]) => path.includes('/policies?')).length).toBeGreaterThan(2))
+})
+
+it('renumbers families from FC001 when selected and requires acknowledgement after changing the option', async () => {
+  const { user, modal } = await openBackups()
+  await reviewBackup(user, modal)
+  const restart = modal.getByRole('checkbox', { name: 'Restart FC Codes from FC001' })
+  expect(restart).not.toBeChecked()
+  await user.click(modal.getByRole('checkbox', { name: /^Restore all/ }))
+  await user.click(restart)
+  expect(modal.getByRole('button', { name: 'Restore policy register' })).toBeDisabled()
+  expect(modal.getByText(/4 families will be renumbered/)).toHaveTextContent('next new family will use FC005')
+  await user.click(modal.getByRole('checkbox', { name: /^Restore all/ }))
+  await user.click(modal.getByRole('button', { name: 'Restore policy register' }))
+  await modal.findByText('Restore complete.')
+  expect(restoreBody!.get('restart_fc_codes')).toBe('true')
 })
 
 it('keeps existing data unless replacement is chosen and a final deletion alert is confirmed', async () => {
@@ -67,6 +83,7 @@ it('keeps existing data unless replacement is chosen and a final deletion alert 
   expect(modal.getByRole('alert')).toHaveTextContent('empty policy register')
   expect(modal.getByRole('button', { name: 'Restore policy register' })).toBeDisabled()
   await user.click(modal.getByRole('checkbox', { name: 'Delete existing data before restoring' }))
+  await user.click(modal.getByRole('checkbox', { name: 'Restart FC Codes from FC001' }))
   expect(modal.getByRole('alert')).toHaveTextContent('20 existing policies (including 4 archived), 5 chosen family heads and 30 change history entries')
   expect(modal.getByRole('button', { name: 'Restore policy register' })).toBeDisabled()
   await user.click(modal.getByRole('checkbox', { name: /I understand/ }))
@@ -74,6 +91,7 @@ it('keeps existing data unless replacement is chosen and a final deletion alert 
   const warning = within(screen.getByRole('dialog', { name: 'Delete existing data and restore backup?' }))
   expect(warning.getByRole('alert')).toHaveTextContent('20 existing policies')
   expect(warning.getByRole('alert')).toHaveTextContent('daily.zip')
+  expect(warning.getByText(/FC Codes will restart from FC001/)).toBeVisible()
   expect(restoreBody).toBeUndefined()
   await user.click(warning.getByRole('button', { name: 'Cancel' }))
   expect(restoreBody).toBeUndefined()
@@ -81,6 +99,7 @@ it('keeps existing data unless replacement is chosen and a final deletion alert 
   await user.click(within(screen.getByRole('dialog', { name: 'Delete existing data and restore backup?' })).getByRole('button', { name: 'Delete data and restore backup' }))
   await modal.findByText('Restore complete.')
   expect(restoreBody!.get('replace_existing')).toBe('true')
+  expect(restoreBody!.get('restart_fc_codes')).toBe('true')
   expect(restoreBody!.get('confirmation')).toBe('REPLACE_EXISTING_REGISTER')
   expect(restoreBody!.get('expected_register_revision')).toBe(reviewed.register_revision)
   expect(restoreBody!.get('expected_sha256')).toBe(reviewed.sha256)
@@ -108,22 +127,22 @@ it('requires a new review after a failed restore', async () => {
   restoreError = true
   const { user, modal } = await openBackups()
   await reviewBackup(user, modal)
-  await user.click(modal.getByRole('checkbox'))
+  await user.click(modal.getByRole('checkbox', { name: /^Restore all/ }))
   await user.click(modal.getByRole('button', { name: 'Restore policy register' }))
   await modal.findByText('Register changed. Review again.')
-  expect(modal.getByRole('checkbox')).not.toBeChecked()
+  expect(modal.getByRole('checkbox', { name: /^Restore all/ })).not.toBeChecked()
   expect(modal.getByRole('button', { name: 'Restore policy register' })).toBeDisabled()
   restoreError = false
   await user.click(modal.getByRole('button', { name: 'Review backup' }))
   await waitFor(() => expect(modal.queryByText('Register changed. Review again.')).not.toBeInTheDocument())
-  await user.click(modal.getByRole('checkbox'))
+  await user.click(modal.getByRole('checkbox', { name: /^Restore all/ }))
   expect(modal.getByRole('button', { name: 'Restore policy register' })).toBeEnabled()
 })
 
 it('invalidates the preview when another file is selected and rejects oversized files', async () => {
   const { user, modal } = await openBackups()
   await reviewBackup(user, modal)
-  await user.click(modal.getByRole('checkbox'))
+  await user.click(modal.getByRole('checkbox', { name: /^Restore all/ }))
   await user.upload(modal.getByLabelText('Choose backup ZIP'), new File(['other'], 'other.zip'))
   expect(modal.queryByLabelText('Restore preview')).not.toBeInTheDocument()
   expect(modal.getByRole('button', { name: 'Restore policy register' })).toBeDisabled()

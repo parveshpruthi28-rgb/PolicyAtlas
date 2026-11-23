@@ -313,8 +313,21 @@ def register_revision(connection, workspace_id):
     return digest.hexdigest()
 
 
-def restore_policy_register(engine, workspace_id, content, *, replace_existing=False, expected_register_revision=None):
+def restart_family_codes(records):
+    """Compact validated family assignments without changing membership or heads."""
+    codes = sorted({row["fc_code"] for row in records["policy_metadata"]}, key=lambda code: (valid_fc(code), code))
+    replacements = {code: f"FC{number:03d}" for number, code in enumerate(codes, 1)}
+    for row in records["policy_metadata"]:
+        row["fc_code"] = replacements[row["fc_code"]]
+    for row in records["families"]:
+        row["f_code"] = replacements[row["f_code"]]
+        row["f_code_key"] = hashlib.sha256(row["f_code"].encode()).hexdigest()
+    return len(codes)
+
+
+def restore_policy_register(engine, workspace_id, content, *, replace_existing=False, expected_register_revision=None, restart_fc_codes=False):
     manifest, records = read_policy_register(content)
+    family_count = restart_family_codes(records) if restart_fc_codes else None
     with engine.begin() as connection:
         connection.execute(text("SET LOCAL row_security = off"))
         connection.execute(text("SET LOCAL lock_timeout = '30s'"))
@@ -357,7 +370,7 @@ def restore_policy_register(engine, workspace_id, content, *, replace_existing=F
             update(Workspace)
             .where(Workspace.id == workspace_id)
             .values(
-                last_fc_number=func.greatest(
+                last_fc_number=family_count if restart_fc_codes else func.greatest(
                     Workspace.last_fc_number, manifest["workspace"]["last_fc_number"]
                 )
             )
@@ -438,6 +451,7 @@ def register_policy_backup_routes(application):
                 "policies": len(records["policies"]),
                 "archived": archived,
                 "family_heads": len(records["families"]),
+                "fc_families": len({row["fc_code"] for row in records["policy_metadata"]}),
                 "existing_policies": counts["policies"],
                 "existing_archived": existing_archived,
                 "existing_family_heads": counts["families"],
@@ -460,6 +474,7 @@ def register_policy_backup_routes(application):
         expected_sha256: Annotated[str, Form(pattern=r"^[0-9a-f]{64}$")],
         confirmation: Annotated[str, Form()],
         replace_existing: Annotated[bool, Form()] = False,
+        restart_fc_codes: Annotated[bool, Form()] = False,
         expected_register_revision: Annotated[str | None, Form(pattern=r"^[0-9a-f]{64}$")] = None,
     ):
         owner_only(workspace)
@@ -474,6 +489,7 @@ def register_policy_backup_routes(application):
             manifest = restore_policy_register(
                 request.app.state.engine, workspace.id, content,
                 replace_existing=replace_existing, expected_register_revision=expected_register_revision,
+                restart_fc_codes=restart_fc_codes,
             )
             return {
                 "restored_policies": manifest["tables"]["policies"]["rows"],

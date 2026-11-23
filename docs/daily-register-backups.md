@@ -52,6 +52,10 @@ are different formats and cannot be uploaded through this restore action.
 2. Open **Policy register backups**, choose the ZIP directly and click **Review backup**.
 3. Check its source workspace, date, policy count, archived count and family-head
    count, and the destination register.
+   To renumber existing families, select **Restart FC Codes from FC001**. Families
+   receive uppercase codes in saved FC number order (`FC001`, `FC002`, …).
+   Members (including archived policies) and chosen heads stay together. The
+   review shows the next code that a newly added family will receive.
 4. If the destination is empty, select the confirmation checkbox and click
    **Restore policy register**.
 5. To replace a nonempty register, choose **Delete existing data before restoring**.
@@ -80,10 +84,15 @@ the deletion too, preserving the previous register and change history;
 simultaneous restores cannot both commit. If the response is interrupted, refresh
 the register and review again before retrying.
 
-Saved FC assignments and family heads are preserved. Future allocations continue
+By default, saved FC assignments and family heads are preserved. Future allocations continue
 above both the backed-up FC counter and any larger counter already used by the
-destination; clearing a register never makes old FC numbers reusable. An empty
+destination. An empty
 fresh destination therefore continues at the source's next FC number.
+Selecting **Restart FC Codes from FC001** explicitly resets assignments and the
+destination counter to the restored family count. For example, restoring two
+families assigns `FC001` and `FC002`; the next new family receives `FC003`.
+An empty backup resets the counter to zero, so the next family receives `FC001`.
+The original backup ZIP is unchanged.
 
 Limits are **16 MiB ZIP**, **64 MiB expanded**, and **25,000 policies**. Export
 fails explicitly rather than truncating an oversized register. ZIP paths are
@@ -164,6 +173,8 @@ The folder search uses Google's documented [parent and app-property queries](htt
   `confirmation=RESTORE_EMPTY_REGISTER` for an empty register. Replacement requires
   `replace_existing=true`, `confirmation=REPLACE_EXISTING_REGISTER` and
   `expected_register_revision` from the preview. Replacement is off by default.
+  Optional `restart_fc_codes=true` renumbers restored families from `FC001` and
+  resets the destination counter; it is off by default.
 
 All endpoints require normal authentication and ownership of the personal register.
 They do not accept a destination workspace selector.

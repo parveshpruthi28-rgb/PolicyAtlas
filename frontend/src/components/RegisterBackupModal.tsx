@@ -8,7 +8,7 @@ import { ErrorNotice, Loading, Modal } from './ui'
 
 type BackupStatus = { last_attempt_at: string | null; last_success_at: string | null; status: string | null; error_message: string | null }
 type Preview = { sha256: string; created_at: string; source_workspace: string; source_workspace_id: string; target_workspace: string; policies: number; archived: number; family_heads: number; can_restore: boolean; reason: string | null; excluded: string[] }
-type RegisterPreview = Preview & { existing_policies: number; existing_archived: number; existing_family_heads: number; existing_changes: number; register_revision: string }
+type RegisterPreview = Preview & { fc_families: number; existing_policies: number; existing_archived: number; existing_family_heads: number; existing_changes: number; register_revision: string }
 
 export default function RegisterBackupModal({ onClose, notify }: { onClose: () => void; notify: (value: string) => void }) {
   const { token } = useAuth()
@@ -18,6 +18,7 @@ export default function RegisterBackupModal({ onClose, notify }: { onClose: () =
   const [selectionError, setSelectionError] = useState<Error | null>(null)
   const [confirmed, setConfirmed] = useState(false)
   const [replaceExisting, setReplaceExisting] = useState(false)
+  const [restartCodes, setRestartCodes] = useState(false)
   const [confirmDeletion, setConfirmDeletion] = useState(false)
   const owner = workspace?.role === 'owner'
   const status = useQuery({ queryKey: ['register-backup-status'], queryFn: ({ signal }) => request<BackupStatus>('/api/v1/register-backups/status', token, { signal }), enabled: owner, retry: false })
@@ -31,10 +32,11 @@ export default function RegisterBackupModal({ onClose, notify }: { onClose: () =
   const preview = useMutation({ mutationFn: () => {
     const data = new FormData(); data.append('file', file!)
     return request<RegisterPreview>('/api/v1/register-backups/preview', token, { method: 'POST', body: data })
-  }, onSuccess: () => { setConfirmed(false); setReplaceExisting(false) } })
+  }, onSuccess: () => { setConfirmed(false); setReplaceExisting(false); setRestartCodes(false) } })
   const restore = useMutation({ mutationFn: () => {
     const data = new FormData(); data.append('file', file!); data.append('expected_sha256', preview.data!.sha256); data.append('confirmation', replaceExisting ? 'REPLACE_EXISTING_REGISTER' : 'RESTORE_EMPTY_REGISTER')
     if (replaceExisting) { data.append('replace_existing', 'true'); data.append('expected_register_revision', preview.data!.register_revision) }
+    if (restartCodes) data.append('restart_fc_codes', 'true')
     return request<{ restored_policies: number; restored_family_heads: number }>('/api/v1/register-backups/restore', token, { method: 'POST', body: data })
   }, retry: false, onSuccess: async result => {
     setConfirmDeletion(false)
@@ -44,7 +46,7 @@ export default function RegisterBackupModal({ onClose, notify }: { onClose: () =
   const busy = preview.isPending || restore.isPending || download.isPending
   const canRestore = preview.data?.can_restore || replaceExisting && !!preview.data?.register_revision
   function choose(incoming: File | null) {
-    preview.reset(); restore.reset(); setConfirmed(false); setReplaceExisting(false); setConfirmDeletion(false); setFile(null); setSelectionError(null)
+    preview.reset(); restore.reset(); setConfirmed(false); setReplaceExisting(false); setRestartCodes(false); setConfirmDeletion(false); setFile(null); setSelectionError(null)
     if (!incoming) return
     if (!incoming.name.toLowerCase().endsWith('.zip') || incoming.size > 16 * 1024 * 1024) {
       setSelectionError(new Error('Choose one PolicyAtlas backup ZIP, 16 MB or smaller.')); return
@@ -74,6 +76,8 @@ export default function RegisterBackupModal({ onClose, notify }: { onClose: () =
             <p><strong>{preview.data.policies} policies</strong> · {preview.data.archived} archived · {preview.data.family_heads} chosen family heads</p>
             <p>Backup from {preview.data.source_workspace} ({preview.data.source_workspace_id}), created {timestamp(preview.data.created_at)}.</p>
             <p>Restore into: <strong>{preview.data.target_workspace}</strong></p>
+            <label className="backup-confirmation"><input type="checkbox" checked={restartCodes} disabled={busy} onChange={event => { setRestartCodes(event.target.checked); setConfirmed(false) }} />Restart FC Codes from FC001</label>
+            <p className="subtle">{restartCodes ? `${preview.data.fc_families} families will be renumbered in saved FC number order as FC001, FC002, …, including archived members. Family members and chosen heads stay together. The next new family will use FC${String(preview.data.fc_families + 1).padStart(3, '0')}.` : 'Saved FC Codes and numbering are preserved. All restored FC Codes use uppercase.'}</p>
             {!preview.data.can_restore && !!preview.data.register_revision && <>
               <label className="backup-confirmation"><input type="checkbox" checked={replaceExisting} disabled={busy} onChange={event => { setReplaceExisting(event.target.checked); setConfirmed(false) }} />Delete existing data before restoring</label>
               {replaceExisting && <p role="alert">This will permanently delete {preview.data.existing_policies} existing policies (including {preview.data.existing_archived} archived), {preview.data.existing_family_heads} chosen family heads and {preview.data.existing_changes} change history entries from {preview.data.target_workspace}, then restore this backup. Uploaded documents, import records and accounts stay in place.</p>}
@@ -89,7 +93,7 @@ export default function RegisterBackupModal({ onClose, notify }: { onClose: () =
       {!restore.isSuccess && <button className={`button ${replaceExisting ? 'button-danger' : 'button-primary'}`} disabled={!owner || busy || !file || !canRestore || !confirmed || restore.isError} onClick={() => replaceExisting ? setConfirmDeletion(true) : restore.mutate()}>{restore.isPending ? 'Restoring…' : 'Restore policy register'}</button>}
     </div>
     {confirmDeletion && preview.data && <Modal title="Delete existing data and restore backup?" description="The existing register data will be permanently deleted after you confirm." onClose={() => { if (!restore.isPending) setConfirmDeletion(false) }}>
-      <div className="modal-body"><p role="alert">Delete <strong>{preview.data.existing_policies} existing policies</strong> (including {preview.data.existing_archived} archived), {preview.data.existing_family_heads} chosen family heads and {preview.data.existing_changes} change history entries from <strong>{preview.data.target_workspace}</strong>, then restore <strong>{preview.data.policies} policies</strong> from <strong>{file?.name}</strong>?</p><p className="subtle">This cannot be undone here. You can cancel and download the current register first. Uploaded documents, import records and accounts stay in place. If restoration fails, your current register is kept.</p></div>
+      <div className="modal-body"><p role="alert">Delete <strong>{preview.data.existing_policies} existing policies</strong> (including {preview.data.existing_archived} archived), {preview.data.existing_family_heads} chosen family heads and {preview.data.existing_changes} change history entries from <strong>{preview.data.target_workspace}</strong>, then restore <strong>{preview.data.policies} policies</strong> from <strong>{file?.name}</strong>?</p>{restartCodes && <p>FC Codes will restart from FC001. Family members and chosen heads stay together.</p>}<p className="subtle">This cannot be undone here. You can cancel and download the current register first. Uploaded documents, import records and accounts stay in place. If restoration fails, your current register is kept.</p></div>
       <div className="modal-footer"><button className="button" disabled={restore.isPending} onClick={() => setConfirmDeletion(false)}>Cancel</button><button className="button button-danger" disabled={restore.isPending} onClick={() => restore.mutate()}>{restore.isPending ? 'Restoring…' : 'Delete data and restore backup'}</button></div>
     </Modal>}
   </Modal>

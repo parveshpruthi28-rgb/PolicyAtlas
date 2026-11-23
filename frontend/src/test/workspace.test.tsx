@@ -7,7 +7,7 @@ import { emptyValues, type ImportRow, type Policy, type UploadedFile } from '../
 import { validateFiles } from '../components/UploadModal'
 
 const record: Policy = {
-  values: { ...emptyValues(), policy_number: '000123', policy_holder: 'Asha Sample', mode: 'YLY', total_premium: '00123.00', mobile: '0012345678', fup_date: '01/02/2027' },
+  values: { ...emptyValues(), policy_number: '000123', policy_holder: 'Asha Sample', mode: 'YLY', total_premium: '00123.00', mobile: '0012345678', address: '12 Green Lane\nSample Town', fup_date: '01/02/2027' },
   metadata: { version: 7, created_at: '2026-10-01T10:00:00Z', updated_at: '2026-10-01T10:00:00Z', deleted_at: null, last_import_id: null },
 }
 const uploaded: UploadedFile = { id: 'file-1', original_filename: 'statement.pdf', uploaded_at: '2026-10-01T10:00:00Z', byte_size: 1000, status: 'processed', error_message: null, duplicate_of_id: null, import_id: 'import-1', has_original: true, uploaded_by: 'test' }
@@ -49,6 +49,10 @@ describe('Policy workspace', () => {
     expect(screen.queryByRole('combobox', { name: 'Workspace' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /new workspace|create workspace|members/i })).not.toBeInTheDocument()
     expect(screen.queryByText('Workspace owner')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('columnheader').map(header => header.textContent)).toEqual(['FC Code', 'Policy number', 'Policyholder', 'Date of birth', 'Commencement date', 'PT/PPT', 'FUP date', 'Sum assured', 'Payment mode', 'Premium', 'Status', ''])
+    const contact = screen.getByRole('row', { name: 'Contact details for policy 000123' })
+    expect(contact).toHaveTextContent('12 Green Lane Sample Town')
+    expect(contact).toHaveTextContent('Mobile0012345678')
     const calls = fetchMock.mock.calls.filter(([url]) => !url.endsWith('/workspaces'))
     expect(calls.length).toBeGreaterThan(0)
     expect(calls.every(([, init]) => new Headers(init.headers).get('X-Workspace-ID') === 'workspace-a')).toBe(true)
