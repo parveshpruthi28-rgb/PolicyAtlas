@@ -44,13 +44,13 @@ def test_pdf_downloads_every_filtered_policy_beyond_pagination(client, postgres_
     create(client, "NO_DATE", "", agent_code="0007")
     pages = report(client, agent_code="0007", limit=1, offset=100)
     assert len(pages) > 1
-    rows = [line.split()[0] for page in pages for line in page.splitlines() if line[:6].isdigit()]
+    rows = [word for page in pages for word in page.split() if word.isdigit() and len(word) == 6]
     assert rows == [row["policy_number"] for row in values]
     assert "All 205 matching policies" in pages[0] and "Agent code 0007" in pages[0]
     assert "1 policies with unavailable FUP dates excluded" in pages[0]
     for index, page in enumerate(pages, 1):
         assert f"Page {index} of {len(pages)}" in page
-        assert "Policy number" in page
+        assert "Policy No." in page
         assert "Total policies: 205" in page
         assert ("Premium Due Statement" in page) == (index == 1)
     assert "NEXT_MONTH" not in "\n".join(pages)
@@ -72,7 +72,7 @@ def test_pdf_matches_columns_filters_archives_and_sorting(client, postgres_engin
                    include_archived=True, descending=True, columns="policy_number,policy_holder,fup_date,total_premium,status")
     content = "\n".join(pages)
     assert content.index("000002") < content.index("000001")
-    assert "00025.00 Active" in content and "00123.00 Active" in content
+    assert "00025.00" in content and "00123.00" in content and "Active" not in content
     assert "Hidden address" not in content and "Other match" not in content
     assert "Commission source: created" in content
     assert "NotoSansTamil" in markup("தமிழ் Sample")
@@ -102,11 +102,11 @@ def test_report_uses_a_consistent_snapshot_during_concurrent_edit(client, postgr
 
 
 @pytest.mark.integration
-def test_many_selected_columns_are_complete_in_separate_pdf_sections(client):
+def test_many_selected_columns_are_complete_on_one_wide_sheet(client):
     create(client, "000001", "03/10/2026", address="Line one\nLine two", email="test@example.invalid")
     pages = report(client, columns=",".join([*POLICY_FIELDS, "status"]))
-    assert len(pages) == 3
-    assert all("000001" in page and "Policy number" in page for page in pages)
+    assert len(pages) == 1
+    assert all("000001" in page and "Policy No." in page for page in pages)
     assert "Line one" in "\n".join(pages) and "Line two" in "\n".join(pages)
     assert "test@example.invalid" in "\n".join(pages)
 
@@ -121,7 +121,7 @@ def test_family_pdf_uses_separate_default_columns_and_only_matching_premiums(cli
     create(client, "FUTURE", "01/11/2026", family="FC001", policy_holder="Excluded Future", agent_code="0007", total_premium="9000")
     create(client, "AGENCY", "04/10/2026", family="FC001", policy_holder="Excluded Agency", agent_code="B02", total_premium="8000")
     content = "\n".join(report(client, view="family", agent_code="0007"))
-    for label in ["Policyholder", "DOB", "Mobile", "Policy number", "Ag. Cd.", "Com. date", "Plan", "Term", "Sum assd.", "Mode", "FUP date", "Premium"]:
+    for label in ["Name of Policy Holder", "DOB", "Mobile", "Policy No.", "Ag. Cd.", "Com. date", "Plan", "Term", "Sum assd.", "Mode", "FUP date", "Premium"]:
         assert label in content
     for expected in ["FC001", "Alice Sample", "Bob Sample", "01/02/1990", "0012345678", "12 Sample Road", "00100.00", "Total premium:", "125.25"]:
         assert expected in content
@@ -147,7 +147,7 @@ def test_download_requires_authentication_and_does_not_generate_an_empty_file(cl
 
 
 def test_column_groups_always_have_a_policy_reference():
-    assert report_columns("fup_date,status") == ["policy_number", "fup_date", "status"]
+    assert report_columns("fup_date,status") == ["policy_number", "fup_date"]
     assert column_groups(["policy_number", "fup_date"]) == [["policy_number", "fup_date"]]
     assert column_groups(report_columns(FAMILY_COLUMNS), 12) == [FAMILY_COLUMNS.split(",")]
     assert "policy_number" in report_columns(DEFAULT_COLUMNS)
@@ -160,7 +160,7 @@ def test_large_family_repeats_heading_and_wraps_long_cells_without_losing_polici
         pages = [page.extract_text() for page in pdf.pages]
     content = "\n".join(pages)
     assert len(pages) > 1
-    assert all("FC001" in page and "Policyholder" in page for page in pages)
+    assert all("FC001" in page and "Name of Policy Holder" in page for page in pages)
     assert all(f"P{i:03d}" in content for i in range(90))
     assert "90.00" in content
 
@@ -178,14 +178,14 @@ def test_portrait_layout_has_larger_text_one_title_and_unique_total_counts(view,
         assert sum(page.count("Premium Due Statement") for page in pages) == 1
         for page, content in zip(pdf.pages, pages, strict=True):
             assert page.width == pytest.approx(841.89 if view == "family" else 595.28, abs=.1)
-            assert page.height == pytest.approx(1190.55 if view == "family" else 841.89, abs=.1)
+            assert page.height == pytest.approx(595.28 if view == "family" else 841.89, abs=.1)
             assert "Total policies: 100" in content
             if view == "family":
                 assert "Total families: 34" in content
-            assert all(20 <= char["x0"] <= char["x1"] <= page.width - 20
+            assert all(10 <= char["x0"] <= char["x1"] <= page.width - 10
                        for char in page.chars if char["text"].strip())
         numbers = [char for page in pdf.pages for char in page.chars if char["text"].isdigit()]
-        assert any(char["size"] == pytest.approx(9.2, abs=.05) for char in numbers)
+        assert any(char["size"] == pytest.approx(8, abs=.05) for char in numbers)
         assert "000000" in pages[0]
         assert "000099" in "\n".join(pages)
         if view == "family":
@@ -196,7 +196,8 @@ def test_portrait_layout_has_larger_text_one_title_and_unique_total_counts(view,
         assert body_top < 110
 
 
-def test_family_all_columns_expand_page_and_keep_each_policy_on_one_complete_row():
+@pytest.mark.parametrize("view", ["policy", "family"])
+def test_all_columns_expand_page_and_keep_each_policy_on_one_complete_row(view):
     columns = report_columns(",".join([*POLICY_FIELDS, "status"]))
     items = [{"fc_code": "FC001", "values": PolicyValues(policy_number=f"WIDE{i:04d}", f_code="F-WIDE",
                                     policy_holder=f"Member {i}", date_of_birth="01/02/1990",
@@ -205,21 +206,50 @@ def test_family_all_columns_expand_page_and_keep_each_policy_on_one_complete_row
                                     commencement_date="01/04/2025", fup_date="03/10/2026",
                                     address="Line one\nLine two", email="test@example.invalid").model_dump(),
               "metadata": {"deleted_at": None}} for i in range(80)]
-    data = due_document({**PERIOD, "items": items, "total": len(items)}, columns, {}, view="family")
+    data = due_document({**PERIOD, "items": items, "total": len(items)}, columns, {}, view=view)
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         content = "\n".join(page.extract_text() or "" for page in pdf.pages)
         assert len(pdf.pages) > 1
         assert "Details" not in content
         assert content.count("Premium Due Statement") == 1
         for page in pdf.pages:
-            assert page.width == pytest.approx(1683.78, abs=.1)
+            assert page.width >= 1190
             assert "Total policies: 80" in (page.extract_text() or "")
-            assert all(20 <= char["x0"] <= char["x1"] <= page.width - 20
+            assert all(10 <= char["x0"] <= char["x1"] <= page.width - 10
                        for char in page.chars if char["text"].strip())
             for word in page.extract_words():
                 if word["text"].startswith("WIDE"):
                     row = page.crop((20, word["top"] - 1, page.width - 20, word["bottom"] + 1)).extract_text()
-                    for expected in (word["text"], "01/02/1990", "0012345678", "936", "800000", "003100.00"):
+                    for expected in (word["text"], "01/02/1990", "936", "800000", "003100.00"):
                         assert expected in row
         assert all(content.count(item["values"]["policy_number"]) == 1 for item in items)
         assert "test@example.invalid" in content
+        assert "0012345678" in content
+
+
+def test_policy_default_contacts_stay_on_same_page_as_the_policy():
+    items = [{"fc_code": f"FC{i:03d}", "values": PolicyValues(policy_number=f"REF{i:04d}",
+              policy_holder="Sample policyholder", fup_date="03/10/2026", total_premium="1234",
+              address=f"ADDRESS{i:04d} " + "Sample road " * 12, mobile=f"991234{i:04d}").model_dump(),
+              "metadata": {}} for i in range(70)]
+    data = due_document({**PERIOD, "items": items, "total": len(items)}, report_columns(DEFAULT_COLUMNS), {})
+    with pdfplumber.open(io.BytesIO(data)) as pdf:
+        pages = [page.extract_text() or "" for page in pdf.pages]
+        assert len(pages) > 1
+        for index, item in enumerate(items):
+            matching = [page for page in pages if item["values"]["policy_number"] in page]
+            assert len(matching) == 1
+            assert f"ADDRESS{index:04d}" in matching[0]
+            assert item["values"]["mobile"] in matching[0]
+        assert all("Status" not in page and "Details" not in page for page in pages)
+
+
+def test_exceptionally_tall_policy_contact_extends_page_instead_of_splitting():
+    item = {"fc_code": "FC001", "values": PolicyValues(policy_number="TALL001", policy_holder="Sample",
+            address="LONG CONTACT " * 400, mobile="9912345678").model_dump(), "metadata": {}}
+    data = due_document({**PERIOD, "items": [item], "total": 1}, report_columns("policy_number,policy_holder,address,mobile"), {})
+    with pdfplumber.open(io.BytesIO(data)) as pdf:
+        assert len(pdf.pages) == 1
+        assert pdf.pages[0].height > 841.89
+        assert "TALL001" in pdf.pages[0].extract_text()
+        assert "9912345678" in pdf.pages[0].extract_text()

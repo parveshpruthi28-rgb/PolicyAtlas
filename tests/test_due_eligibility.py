@@ -68,7 +68,7 @@ def test_pdf_uses_same_eligible_policies_and_payment_mode(client, mixed, view):
     with pdfplumber.open(io.BytesIO(response.content)) as pdf:
         content = "\n".join(page.extract_text() or "" for page in pdf.pages)
     assert "A-ACTIVE" in content and "L-LAPSED" in content
-    assert "Active" in content and "Lapsed" in content
+    assert "Status" not in content and "Active" not in content and "Lapsed" not in content
     assert "Total policies: 2" in content
     for excluded in ["EX-MATURE", "EX-PAID", "EX-SURRENDER", "EX-DEATH", "EX-FAMILY", "Y-POLICY", "ARCHIVED"]:
         assert excluded not in content
@@ -120,7 +120,7 @@ def test_status_scan_and_returned_rows_share_snapshot_during_edit(client, postgr
     assert edited and response.status_code == 200, response.text
     if path == "/download":
         with pdfplumber.open(io.BytesIO(response.content)) as pdf:
-            assert "Active" in "\n".join(page.extract_text() or "" for page in pdf.pages)
+            assert "SNAPSHOT" in "\n".join(page.extract_text() or "" for page in pdf.pages)
     else:
         result = response.json()
         assert result["total"] == 1

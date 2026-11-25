@@ -31,13 +31,12 @@ from reportlab.platypus import (
 )
 
 from app.due_families import due_families
-from app.policy_status import STATUS_LABELS, calculate_status
 from app.schemas import POLICY_FIELDS
 
-DEFAULT_COLUMNS = "policy_number,policy_holder,plan,fup_date,total_premium,mode,mobile,status"
+DEFAULT_COLUMNS = "fc_code,policy_holder,policy_number,total_premium,commencement_date,plan,term,sum_assured,mode,fup_date,agent_code,address,mobile"
 FAMILY_COLUMNS = "policy_holder,date_of_birth,mobile,policy_number,agent_code,commencement_date,plan,term,sum_assured,mode,fup_date,total_premium"
 LABELS = {field: field.replace("_", " ").capitalize() for field in POLICY_FIELDS} | {
-    "policy_holder": "Policyholder", "date_of_birth": "DOB", "f_code": "Imported F Code", "fc_code": "FC Code",
+    "policy_holder": "Name of Policy Holder", "policy_number": "Policy No.", "date_of_birth": "DOB", "f_code": "Imported F Code", "fc_code": "FC Code",
     "fup_date": "FUP date", "commencement_date": "Com. date", "agent_code": "Ag. Cd.",
     "sum_assured": "Sum assd.", "total_premium": "Premium", "mode": "Mode", "status": "Status",
 }
@@ -48,16 +47,16 @@ WEIGHTS = {
     "plan": .7, "term": .7, "mode": .7, "status": 1.2,
 }
 MIN_WIDTHS = {
-    "policy_number": 68, "policy_holder": 100, "mobile": 58, "agent_code": 50,
-    "date_of_birth": 54, "commencement_date": 54, "fup_date": 54,
-    "plan": 24, "term": 24, "mode": 24, "status": 68,
+    "fc_code": 36, "policy_number": 65, "policy_holder": 128, "mobile": 58, "agent_code": 55,
+    "date_of_birth": 54, "commencement_date": 50, "fup_date": 50,
+    "plan": 23, "term": 26, "mode": 28, "sum_assured": 60, "total_premium": 45,
     "address": 140, "email": 130, "nominee": 110,
 }
-MARGIN = 24
+MARGIN = 12
 CELL_PADDING = 2
-BODY_SIZE = 9.2
-HEADER_SIZE = 8.8
-NAVY = colors.HexColor("#17135b")
+BODY_SIZE = 8
+HEADER_SIZE = 7.5
+NAVY = colors.HexColor("#000080")
 _FONT_LOCK = Lock()
 
 
@@ -65,6 +64,7 @@ def report_columns(value: str) -> list[str]:
     columns = value.split(",")
     if any(column not in LABELS for column in columns) or len(columns) != len(set(columns)):
         raise HTTPException(422, "Choose distinct policy columns from the Due List")
+    columns = [field for field in columns if field != "status"]
     return columns if "policy_number" in columns else ["policy_number", *columns]
 
 
@@ -86,7 +86,7 @@ def minimum_column_widths(columns):
 
 def family_page_size(columns):
     required = sum(minimum_column_widths(columns)) + 2 * MARGIN
-    for size in (A3, landscape(A3), landscape(A2)):
+    for size in (A4, landscape(A4), A3, landscape(A3), landscape(A2)):
         if required <= size[0]:
             return size
     return (required, landscape(A2)[1])
@@ -153,7 +153,7 @@ def markup(value: str, bold: bool = False) -> str:
 def paragraph(value: str, *, bold=False, align=TA_LEFT, size=8.2, color=colors.black):
     return Paragraph(markup(value, bold), ParagraphStyle(
         "report", fontName="NotoSans-" + ("Bold" if bold else "Regular"),
-        fontSize=size, leading=size * 1.4, alignment=align, textColor=color,
+        fontSize=size, leading=size * 1.2, alignment=align, textColor=color,
         shaping=1, splitLongWords=1, spaceBefore=0, spaceAfter=0,
     ))
 
@@ -203,7 +203,7 @@ def header_cells(columns, widths):
 
 
 def header_margin(columns, widths, scope_height, *, first):
-    return (103 + scope_height if first else 39) + max(header_cells(columns, widths)[1]) + 14
+    return (83 + scope_height if first else 39) + max(header_cells(columns, widths)[1]) + 10
 
 
 def draw_header(canvas, doc, *, result, columns, widths, scope, generated, section, summary):
@@ -215,18 +215,16 @@ def draw_header(canvas, doc, *, result, columns, widths, scope, generated, secti
     canvas.setFillColor(colors.black)
     if first:
         canvas.setFillColor(NAVY)
-        canvas.setFont("Times-Roman", 27)
+        canvas.setFont("Times-Roman", 24)
         canvas.drawCentredString(width / 2, height - 34, "Premium Due Statement")
         canvas.setFillColor(colors.black)
         canvas.setFont("NotoSans-Bold", 10.5)
         canvas.drawCentredString(width / 2, height - 53, f"From {start} To {end}")
         canvas.setFont("NotoSans-Regular", 8.6)
         canvas.drawString(MARGIN, height - 70, "Dated: " + generated)
-        canvas.setFont("NotoSans-Bold", BODY_SIZE)
-        canvas.drawString(MARGIN, height - 87, summary)
         _, scope_height = scope.wrap(doc.width, height)
-        scope.drawOn(canvas, MARGIN, height - 96 - scope_height)
-        top = height - 103 - scope_height
+        scope.drawOn(canvas, MARGIN, height - 76 - scope_height)
+        top = height - 83 - scope_height
     else:
         canvas.setFont("NotoSans-Bold", 9)
         canvas.drawString(MARGIN, height - 27, f"From {start} To {end}")
@@ -240,34 +238,57 @@ def draw_header(canvas, doc, *, result, columns, widths, scope, generated, secti
     x = MARGIN
     cells, heights = header_cells(columns, widths)
     for cell, cell_width, cell_height in zip(cells, widths, heights, strict=True):
-        cell.drawOn(canvas, x + CELL_PADDING, top - 5 - cell_height)
+        cell.drawOn(canvas, x + CELL_PADDING, top - 3 - cell_height)
         x += cell_width
-    bottom = top - max(heights) - 12
+    bottom = top - max(heights) - 8
     canvas.line(MARGIN, bottom, width - MARGIN, bottom)
     canvas.restoreState()
 
 
 def policy_cells(policy, columns, size):
-    status = policy.get("status") or calculate_status(policy["values"], policy["metadata"].get("manual_status"))["status"]
     return [paragraph(
-        STATUS_LABELS[status] if field == "status" else policy["fc_code"] if field == "fc_code" else policy["values"][field],
+        policy["fc_code"] if field == "fc_code" else policy["values"][field],
         align=TA_RIGHT if "premium" in field or field == "sum_assured" else
               TA_LEFT if field in {"policy_holder", "address", "nominee", "email"} else TA_CENTER,
-        size=size,
+        size=size, color=colors.blue if field == "policy_number" else colors.black,
     ) for field in columns]
 
 
 def due_document(result: dict, columns: list[str], options: dict, *, view="policy") -> bytes:
     fonts()
     family_view = view == "family"
-    pagesize = family_page_size(columns) if family_view else A4
+    columns = [field for field in columns if field != "status"]
+    contact_fields = [field for field in ("address", "mobile") if field in columns] if not family_view else []
+    columns = [field for field in columns if field not in contact_fields]
+    pagesize = family_page_size(columns)
+    widths = column_widths(columns, pagesize[0] - 2 * MARGIN)
+    # Even unusually long imported cells must stay with their policy. Grow the
+    # sheet height for those exceptions rather than splitting a record.
+    for policy in result["items"]:
+        row_height = max(cell.wrap(width - 2 * CELL_PADDING, 100000)[1]
+                         for cell, width in zip(policy_cells(policy, columns, BODY_SIZE), widths, strict=True))
+        if contact_fields:
+            offset = 1 if columns[0] == "fc_code" and len(columns) > 1 else 0
+            split = len(columns) - 1
+            if len(contact_fields) == 2 and len(columns) - offset >= 2:
+                while split > offset + 1 and sum(widths[split:]) < 76:
+                    split -= 1
+                contact_height = max(
+                    paragraph(policy["values"]["address"], size=BODY_SIZE).wrap(sum(widths[offset:split]) - 2 * CELL_PADDING, 100000)[1],
+                    paragraph(policy["values"]["mobile"], size=BODY_SIZE).wrap(sum(widths[split:]) - 2 * CELL_PADDING, 100000)[1],
+                )
+            else:
+                contact = "   ".join(policy["values"][field] for field in contact_fields)
+                contact_height = paragraph(contact, size=BODY_SIZE).wrap(sum(widths[offset:]) - 2 * CELL_PADDING, 100000)[1]
+            row_height += contact_height
+        pagesize = (pagesize[0], max(pagesize[1], row_height + 240))
     output = io.BytesIO()
     doc = BaseDocTemplate(output, pagesize=pagesize, leftMargin=MARGIN, rightMargin=MARGIN,
                           topMargin=150, bottomMargin=30, title="Premium Due Statement",
                           author="PolicyAtlas")
     # Family records occur once, with every selected field in the same table.
     # Expand the sheet instead of repeating those policies in column sections.
-    groups = [columns] if family_view else column_groups(columns)
+    groups = [columns]
     scope = paragraph(scope_text(result, options, view), size=7.6)
     _, scope_height = scope.wrap(doc.width, pagesize[1])
     story = []
@@ -298,11 +319,30 @@ def due_document(result: dict, columns: list[str], options: dict, *, view="polic
             story.extend([NextPageTemplate(template_id), PageBreak()])
         style = [("VALIGN", (0, 0), (-1, -1), "TOP"),
                  ("LEFTPADDING", (0, 0), (-1, -1), CELL_PADDING), ("RIGHTPADDING", (0, 0), (-1, -1), CELL_PADDING),
-                 ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]
+                 ("TOPPADDING", (0, 0), (-1, -1), .5), ("BOTTOMPADDING", (0, 0), (-1, -1), .5)]
         if not family_view:
-            table = LongTable([policy_cells(policy, fields, BODY_SIZE) for policy in result["items"]],
-                              colWidths=widths, splitByRow=1, splitInRow=1, hAlign="LEFT",
-                              style=TableStyle(style + [("LINEBELOW", (0, 0), (-1, -1), .2, colors.HexColor("#dddddd"))]))
+            rows, contact_style = [], []
+            for policy in result["items"]:
+                start = len(rows)
+                rows.append(policy_cells(policy, fields, BODY_SIZE))
+                if contact_fields:
+                    footer = [""] * len(fields)
+                    offset = 1 if fields[0] == "fc_code" and len(fields) > 1 else 0
+                    if "address" in contact_fields and "mobile" in contact_fields and len(fields) - offset >= 2:
+                        split = len(fields) - 1
+                        while split > offset + 1 and sum(widths[split:]) < 76:
+                            split -= 1
+                        footer[offset] = paragraph(policy["values"]["address"], size=BODY_SIZE)
+                        footer[split] = paragraph(policy["values"]["mobile"], size=BODY_SIZE, align=TA_RIGHT)
+                        contact_style.extend([("SPAN", (offset, start + 1), (split - 1, start + 1)),
+                                              ("SPAN", (split, start + 1), (-1, start + 1))])
+                    else:
+                        footer[offset] = paragraph("   ".join(policy["values"][field] for field in contact_fields), size=BODY_SIZE)
+                        contact_style.append(("SPAN", (offset, start + 1), (-1, start + 1)))
+                    rows.append(footer)
+                    contact_style.append(("NOSPLIT", (0, start), (-1, start + 1)))
+            table = LongTable(rows, colWidths=widths, splitByRow=1, splitInRow=0, hAlign="LEFT",
+                              style=TableStyle(style + contact_style))
             story.append(table)
             continue
         for family in families:
@@ -331,7 +371,7 @@ def due_document(result: dict, columns: list[str], options: dict, *, view="polic
             else:
                 footer[0] = paragraph(phone + "\n" + address + "\n" + total, bold=True, size=BODY_SIZE)
             rows.append(footer)
-            table = LongTable(rows, colWidths=widths, repeatRows=1, splitByRow=1, splitInRow=1, hAlign="LEFT",
+            table = LongTable(rows, colWidths=widths, repeatRows=1, splitByRow=1, splitInRow=0, hAlign="LEFT",
                               style=TableStyle(style + spans + [("LINEBELOW", (0, -1), (-1, -1), .45, NAVY)]))
             _, table_height = table.wrap(doc.width, frame_height)
             keep_height = min(frame_height, pagesize[1] - doc.topMargin - doc.bottomMargin) if index == 0 else frame_height

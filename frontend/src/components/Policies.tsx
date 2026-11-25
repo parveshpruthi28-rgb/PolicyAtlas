@@ -12,7 +12,7 @@ import CommissionFlags from './CommissionFlags'
 import { agencyParams } from '../agency'
 import type { DueRange } from '../dueDates'
 import { lapseRangeLabel, type LapsationSelection } from '../lapsationPeriod'
-import { familyDueColumns, familyDueFields } from '../dueViews'
+import { familyDueColumns, familyDueFields, policyDueColumns, policyDueFields } from '../dueViews'
 import DueFamilyTable from './DueFamilyTable'
 
 const initialColumns = new Set(['policy_number', 'policy_holder', 'plan', 'fup_date', 'total_premium', 'mode', 'mobile'])
@@ -52,7 +52,7 @@ export default function Policies({ agency, creating, onCreatingChange, onUpload,
   const [downloading, setDownloading] = useState(false)
   const [downloadError, setDownloadError] = useState<unknown>(null)
   const [visibility, setVisibility] = useState<VisibilityState>(() => ({ ...Object.fromEntries(fields.map(([key]) => [key,
-    !dateView ? registerColumns.has(key) : business ? key === 'commencement_date' || initialColumns.has(key) && key !== 'fup_date' : initialColumns.has(key),
+    !dateView ? registerColumns.has(key) : business ? key === 'commencement_date' || initialColumns.has(key) && key !== 'fup_date' : dueRange ? policyDueColumns.includes(key) : initialColumns.has(key),
   ])), term_ppt: !dateView, family_role: false }))
   useEffect(() => { const timer = setTimeout(() => { setQuery(search); setOffset(0) }, 300); return () => clearTimeout(timer) }, [search])
   useEffect(() => { setOffset(0); setSelected(null) }, [agency, dueRange?.from, dueRange?.to, businessYear, lapsation?.monthsAgo, lapsation?.includeEarlier, dueView])
@@ -74,23 +74,23 @@ export default function Policies({ agency, creating, onCreatingChange, onUpload,
   const families = useQuery({ queryKey: ['due-families', agency, params.toString()], enabled: familyView, queryFn: ({ signal }) => request<Page<DueFamily> & { policy_total: number; unavailable_fup_count: number }>(`/api/v1/due-list/families?${params}`, token, { signal }) })
   const active = familyView ? families : policies
   const activeVisibility = familyView ? familyVisibility : visibility
-  const activeFields = familyView ? familyDueFields : dateView ? displayFields : [['fc_code', 'FC Code'] as const, ...registerFields]
+  const activeFields = familyView ? familyDueFields : dueRange ? policyDueFields : dateView ? displayFields : [['fc_code', 'FC Code'] as const, ...registerFields]
   // Reset an out-of-range page when the last record on it is archived.
   useEffect(() => { if (active.data && !active.isPlaceholderData && offset > 0 && offset >= active.data.total) setOffset(Math.max(0, Math.ceil(active.data.total / limit - 1) * limit)) }, [active.data, active.isPlaceholderData, offset, limit])
   function changeSort(key: Sort) { setDescending(sort === key ? !descending : false); setSort(key); setOffset(0) }
   const columns = useMemo<ColumnDef<Policy>[]>(() => [
     { id: 'fc_code', header: 'FC Code', accessorFn: (row: Policy) => row.fc_code || '—' },
-    ...(dateView ? fields : registerFields.filter(([key]) => key !== 'address' && key !== 'mobile')).map(([key, label]): ColumnDef<Policy> => ({
-      id: key, accessorFn: row => key === 'term_ppt' ? `${row.values.term || '—'} / ${row.values.ppt || '—'}` : row.values[key],
+    ...(dueRange ? policyDueFields.filter(([key]) => !['fc_code', 'address', 'mobile'].includes(key)) : dateView ? fields : registerFields.filter(([key]) => key !== 'address' && key !== 'mobile')).map(([key, label]): ColumnDef<Policy> => ({
+      id: key, accessorFn: row => key === 'fc_code' ? row.fc_code : key === 'term_ppt' ? `${row.values.term || '—'} / ${row.values.ppt || '—'}` : row.values[key],
       header: () => key === 'policy_number' || key === 'policy_holder' || key === dateField ? <button className="sort-button" onClick={() => changeSort(key as Sort)}>{label}{sort === key ? descending ? <ArrowDown size={13} /> : <ArrowUp size={13} /> : <ArrowUpDown size={13} />}</button> : label,
       cell: ({ row, getValue }) => key === 'policy_holder' ? <button className="holder-cell" onClick={() => setSelected(row.original)}><span className="holder-avatar">{(row.original.values.policy_holder || '?').split(/\s+/).map(s => s[0]).slice(0, 2).join('')}</span><span><strong>{String(getValue() || 'Unnamed policyholder')}</strong><small>{row.original.values.email || `Policy ${row.original.values.policy_number}`}</small><CommissionFlags metadata={row.original.metadata} /></span></button>
         : key === 'policy_number' ? <button className="policy-number" onClick={() => setSelected(row.original)}>{String(getValue())}</button>
         : <span className={key.includes('premium') || key === 'sum_assured' ? 'numeric-text' : ''}>{String(getValue() || '—')}</span>,
     })),
     ...(!dateView ? [{ id: 'family_role', header: 'Family role', cell: ({ row }: { row: { original: Policy } }) => <span className={row.original.family_role === 'head' ? 'family-head-label' : ''}>{familyRoleLabel(row.original)}</span> }] : []),
-    { id: 'status', header: 'Status', cell: ({ row }) => <PolicyStatus policy={row.original} /> },
+    ...(!dueRange ? [{ id: 'status', header: 'Status', cell: ({ row }: { row: { original: Policy } }) => <PolicyStatus policy={row.original} /> }] : []),
     { id: 'actions', header: '', cell: ({ row }) => <button className="icon-button" aria-label={`View policy ${row.original.values.policy_number}`} onClick={() => setSelected(row.original)}><ChevronRight size={18} /></button> },
-  ], [sort, descending, dateField, dateView])
+  ], [sort, descending, dateField, dateView, dueRange])
   const table = useReactTable({ data: policies.data?.items ?? [], columns, getCoreRowModel: getCoreRowModel(), state: { columnVisibility: visibility }, onColumnVisibilityChange: setVisibility, manualPagination: true })
   const filtered = !!(query || mode || date || commissionSource)
   function clearFilters() { setSearch(''); setQuery(''); setMode(''); setDate(''); setCommissionSource(''); setOffset(0) }
@@ -101,7 +101,6 @@ export default function Policies({ agency, creating, onCreatingChange, onUpload,
       const exportParams = new URLSearchParams(params)
       exportParams.delete('offset'); exportParams.delete('limit')
       const selectedColumns = activeFields.filter(([key]) => activeVisibility[key] !== false).map(([key]) => key as string)
-      if (!familyView) selectedColumns.push('status')
       exportParams.set('view', dueView)
       exportParams.set('columns', selectedColumns.join(','))
       const blob = await request<Blob>(`/api/v1/due-list/download?${exportParams}`, token)
@@ -134,10 +133,10 @@ export default function Policies({ agency, creating, onCreatingChange, onUpload,
     {!!downloadError && <ErrorNotice error={downloadError} />}
     {active.isPending ? <Loading label="Loading policies…" /> : !active.error && !active.data?.items.length ? <Empty icon={<FileSearch size={27} />} title={lapsation ? 'No policies match this lapse period' : business ? 'No policies commenced in this financial year' : dueRange ? 'No policies due in this period' : filtered ? 'No matching policies' : 'A fresh start for your policies'} description={lapsation ? 'Choose another lapse period, matching option, or payment mode.' : business ? 'Choose another financial year or adjust the search and filters.' : dueRange ? 'Choose another period or adjust the search and filters.' : filtered ? 'Try a different name, number, or filter.' : 'Upload a PDF statement or add your first policy to get started.'} action={filtered ? <button className="button" onClick={clearFilters}>Clear search & filters</button> : dateView ? undefined : <button className="button button-primary" onClick={onUpload}><FolderUp size={17} />Upload your first PDF</button>} /> : familyView ? <DueFamilyTable families={families.data?.items ?? []} columns={familyDueFields.filter(([key]) => familyVisibility[key] !== false).map(([key]) => key)} onSelect={setSelected} sort={sort} descending={descending} onSort={changeSort} /> : <div className={`table-scroll ${policies.isPlaceholderData ? 'is-refreshing' : ''}`} aria-busy={active.isFetching}>
       <table className="data-table"><thead>{table.getHeaderGroups().map(group => <tr key={group.id}>{group.headers.map(header => <th key={header.id} aria-sort={header.id === sort ? descending ? 'descending' : 'ascending' : undefined}>{flexRender(header.column.columnDef.header, header.getContext())}</th>)}</tr>)}</thead><tbody>{table.getRowModel().rows.map(row => {
-        const showContact = !dateView && (visibility.address !== false || visibility.mobile !== false)
+        const showContact = (!dateView || !!dueRange) && (visibility.address !== false || visibility.mobile !== false)
         return <Fragment key={row.original.values.policy_number}>
           <tr className={showContact ? 'register-policy-row' : undefined}>{row.getVisibleCells().map(cell => <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}</tr>
-          {showContact && <tr className="register-contact-row" aria-label={`Contact details for policy ${row.original.values.policy_number}`}><td colSpan={2} /><td colSpan={row.getVisibleCells().length - 2}><div className="register-contact-details">
+          {showContact && <tr className="register-contact-row" aria-label={`Contact details for policy ${row.original.values.policy_number}`}>{!dueRange && <td colSpan={2} />}<td colSpan={row.getVisibleCells().length - (dueRange ? 0 : 2)}><div className="register-contact-details">
             {visibility.address !== false && <div className="register-address"><span>Address</span><span>{row.original.values.address || '—'}</span></div>}
             {visibility.mobile !== false && <div className="register-mobile"><span>Mobile</span><span>{row.original.values.mobile || '—'}</span></div>}
           </div></td></tr>}

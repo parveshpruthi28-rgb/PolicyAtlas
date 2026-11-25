@@ -66,6 +66,16 @@ async function openDueList() {
 }
 
 describe('Due List', () => {
+  it('defaults to the policy statement fields with contacts underneath and no Status', async () => {
+    const user = await openDueList()
+    const headers = screen.getAllByRole('columnheader').map(header => header.textContent)
+    expect(headers).toEqual(['FC Code', 'Policyholder', 'Policy number', 'Total premium', 'Commencement date', 'Plan', 'Term', 'Sum assured', 'Payment mode', 'FUP date', 'Agent code', ''])
+    expect(screen.getByRole('row', { name: 'Contact details for policy 000123' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Columns' }))
+    expect(screen.getByRole('checkbox', { name: 'Address' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Mobile' })).toBeChecked()
+  })
+
   it('offers saved payment modes and keeps the selection across family view and PDF download', async () => {
     const user = await openDueList()
     const mode = screen.getByRole('combobox', { name: 'Payment mode filter' })
@@ -134,7 +144,7 @@ describe('Due List', () => {
     await user.click(screen.getByLabelText('Include archived'))
     await user.click(screen.getByRole('button', { name: 'Columns' }))
     await user.click(screen.getByRole('checkbox', { name: 'Plan' }))
-    await user.click(screen.getByRole('checkbox', { name: 'Agent code' }))
+    expect(screen.getByRole('checkbox', { name: 'Agent code' })).toBeChecked()
     await user.click(screen.getByRole('button', { name: 'Close column options' }))
     await user.click(screen.getByRole('button', { name: 'FUP date' }))
     await user.click(screen.getByRole('button', { name: 'Next page' }))
@@ -161,7 +171,7 @@ describe('Due List', () => {
     expect(params.has('limit')).toBe(false)
     expect(params.get('columns')!.split(',')).toContain('agent_code')
     expect(params.get('columns')!.split(',')).not.toContain('plan')
-    expect(params.get('columns')!.split(',')).toContain('status')
+    expect(params.get('columns')!.split(',')).not.toContain('status')
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer test-token')
     expect(URL.createObjectURL).toHaveBeenCalledOnce()
     expect(await screen.findByText('PDF report downloaded for all matching policies.')).toBeVisible()
