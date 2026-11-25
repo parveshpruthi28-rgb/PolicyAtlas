@@ -20,9 +20,8 @@ export default function NewBusiness({ agency, notify }: { agency: string; notify
       event.preventDefault()
       if (!error) setYear(Number(draft))
     }}>
-      <label className="field">Custom FY · starting year<input aria-label="Financial year starting year" type="number" min="1" max="9998" step="1" required value={draft} onChange={event => setDraft(event.target.value)} aria-describedby="business-year-help" /></label>
+      <label className="field">Custom FY · starting year<input aria-label="Financial year starting year" type="number" min="1" max="9998" step="1" required value={draft} onChange={event => setDraft(event.target.value)} /></label>
       <button type="submit" className="button button-primary button-small" disabled={!!error}>Apply FY</button>
-      <p className="due-range-help" id="business-year-help">April–March · Enter 2025 for FY 2025–26{!error && <> · Selected: {financialYearLabel(Number(draft))}</>}</p>
       {error && <p className="due-range-error" role="alert">{error}</p>}
     </form>
   </div>

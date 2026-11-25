@@ -24,10 +24,9 @@ export default function Lapsation({ agency, notify }: { agency: string; notify: 
       event.preventDefault()
       if (!error) setSelection(previous => ({ ...previous, monthsAgo: Number(draft) * (unit === 'years' ? 12 : 1) }))
     }}>
-      <label className="field">Lapse period<input aria-label="Lapse period" type="number" min={unit === 'years' ? '1' : '6'} max={unit === 'years' ? '100' : '1200'} step="1" required value={draft} onChange={event => setDraft(event.target.value)} aria-describedby="lapsation-help" /></label>
+      <label className="field">Lapse period<input aria-label="Lapse period" type="number" min={unit === 'years' ? '1' : '6'} max={unit === 'years' ? '100' : '1200'} step="1" required value={draft} onChange={event => setDraft(event.target.value)} /></label>
       <label className="field">Unit<select aria-label="Lapse period unit" value={unit} onChange={event => setUnit(event.target.value as LapseUnit)}><option value="months">Months</option><option value="years">Years</option></select></label>
       <button type="submit" className="button button-primary button-small" disabled={!!error}>Apply period</button>
-      <p id="lapsation-help" className="due-range-help">Minimum 6 months · Only Lapsed status · Calculated in India time</p>
       {error && <p className="due-range-error" role="alert">{error}</p>}
     </form>
     <div className="lapsation-match" role="group" aria-label="FUP month matching">
