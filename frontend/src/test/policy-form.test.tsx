@@ -43,6 +43,18 @@ async function openForm() {
 async function findAlice() { return screen.findByRole('option', { name: /Alice Family.*Policy 000001/ }) }
 
 describe('Add Policy form', () => {
+  it('groups the form, offers a clear upload action, and keeps status inline', async () => {
+    const { form } = await openForm()
+    for (const name of ['Policy details', 'Premium details', 'Policyholder & contact', 'Additional details']) {
+      expect(form.getByRole('region', { name })).toBeVisible()
+    }
+    expect(form.getByRole('button', { name: 'Upload receipt' })).toBeEnabled()
+    expect(form.getByRole('radio', { name: 'Automatic' })).toBeChecked()
+    expect(form.queryByRole('combobox', { name: 'Status setting' })).not.toBeInTheDocument()
+    expect(form.queryByText(/Values are stored exactly/)).not.toBeInTheDocument()
+    expect(form.queryByText('Saved as DD/MM/YYYY')).not.toBeInTheDocument()
+  })
+
   it('shows the generated FC Code in the register and keeps it read-only while editing', async () => {
     const { user, form } = await openForm()
     await user.click(form.getByRole('button', { name: 'Close' }))

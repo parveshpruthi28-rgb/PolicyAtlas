@@ -30,7 +30,7 @@ export default function FamilyMemberPicker({ code, selected, disabled, onSelect 
       <option value="">{loading ? 'Finding family members…' : items.length ? 'Choose a member, or enter details manually' : 'No existing members for this FC Code'}</option>
       {items.map(member => <option key={member.policy_number} value={member.policy_number}>{member.policy_holder || 'Unnamed policyholder'}{member.date_of_birth ? ` · DOB ${member.date_of_birth}` : ''} · Policy {member.policy_number}</option>)}
     </select></label>
-    {members.error && matchesCode ? <ErrorNotice error={members.error} retry={() => void members.refetch()} /> : <p className="subtle">{loading ? 'Looking up active policies with this exact FC Code.' : !items.length ? 'You can enter a new member’s details below.' : 'Copies name, date of birth, mobile, address, and email. Missing details are left blank. You can edit the copied values.'}</p>}
+    {members.error && matchesCode ? <ErrorNotice error={members.error} retry={() => void members.refetch()} /> : <p className="subtle">{loading ? 'Finding family members…' : !items.length ? 'You can enter a new member’s details below.' : 'Copies the member’s personal and contact details.'}</p>}
     {matchesCode && members.hasNextPage && <button type="button" className="button button-small" disabled={disabled || members.isFetching} onClick={() => void members.fetchNextPage()}>{members.isFetchingNextPage ? 'Loading members…' : 'Load more members'}</button>}
   </div>
 }

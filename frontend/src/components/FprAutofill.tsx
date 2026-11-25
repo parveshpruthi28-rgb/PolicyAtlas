@@ -1,3 +1,5 @@
+import { useRef } from 'react'
+import { FileUp, LoaderCircle } from 'lucide-react'
 import { useMutation } from '@tanstack/react-query'
 import { useAuth } from '../auth'
 import { request } from '../lib'
@@ -10,6 +12,7 @@ export default function FprAutofill({ policyNumber, disabled, onBusy, onLoaded }
   onLoaded: (id: string, values: Values, warnings: string[], rawDue: string) => void
 }) {
   const { token } = useAuth()
+  const fileInput = useRef<HTMLInputElement>(null)
   const upload = useMutation({ mutationFn: async (file: File) => {
     const error = validateFiles([file])
     if (error) throw new Error(error)
@@ -27,5 +30,5 @@ export default function FprAutofill({ policyNumber, disabled, onBusy, onLoaded }
       onLoaded(received.import_id, row.values, row.warnings, row.source_details?.fpr?.next_premium_due ?? '')
     } finally { onBusy(false) }
   } })
-  return <section className="commission-import-note"><strong>Upload FPR to autofill this new policy</strong><p>Choose one First Premium Receipt PDF. Only empty form fields are filled; review the details before creating the policy.</p><label className="field">FPR PDF<input aria-label="FPR PDF" type="file" accept="application/pdf,.pdf" disabled={disabled || upload.isPending} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) upload.mutate(file) }} /></label>{upload.isPending && <p role="status">Reading FPR…</p>}{upload.error && <ErrorNotice error={upload.error} />}</section>
+  return <section className="policy-receipt-upload" aria-label="Upload policy receipt"><div className="receipt-upload-icon"><FileUp size={24} /></div><div className="receipt-upload-copy"><strong>Start with a document</strong><p>First Premium Receipt · PDF</p></div><input ref={fileInput} className="visually-hidden-file" aria-label="FPR PDF" type="file" accept="application/pdf,.pdf" disabled={disabled || upload.isPending} tabIndex={-1} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) upload.mutate(file) }} /><button type="button" className="button button-primary" disabled={disabled || upload.isPending} onClick={() => fileInput.current?.click()}>{upload.isPending ? <LoaderCircle size={16} className="spin" /> : <FileUp size={16} />}{upload.isPending ? 'Reading receipt…' : 'Upload receipt'}</button>{upload.isPending && <span className="receipt-upload-feedback" role="status">Reading FPR…</span>}{upload.error && <ErrorNotice error={upload.error} />}</section>
 }
