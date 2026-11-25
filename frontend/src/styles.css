@@ -75,3 +75,6 @@
 .family-footer{display:flex;justify-content:flex-end;border-top:1px solid var(--border);padding:14px 20px;background:#f7f9f4}.family-footer .family-premium{text-align:right}
 @media(max-width:850px){.family-heading{grid-template-columns:minmax(150px,1fr) minmax(0,2fr)}.family-head-title{font-size:20px}.family-unlinked{grid-column:1/-1}}
 @media(max-width:600px){.family-heading{grid-template-columns:1fr;gap:16px}.family-head-contact{text-align:left}.family-head-title{font-size:19px}.family-heading .family-head-address{margin-top:5px}.family-footer{padding:12px 13px}}
+
+.agency-bar-compact{justify-content:flex-end;background:transparent;border:0;padding:0;margin-bottom:16px}.agency-bar-compact .agency-select{flex-direction:row;align-items:center;gap:10px;max-width:none}.agency-bar-compact .agency-select select{width:210px;min-height:36px}
+@media(max-width:700px){.agency-bar-compact .agency-select{flex-wrap:wrap}.agency-bar-compact .agency-select select{flex:1}}
