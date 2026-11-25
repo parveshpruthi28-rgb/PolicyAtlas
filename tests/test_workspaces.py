@@ -6,7 +6,7 @@ import jwt
 import pdfplumber
 import pytest
 from pydantic import SecretStr
-from sqlalchemy import select
+from sqlalchemy import delete, event, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -255,3 +255,39 @@ def test_backup_export_and_restore_are_scoped(client, accounts, postgres_engine,
     restore_register(postgres_engine, archive, "RESTORE_EMPTY_REGISTER", workspace_id=target)
     assert client.get("/api/v1/policies", headers=accounts("carol")).json()["items"][0]["values"]["policy_number"] == "ALICE"
     assert client.get("/api/v1/policies", headers=accounts("bob", bob)).json()["items"][0]["values"]["policy_number"] == "BOB"
+
+
+@pytest.mark.parametrize("actor", ["alice", "bob"])
+def test_existing_workspace_reads_do_not_write_or_lock(client, accounts, postgres_engine, actor):
+    workspace(client, accounts, actor)
+    statements = []
+
+    def capture(connection, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(postgres_engine, "before_cursor_execute", capture)
+    try:
+        response = client.get("/api/v1/workspaces", headers=accounts(actor))
+    finally:
+        event.remove(postgres_engine, "before_cursor_execute", capture)
+    assert response.status_code == 200
+    assert len(statements) == 1, statements
+    assert statements[0].startswith("SELECT") and "FOR UPDATE" not in statements[0]
+
+
+@pytest.mark.parametrize("actor", ["alice", "bob"])
+def test_fast_workspace_lookup_still_checks_current_permissions(client, accounts, postgres_engine, actor):
+    personal = workspace(client, accounts, actor)
+    with Session(postgres_engine) as session:
+        membership = session.get(Membership, (personal, actor))
+        membership.role = "viewer"
+        session.commit()
+    assert client.get("/api/v1/policies", headers=accounts(actor)).status_code == 200
+    assert client.post("/api/v1/policies", headers=accounts(actor), json={"policy_number": "BLOCKED"}).status_code == 403
+    with Session(postgres_engine) as session:
+        session.execute(delete(Membership).where(Membership.workspace_id == personal, Membership.user_id == actor))
+        session.commit()
+    assert client.get("/api/v1/policies", headers=accounts(actor)).status_code == 403
+    assert client.get("/api/v1/workspaces", headers=accounts(actor)).status_code == 403
+    with Session(postgres_engine) as session:
+        assert session.get(Membership, (personal, actor)) is None

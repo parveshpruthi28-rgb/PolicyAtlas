@@ -89,7 +89,8 @@ def ensure_personal_workspace(factory, settings, actor):
 
 def get_workspace(request: Request, actor: str = Depends(current_user)) -> WorkspaceAccess:
     factory = request.app.state.session_factory
-    personal_id = ensure_personal_workspace(factory, request.app.state.settings, actor)
+    settings = request.app.state.settings
+    personal_id = personal_workspace_id(actor, settings)
     # Older clients may still send this header. It cannot select another register,
     # even if a membership from the former sharing feature remains in the database.
     selected = request.headers.get("X-Workspace-ID")
@@ -100,18 +101,27 @@ def get_workspace(request: Request, actor: str = Depends(current_user)) -> Works
             raise HTTPException(422, "Invalid workspace ID") from None
         if selected != personal_id:
             raise HTTPException(403, "Only your own register is available")
-    with factory() as session:
-        row = session.execute(
-            select(Workspace, Membership.role)
-            .join(Membership)
-            .where(Workspace.id == personal_id, Membership.user_id == actor)
-        ).first()
-        if row is None:
-            raise HTTPException(403, "You do not have access to your register")
-        workspace, role = row
-        if request.method not in {"GET", "HEAD", "OPTIONS"} and role == "viewer":
-            raise HTTPException(403, "This register is read-only for your account")
-        return WorkspaceAccess(workspace.id, workspace.name, role)
+    def lookup():
+        with factory() as session:
+            return session.execute(
+                select(Workspace, Membership.role)
+                .join(Membership)
+                .where(Workspace.id == personal_id, Membership.user_id == actor)
+            ).first()
+
+    # Most requests only need a fresh membership read. Re-provisioning on every
+    # read took a write transaction and FOR UPDATE lock on the legacy workspace,
+    # serializing otherwise independent API calls across users and views.
+    row = lookup()
+    if row is None:
+        ensure_personal_workspace(factory, settings, actor)
+        row = lookup()
+    if row is None:
+        raise HTTPException(403, "You do not have access to your register")
+    workspace, role = row
+    if request.method not in {"GET", "HEAD", "OPTIONS"} and role == "viewer":
+        raise HTTPException(403, "This register is read-only for your account")
+    return WorkspaceAccess(workspace.id, workspace.name, role)
 
 
 WorkspaceDep = Annotated[WorkspaceAccess, Depends(get_workspace)]
