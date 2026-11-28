@@ -187,7 +187,7 @@ def scope_text(result, options, view):
     for key, label in (("search", "Search"), ("mode", "Mode"), ("commission_source", "Commission source")):
         if options.get(key):
             parts.append(f"{label}: {options[key]}")
-    parts.append(f"{'Families by first matching ' if view == 'family' else 'Sorted by '}{LABELS[options.get('sort_by', 'fup_date')]}, {'descending' if options.get('descending') else 'ascending'}")
+    parts.append(f"{'Families A-Z by family head; policies sorted by ' if view == 'family' else 'Sorted by '}{LABELS[options.get('sort_by', 'fup_date')]}, {'descending' if options.get('descending') else 'ascending'}")
     if result.get("unavailable_fup_count"):
         parts.append(f"{result['unavailable_fup_count']} policies with unavailable FUP dates excluded")
     return " | ".join(parts)

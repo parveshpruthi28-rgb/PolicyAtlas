@@ -1,3 +1,6 @@
+import io
+
+import pdfplumber
 import pytest
 
 from tests.test_due_list import create
@@ -48,3 +51,32 @@ def test_due_family_filters_archive_and_authentication(client):
     assert client.get(ENDPOINT, params={**PERIOD, 'include_archived': True, 'mode': 'MLY'}).json()['total'] == 0
     assert client.get(ENDPOINT, headers={'Authorization': ''}).status_code == 401
     assert client.get(ENDPOINT, params={**PERIOD, 'agent_code': '0007', 'without_agent_code': True}).status_code == 422
+
+
+def test_family_head_alphabetical_order_matches_pagination_and_download(client):
+    for index, (head, member) in enumerate([
+        ("Zoya Head", "A member"), ("alice Head", "Z member"), ("Bob Head", "M member"),
+    ], 1):
+        code = f"FC{index:05d}"
+        create(client, f"HEAD{index}", "01/11/2026", family=code, policy_holder=head)
+        create(client, f"DUE{index}", f"0{index}/10/2026", family=code, policy_holder=member)
+        chosen = client.post('/api/v1/family-heads', json={
+            'policy_number': f'HEAD{index}', 'expected_version': 1,
+            'expected_fc_code': code, 'expected_head_revision': None,
+        })
+        assert chosen.status_code == 200, chosen.text
+    expected = ['FC00002', 'FC00003', 'FC00001']
+    for descending in (False, True):
+        params = {**PERIOD, 'descending': descending, 'sort_by': 'policy_holder'}
+        result = client.get(ENDPOINT, params=params).json()
+        assert [group['fc_code'] for group in result['items']] == expected
+        assert all(group['policy_count'] == 1 for group in result['items'])
+        for offset, code in enumerate(expected):
+            page = client.get(ENDPOINT, params={**params, 'limit': 1, 'offset': offset}).json()
+            assert page['items'][0]['fc_code'] == code
+        response = client.get('/api/v1/due-list/download', params={**params, 'view': 'family'})
+        assert response.status_code == 200
+        with pdfplumber.open(io.BytesIO(response.content)) as pdf:
+            content = '\n'.join(page.extract_text() or '' for page in pdf.pages)
+        positions = [content.index(code + ' |') for code in expected]
+        assert positions == sorted(positions)

@@ -24,4 +24,8 @@ def due_families(policies: list[dict]) -> list[dict]:
         group["phones"] = list(dict.fromkeys(p["values"]["mobile"] for p in records if p["values"]["mobile"].strip()))
         group["addresses"] = list(dict.fromkeys(p["values"]["address"] for p in records if p["values"]["address"].strip()))
         group.update(premium_summary(records))
-    return list(groups.values())
+    # Sort complete groups before API pagination; the PDF uses this same order.
+    return sorted(groups.values(), key=lambda group: (
+        not group["name"].strip(), group["name"].strip().casefold(),
+        group["fc_code"] or "", group["id"],
+    ))

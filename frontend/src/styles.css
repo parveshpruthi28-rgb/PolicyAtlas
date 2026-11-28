@@ -89,3 +89,5 @@
 @media(max-width:700px){.lapsation-banner{grid-template-columns:minmax(0,1fr);grid-template-areas:"presets" "summary" "custom" "payment" "matching";gap:14px}.lapsation-banner .lapsation-filters>.due-period-summary{justify-self:start;text-align:left}.lapsation-banner .lapsation-match{justify-self:stretch}.lapsation-banner .lapsation-filters>.field{width:100%}.lapsation-banner .due-custom-range .field{flex:1;min-width:70px}.lapsation-banner .lapsation-match .button{flex:1}}
 
 .workspace-label>strong{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.5}
+
+.transfer-success{padding:12px 14px;margin-bottom:16px;border:1px solid #bfd4bb;border-radius:8px;background:#edf5e9;color:#355d3c;font-size:13px;line-height:1.5}
