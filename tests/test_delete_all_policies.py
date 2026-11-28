@@ -60,8 +60,8 @@ def test_delete_all_removes_active_archived_and_dependents_retains_files(client,
     assert client.get(f"/api/v1/uploaded-files/{uploaded['id']}/download").content.startswith(b"%PDF-")
     assert client.get(f"/api/v1/imports/{pending['import_id']}").status_code == 200
     assert client.post(f"/api/v1/imports/{pending['import_id']}/commit", json={}).status_code == 200
-    assert client.get("/api/v1/policies/000000002").json()["fc_code"] == "FC001"
-    assert client.post("/api/v1/policies", json={"policy_number": "000000001"}).json()["fc_code"] == "FC002"
+    assert client.get("/api/v1/policies/000000002").json()["fc_code"] == "FC00001"
+    assert client.post("/api/v1/policies", json={"policy_number": "000000001"}).json()["fc_code"] == "FC00002"
 
 
 @pytest.mark.parametrize(
@@ -108,7 +108,7 @@ def test_empty_table_can_be_cleared_without_error(client, postgres_engine):
         assert response.json() == {
             "deleted_policies": 0, "deleted_metadata": 0, "deleted_changes": 0
         }
-    assert client.post("/api/v1/policies", json={"policy_number": "FIRST"}).json()["fc_code"] == "FC001"
+    assert client.post("/api/v1/policies", json={"policy_number": "FIRST"}).json()["fc_code"] == "FC00001"
 
 
 def test_failed_counter_reset_rolls_back_deletion_and_counter(client, postgres_engine):
@@ -129,7 +129,7 @@ def test_failed_counter_reset_rolls_back_deletion_and_counter(client, postgres_e
     assert counts(postgres_engine) == before
     with postgres_engine.connect() as connection:
         assert connection.scalar(select(Workspace.last_fc_number).where(Workspace.id == DEFAULT_WORKSPACE_ID)) == 700
-    assert client.post("/api/v1/policies", json={"policy_number": "NEXT"}).json()["fc_code"] == "FC701"
+    assert client.post("/api/v1/policies", json={"policy_number": "NEXT"}).json()["fc_code"] == "FC00701"
 
 
 def test_future_policy_reference_rolls_back_every_deletion(client, postgres_engine):

@@ -278,7 +278,9 @@ def read_policy_register(content):
 
 def check_schema(connection, manifest):
     current = schema_heads(connection)
-    compatible = current == ["0012"] and manifest.get("migration_heads") == ["0011"]
+    compatible = (current == ["0012"] and manifest.get("migration_heads") == ["0011"]) or (
+        current == ["0013"] and manifest.get("migration_heads") in (["0011"], ["0012"])
+    )
     if manifest.get("migration_heads") != current and not compatible:
         raise BackupError(
             "Backup schema differs from this app; restore with the matching app version"
@@ -316,7 +318,7 @@ def register_revision(connection, workspace_id):
 def restart_family_codes(records):
     """Compact validated family assignments without changing membership or heads."""
     codes = sorted({row["fc_code"] for row in records["policy_metadata"]}, key=lambda code: (valid_fc(code), code))
-    replacements = {code: f"FC{number:03d}" for number, code in enumerate(codes, 1)}
+    replacements = {code: f"FC{number:05d}" for number, code in enumerate(codes, 1)}
     for row in records["policy_metadata"]:
         row["fc_code"] = replacements[row["fc_code"]]
     for row in records["families"]:

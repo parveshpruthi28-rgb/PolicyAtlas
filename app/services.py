@@ -161,7 +161,7 @@ def delete_all_policies(session: Session, request: DeleteAllPoliciesRequest) -> 
     metadata = session.execute(delete(PolicyMetadata)).rowcount
     policies = session.execute(delete(Policy)).rowcount
     # Reset only the cleared register, under the same write lock and transaction
-    # as deletion. The next manual policy or committed import starts at FC001.
+    # as deletion. The next manual policy or committed import starts at FC00001.
     session.execute(
         update(Workspace).where(Workspace.id == session.workspace_id).values(last_fc_number=0)
     )

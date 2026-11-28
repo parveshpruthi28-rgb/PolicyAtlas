@@ -81,7 +81,7 @@ def seed_family(client, postgres_engine, headers=None):
                 "base_premium": "00100.50",
                 "total_premium": "00118.59",
                 "neft": "YES",
-                "fc_code": None if number == "000001" else "FC042",
+                "fc_code": None if number == "000001" else "FC00042",
                 "manual_status": "surrender" if number == "000002" else None,
             },
         )
@@ -96,7 +96,7 @@ def seed_family(client, postgres_engine, headers=None):
         json={
             "policy_number": "000001",
             "expected_version": 1,
-            "expected_fc_code": "FC042",
+            "expected_fc_code": "FC00042",
             "expected_head_revision": None,
         },
     )
@@ -151,7 +151,7 @@ def test_download_preview_and_restore_round_trip_all_values_and_family_counter(
     next_policy = client.post(
         "/api/v1/policies", headers=accounts("bob"), json={"policy_number": "NEXT"}
     )
-    assert next_policy.json()["fc_code"] == "FC801"
+    assert next_policy.json()["fc_code"] == "FC00801"
     assert source != target
 
 
@@ -177,13 +177,13 @@ def test_restart_fc_codes_preserves_families_heads_and_values(client, accounts, 
     assert manifest["workspace"]["last_fc_number"] == 2
     assert after["policies"] == before["policies"]
     assert {row["policy_number"]: row["fc_code"] for row in after["policy_metadata"]} == {
-        "000001": "FC001", "000002": "FC001", "000003": "FC001", "ARCHIVED_FAMILY": "FC002",
+        "000001": "FC00001", "000002": "FC00001", "000003": "FC00001", "ARCHIVED_FAMILY": "FC00002",
     }
     for original, restored in zip(before["policy_metadata"], after["policy_metadata"], strict=True):
         assert {k: v for k, v in original.items() if k != "fc_code"} == {k: v for k, v in restored.items() if k != "fc_code"}
     head = after["families"][0]
-    assert head == {**before["families"][0], "f_code": "FC001", "f_code_key": hashlib.sha256(b"FC001").hexdigest()}
-    assert client.post("/api/v1/policies", headers=accounts("bob"), json={"policy_number": "NEXT"}).json()["fc_code"] == "FC003"
+    assert head == {**before["families"][0], "f_code": "FC00001", "f_code_key": hashlib.sha256(b"FC00001").hexdigest()}
+    assert client.post("/api/v1/policies", headers=accounts("bob"), json={"policy_number": "NEXT"}).json()["fc_code"] == "FC00003"
     assert read_policy_register(client.get(BASE + "/download", headers=accounts("alice")).content)[1] == before
 
 
@@ -194,7 +194,7 @@ def test_restart_empty_backup_resets_counter(client, accounts, postgres_engine):
     result = archive_upload(client, content, accounts("bob"), restore=True, replace=True,
                             revision=reviewed["register_revision"], restart=True)
     assert result.status_code == 200, result.text
-    assert client.post("/api/v1/policies", headers=accounts("bob"), json={"policy_number": "FIRST"}).json()["fc_code"] == "FC001"
+    assert client.post("/api/v1/policies", headers=accounts("bob"), json={"policy_number": "FIRST"}).json()["fc_code"] == "FC00001"
 
 
 def test_restore_rechecks_emptiness_and_review_hash_and_never_overwrites(client):
@@ -230,7 +230,7 @@ def test_confirmed_replacement_restores_all_rows_and_only_deletes_the_target_reg
     assert client.get("/api/v1/policies/000001/history", headers=accounts("alice")).json()['items']
     with postgres_engine.connect() as connection:
         assert connection.scalar(select(Workspace.last_fc_number).where(Workspace.id == target_id)) == 801
-    assert client.post("/api/v1/policies", headers=accounts("bob"), json={"policy_number": "NEXT"}).json()['fc_code'] == 'FC802'
+    assert client.post("/api/v1/policies", headers=accounts("bob"), json={"policy_number": "NEXT"}).json()['fc_code'] == 'FC00802'
 
 
 @pytest.mark.parametrize('change', ['new_policy', 'edit', 'archive', 'family_head'])
@@ -245,8 +245,8 @@ def test_replacement_rejects_register_changes_since_preview(client, postgres_eng
     elif change == 'archive':
         assert client.delete('/api/v1/policies/000001?expected_version=9').status_code == 200
     else:
-        revision = client.get('/api/v1/families?search=FC042').json()['items'][0]['family_head']['revision']
-        assert client.post('/api/v1/family-heads', json={'policy_number': '000002', 'expected_version': 9, 'expected_fc_code': 'FC042', 'expected_head_revision': revision}).status_code == 200
+        revision = client.get('/api/v1/families?search=FC00042').json()['items'][0]['family_head']['revision']
+        assert client.post('/api/v1/family-heads', json={'policy_number': '000002', 'expected_version': 9, 'expected_fc_code': 'FC00042', 'expected_head_revision': revision}).status_code == 200
     _, before = read_policy_register(client.get(BASE + '/download').content)
     response = archive_upload(client, content, restore=True, replace=True, revision=reviewed['register_revision'])
     assert response.status_code == 409 and 'changed after review' in response.text
@@ -350,7 +350,7 @@ def test_invalid_archives_fail_preview_and_commit_without_partial_writes(
             else:
                 field, value = {
                     "metadata": ("policy_number", "UNKNOWN"),
-                    "family": ("f_code", "FC099"),
+                    "family": ("f_code", "FC00099"),
                     "version": ("version", "-2"),
                     "timestamp": ("created_at", "2026-01-01"),
                 }[corruption]
@@ -665,7 +665,7 @@ def test_pre_uppercase_zip_restores_head_and_shared_fc_codes(client, accounts, p
     restored = archive_upload(client, older, accounts("bob"), restore=True, sha=preview.json()["sha256"], restart=restart)
     assert restored.status_code == 200, restored.text
     _, original = read_policy_register(content)
-    code = "FC001" if restart else "FC042"
+    code = "FC00001" if restart else "FC00042"
     if restart:
         for row in original["policy_metadata"]:
             row["fc_code"] = code
@@ -685,7 +685,7 @@ def test_singleton_backup_recomputes_automatic_head_without_a_saved_head_row(cli
     assert manifest["tables"]["families"]["rows"] == 0 and records["families"] == []
     assert archive_upload(client, content, accounts("bob"), restore=True).status_code == 200
     family = client.get("/api/v1/families", headers=accounts("bob")).json()["items"][0]
-    assert family["fc_code"] == "FC001"
+    assert family["fc_code"] == "FC00001"
     assert family["family_head"] == {"policy_number": "ONLY", "name": "Automatic head", "mobile": "000123",
                                      "address": "Head address", "automatic": True, "revision": None}
 

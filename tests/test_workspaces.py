@@ -178,8 +178,8 @@ def test_bulk_cleanup_only_affects_active_workspace(client, accounts):
     assert client.get("/api/v1/policies", headers=accounts("alice")).json()["total"] == 0
     assert client.get("/api/v1/policies", headers=accounts("bob")).json()["total"] == 1
     assert client.get("/api/v1/policies/000000001", headers=accounts("bob")).json()["metadata"]["last_import_id"] == bob["import_id"]
-    assert client.post("/api/v1/policies", headers=accounts("alice"), json={"policy_number": "NEW"}).json()["fc_code"] == "FC001"
-    assert client.post("/api/v1/policies", headers=accounts("bob"), json={"policy_number": "NEW"}).json()["fc_code"] == "FC002"
+    assert client.post("/api/v1/policies", headers=accounts("alice"), json={"policy_number": "NEW"}).json()["fc_code"] == "FC00001"
+    assert client.post("/api/v1/policies", headers=accounts("bob"), json={"policy_number": "NEW"}).json()["fc_code"] == "FC00002"
 
 
 @pytest.mark.parametrize(("method", "path", "body", "status"), [

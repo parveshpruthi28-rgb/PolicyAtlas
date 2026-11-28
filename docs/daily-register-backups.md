@@ -27,7 +27,7 @@ filters, including archived records. The ZIP contains:
   mark, migration versions, row counts and SHA-256 checksums.
 
 The format is `policyatlas-policy-register-v2`. From migration **0012**, FC Codes
-in new backups use uppercase (`FC001`).
+in new backups use uppercase (`FC00001`).
 The restore flow also accepts v2 ZIPs from migration **0011**: it validates their
 original checksums and family relationships, then converts lowercase FC Codes and
 family-head hashes to uppercase during restore. Original ZIP contents are not edited.
@@ -52,8 +52,8 @@ are different formats and cannot be uploaded through this restore action.
 2. Open **Policy register backups**, choose the ZIP directly and click **Review backup**.
 3. Check its source workspace, date, policy count, archived count and family-head
    count, and the destination register.
-   **Restart FC Codes from FC001** is selected by default. Families
-   receive uppercase codes in saved FC number order (`FC001`, `FC002`, …).
+   **Restart FC Codes from FC00001** is selected by default. Families
+   receive uppercase codes in saved FC number order (`FC00001`, `FC00002`, …).
    Members (including archived policies) and chosen heads stay together. The
    review shows the next code that a newly added family will receive.
    Clear this option only if you want to keep the backup's saved codes and counter.
@@ -85,10 +85,10 @@ the deletion too, preserving the previous register and change history;
 simultaneous restores cannot both commit. If the response is interrupted, refresh
 the register and review again before retrying.
 
-By default, **Restart FC Codes from FC001** resets assignments and the
+By default, **Restart FC Codes from FC00001** resets assignments and the
 destination counter to the restored family count. For example, restoring two
-families assigns `FC001` and `FC002`; the next new family receives `FC003`.
-An empty backup resets the counter to zero, so the next family receives `FC001`.
+families assigns `FC00001` and `FC00002`; the next new family receives `FC00003`.
+An empty backup resets the counter to zero, so the next family receives `FC00001`.
 Family memberships and chosen heads are preserved. The original backup ZIP is unchanged.
 If you clear this option, saved FC assignments are preserved and future allocations
 continue above both the backed-up counter and any larger destination counter.
@@ -109,7 +109,7 @@ recomputed from the restored assignments and do not require a saved head row.
 
 ## Enable daily backups
 
-1. Deploy backend and frontend together and apply migration **0012** using the
+1. Deploy backend and frontend together and apply migration **0013** using the
    normal deployment process. No tables are created at API startup.
 2. Reuse the existing [Drive setup](legacy-register-backups.md#1-finish-google-setup)
    and GitHub secrets `BACKUP_DATABASE_URL`, `GOOGLE_DRIVE_TOKEN_JSON`, and
@@ -174,7 +174,7 @@ The folder search uses Google's documented [parent and app-property queries](htt
   `confirmation=RESTORE_EMPTY_REGISTER` for an empty register. Replacement requires
   `replace_existing=true`, `confirmation=REPLACE_EXISTING_REGISTER` and
   `expected_register_revision` from the preview. Replacement is off by default.
-  `restart_fc_codes` defaults to `true`: renumber restored families from `FC001`
+  `restart_fc_codes` defaults to `true`: renumber restored families from `FC00001`
   and reset the destination counter. Send `false` explicitly to preserve saved
   FC assignments and the allocation high-water mark.
 
@@ -192,3 +192,5 @@ npm run build
 Integration tests use disposable PostgreSQL and synthetic policies. Drive calls
 are mocked; no live upload, migration, pruning or production restore is performed
 by automated verification.
+
+From migration **0013**, newly allocated families use at least five digits (`FC00001`). Existing codes and family memberships are preserved. Deleting all policies resets allocation to `FC00001`; ZIP restores restart at that code by default. Backups from migrations 0011 and 0012 remain supported.
