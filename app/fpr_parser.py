@@ -10,23 +10,128 @@ from app.parser import Extraction, ExtractionError
 from app.policy_dates import parse_policy_date
 from app.schemas import PolicyValues
 
-PARSER_VERSION = "lic-fpr-v3"
+PARSER_VERSION = "lic-fpr-v4"
 FPR_FIELDS = frozenset({"date_of_birth", "term", "sum_assured", "mode", "fup_date",
                         "nominee", "maturity_date", "address", "mobile", "commencement_date", "ppt",
                         "agent_code", "base_premium", "total_premium"})
 LABELS = {
     "policy number": "policy_number", "name": "policy_holder", "sum assured": "sum_assured",
-    "date of commencement": "commencement_date", "next premium due": "fup_date",
-    "mode of prem": "mode", "policy term": "term", "prem paying term": "ppt",
+    "date of commencement": "commencement_date", "date of risk": "commencement_date", "next premium due": "fup_date",
+    "mode of prem": "mode", "mode of premium": "mode", "policy term": "term", "prem paying term": "ppt",
     "date of maturity": "maturity_date", "proposer address": "address",
     "mobile": "mobile", "mobile no": "mobile", "mobile number": "mobile",
     "agency code": "agent_code", "installment prem": "base_premium",
-    "instalment prem": "base_premium", "installment premium": "base_premium",
+    "instalment prem": "base_premium", "instalment premium": "base_premium", "installment premium": "base_premium",
 }
 
 
 def label(value):
-    return re.sub(r"[.:]", "", " ".join((value or "").split())).casefold()
+    return " ".join(re.sub(r"[.:]", "", value or "").split()).casefold()
+
+
+def labelled_lines(page):
+    """Find text labels independently of borders, blank cells and rounded cards."""
+    lines = []
+    for word in sorted(page.extract_words(), key=lambda item: (item["top"], item["x0"])):
+        matching = next((line for line in reversed(lines) if abs(line[0]["top"] - word["top"]) <= 3), None)
+        if matching is None:
+            lines.append([word])
+        else:
+            matching.append(word)
+    return [sorted(line, key=lambda word: word["x0"]) for line in lines]
+
+
+def spatial_fields(page, raw):
+    lines = labelled_lines(page)
+    sections = []
+    for line in lines:
+        text = label(" ".join(word["text"] for word in line))
+        if text == "proposer life assured" or text == "life assured":
+            sections.append(line[0]["top"])
+    personal_top = min(sections, default=page.height)
+    policy_top = next((line[0]["top"] for line in lines
+                       if "policy number" in label(" ".join(word["text"] for word in line))), 0)
+    found = {}
+    for line in lines:
+        anchors = []
+        index = 0
+        while index < len(line):
+            for end in range(min(len(line), index + 5), index, -1):
+                key = label(" ".join(word["text"] for word in line[index:end]))
+                field = LABELS.get(key)
+                # Never mistake supplementary benefits for the main sum assured,
+                # or a proposer/nominee Name for the policyholder's name.
+                if field == "sum_assured" and index and line[index - 1]["text"].upper() in {"AB", "TIR", "ADDB", "DB"}:
+                    field = None
+                if field == "policy_holder" and not policy_top <= line[index]["top"] < personal_top:
+                    field = None
+                if field:
+                    anchors.append((index, end, field))
+                    index = end
+                    break
+            else:
+                index += 1
+                continue
+            continue
+        for position, (_start, end, field) in enumerate(anchors):
+            if field == "address":
+                continue  # Address is a multiline, explicitly bounded block.
+            stop = anchors[position + 1][0] if position + 1 < len(anchors) else len(line)
+            # Separate columns can include non-policy fields (AB sum assured,
+            # clause number, supervisor code). A large gap starts another cell.
+            value_words = []
+            for word in line[end:stop]:
+                if value_words and word["x0"] - value_words[-1]["x1"] > 35:
+                    break
+                value_words.append(word)
+            value = " ".join(word["text"] for word in value_words).strip()
+            if not value:
+                continue
+            if field in found and found[field] != value:
+                raise ExtractionError(f"Conflicting FPR values for {field}; review the receipt manually")
+            found[field] = value
+    for field, value in found.items():
+        if not raw.get(field):
+            raw[field] = value
+
+    # Life Assured DOB is authoritative, even when the proposer has another DOB.
+    if not raw.get("date_of_birth") and sections:
+        bottom = next((line[0]["top"] for line in lines if line[0]["top"] > personal_top + 10
+                       and any(label(word["text"]) == "proposal" for word in line)), personal_top + 65)
+        block = page.crop((page.width / 2, personal_top + 5, page.width, min(bottom, page.height)))
+        match = re.search(r"(?im)\bDOB\s*:\s*(\d{1,2}[-/]\d{1,2}[-/]\d{4})", block.extract_text() or "")
+        if match:
+            raw["date_of_birth"] = match[1]
+
+    if not raw.get("address"):
+        for line in lines:
+            if label(" ".join(word["text"] for word in line)).startswith("proposer address"):
+                top = max(word["bottom"] for word in line) + 1
+                left = line[0]["x0"]
+                block = page.crop((left, top, page.width / 2, min(top + 120, page.height)))
+                address = []
+                for text in (block.extract_text() or "").splitlines():
+                    if re.match(r"(?i)^pin\s*code\s*:", text):
+                        address.append(re.sub(r"(?i)^pin\s*code\s*:\s*", "", text))
+                        break
+                    if re.match(r"(?i)^(dear\b|mobile\b|your proposal\b)", text):
+                        break
+                    address.append(text)
+                if address:
+                    raw["address"] = " ".join(address)
+                break
+
+    nominees = []
+    for line in lines:
+        for index, word in enumerate(line[:-1]):
+            if label(word["text"]) == "nominee" and line[index + 1]["text"] in {"1", "2", "3", "4"}:
+                right = next((item["x0"] - 4 for item in line[index + 2:] if label(item["text"]) == "nominee"), page.width)
+                top = max(word["bottom"], line[index + 1]["bottom"]) + 1
+                block = page.crop((max(0, word["x0"] - 4), top, right, min(top + 60, page.height)))
+                match = re.search(r"(?im)^Name[ \t]*:[ \t]*([^\n]+)", block.extract_text() or "")
+                if match and match[1].strip():
+                    nominees.append(match[1].strip())
+    return nominees
 
 
 def extract_fpr(data: bytes, *, max_pages=100, max_rows=5000) -> Extraction:
@@ -34,8 +139,14 @@ def extract_fpr(data: bytes, *, max_pages=100, max_rows=5000) -> Extraction:
         with pdfplumber.open(io.BytesIO(data)) as pdf:
             if len(pdf.pages) != 1 or max_pages < 1 or max_rows < 1:
                 raise ExtractionError("Choose an FPR PDF containing one receipt on one page")
-            # Large diagonal LIC watermarks overlap the cells in this format.
-            page = pdf.pages[0].filter(lambda obj: obj.get("object_type") != "char" or obj.get("size", 0) <= 14)
+            # Ignore large rotated watermarks, while keeping normal headings
+            # even when a different receipt template uses a larger font.
+            def receipt_text(obj):
+                matrix = obj.get("matrix", (1, 0, 0, 1, 0, 0))
+                return (obj.get("object_type") != "char" or obj.get("size", 0) <= 14
+                        or abs(matrix[1]) < .01 and abs(matrix[2]) < .01)
+
+            page = pdf.pages[0].filter(receipt_text)
             if "first premium receipt" not in " ".join((page.extract_text() or "").split()).casefold():
                 raise ExtractionError("First Premium Receipt heading not found; scanned PDFs require OCR")
             tables = page.extract_tables()
@@ -71,6 +182,9 @@ def extract_fpr(data: bytes, *, max_pages=100, max_rows=5000) -> Extraction:
                             pin = following[1].strip()
                             if address and pin not in address:
                                 raw["address"] = address + ", " + pin
+            positioned_nominees = spatial_fields(page, raw)
+            if not nominees:
+                nominees = positioned_nominees
             if not raw.get("policy_number") or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", raw["policy_number"]):
                 raise ExtractionError("A valid policy number was not found in the FPR table")
             for field in {"policy_number", "policy_holder"} | FPR_FIELDS:

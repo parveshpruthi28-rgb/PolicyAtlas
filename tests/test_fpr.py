@@ -277,3 +277,43 @@ def test_reupload_reparses_old_payment_mode_preview_without_changing_original(cl
     assert preview(client, fresh)["rows"][0]["values"]["mode"] == "M"
     assert preview(client, original)["rows"][0]["values"]["mode"] == ""
     assert client.get(f"/api/v1/uploaded-files/{original['id']}/download").content == data
+
+
+@pytest.mark.parametrize('borders,shift', [(True, 0), (False, 0), (False, 8)])
+def test_positioned_labels_support_rounded_and_borderless_receipts(borders, shift):
+    from tests.fpr_factory import make_fpr_cards
+
+    result = extract_fpr(make_fpr_cards(borders=borders, shift=shift))
+    row = result.rows[0]
+    assert row['policy_number'] == '000987654' and row['policy_holder'] == 'Sample Child'
+    assert row['date_of_birth'] == '29/03/2011'  # Not the proposer's DOB.
+    assert row['commencement_date'] == '15/11/2026' and row['fup_date'] == '15/05/2027'
+    assert row['maturity_date'] == '15/11/2051' and row['term'] == '25' and row['ppt'] == '16'
+    assert row['sum_assured'] == '00500000' and row['base_premium'] == row['total_premium'] == '0012823'
+    assert row['mode'] == 'H' and row['agent_code'] == '0007123R'
+    assert row['mobile'] == '0001234567' and row['nominee'] == 'Sample Nominee'
+    assert row['address'] == 'House 01, Sample Lane Sample Town, Punjab 001234'
+    assert any('FUP day taken' in note for note in result.warnings[0])
+
+
+def test_conflicting_risk_and_commencement_dates_require_review():
+    from tests.fpr_factory import make_fpr_cards
+
+    with pytest.raises(ExtractionError, match='Conflicting FPR values for commencement_date'):
+        extract_fpr(make_fpr_cards(conflicting_risk=True))
+
+
+@pytest.mark.integration
+def test_card_layout_upload_and_add_policy_preserve_extracted_fields(client):
+    from tests.fpr_factory import make_fpr_cards
+
+    file = upload_fpr(client, data=make_fpr_cards(borders=False))
+    row = preview(client, file)['rows'][0]
+    assert not row['errors']
+    assert row['values']['policy_number'] == '000987654'
+    created = client.post('/api/v1/policies', json={**row['values'], 'fpr_import_id': file['import_id']})
+    assert created.status_code == 201, created.text
+    saved = created.json()['values']
+    for key in ['policy_holder', 'date_of_birth', 'commencement_date', 'fup_date', 'term', 'ppt',
+                'mode', 'agent_code', 'sum_assured', 'base_premium', 'total_premium', 'address', 'mobile', 'nominee']:
+        assert saved[key] == row['values'][key]

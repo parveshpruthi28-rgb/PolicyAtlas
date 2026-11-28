@@ -2,7 +2,7 @@
 
 ## New policy
 
-Open **Policies → Add policy → FPR PDF** and choose one First Premium Receipt.
+Open **Policies → Add policy → Upload receipt** and choose one First Premium Receipt.
 The supported format is the single-page LIC NAV-ANANDA receipt with labelled
 tables. Review the populated form, complete any missing details, and select
 **Create policy**. Uploading alone creates no policy.
@@ -35,17 +35,17 @@ F Code, FC Code, manual status, and commission-source flags stay unchanged.
 | Policy Number | Policy number (match key) |
 | Name | Policyholder, for new-policy form autofill only |
 | Life Assured DOB | Date of birth; proposer DOB is not used |
-| Date of Commencement | Commencement date (DOC) |
+| Date of Commencement / Date of Risk | Commencement date (DOC) |
 | Policy Term / Prem. Paying Term | Term / premium-paying term |
 | Sum Assured | Sum assured; supplementary rider sums are not added |
 | Next Premium Due | FUP date |
-| Mode of Prem. | Payment mode |
+| Mode of Prem. / Mode of Premium. | Payment mode |
 | Nominee 1–4 names | Nonblank names joined with semicolons |
 | Proposer Address and Pin Code | Address, including the printed PIN |
 | Mobile No., if present | Mobile |
 | Date of Maturity | Maturity date |
 | AGENCY CODE | Agent code, preserving leading zeros and suffixes; Supervisor Code is ignored |
-| Installment Prem. | Base premium and total premium, copied without numeric coercion |
+| Installment Prem. / Installment Premium. | Base premium and total premium, copied without numeric coercion |
 
 Receipt totals, GST, rider sums, plan descriptions, and supervisor codes do not
 replace installment premium, plan, sum assured, or agency code.
@@ -104,6 +104,8 @@ register; their historical data is not rewritten.
 
 
 After updating from an older FPR parser, re-upload the PDF to extract a fresh
-review with the corrected payment mode. Old previews and committed receipts
+review using the updated field recognition. Old previews and committed receipts
 remain unchanged for history. Existing nonblank saved payment modes are still
 preserved by the blank-only update rule.
+
+Parser v4 supports both the original grid receipts and text-based NAV-ANANDA rounded-card/borderless layouts. It fills missing table fields using labelled text and positions, uses the Life Assured section for DOB and the Proposer Address block for address, and never substitutes supervisor or branch details. Scanned/image-only receipts still require OCR; missing or ambiguous values remain blank for review. Plan descriptions are not converted into numeric plan codes.
