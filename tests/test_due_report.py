@@ -121,10 +121,13 @@ def test_family_pdf_uses_separate_default_columns_and_only_matching_premiums(cli
     create(client, "FUTURE", "01/11/2026", family="FC001", policy_holder="Excluded Future", agent_code="0007", total_premium="9000")
     create(client, "AGENCY", "04/10/2026", family="FC001", policy_holder="Excluded Agency", agent_code="B02", total_premium="8000")
     content = "\n".join(report(client, view="family", agent_code="0007"))
-    for label in ["Name of Policy Holder", "DOB", "Mobile", "Policy No.", "Ag. Cd.", "Com. date", "Plan", "Term", "Sum assd.", "Mode", "FUP date", "Premium"]:
+    for label in ["Name of Policy Holder", "DOB", "Policy No.", "Ag. Cd.", "Com. date", "Plan", "Term", "Sum assd.", "Mode", "FUP date", "Premium"]:
         assert label in content
-    for expected in ["FC001", "Alice Sample", "Bob Sample", "01/02/1990", "0012345678", "12 Sample Road", "00100.00", "Total premium:", "125.25"]:
+    for expected in ["FC001", "Alice Sample", "Bob Sample", "01/02/1990", "0012345678", "12 Sample Road", "00100.00", "125.25"]:
         assert expected in content
+    assert content.count("0012345678") == 1
+    assert content.count("0098765432") == 1
+    assert "Alice Sample (01/02/1990)" in content
     assert "Excluded Future" not in content and "Excluded Agency" not in content
     assert "9000" not in content and "8000" not in content
 
@@ -177,8 +180,8 @@ def test_portrait_layout_has_larger_text_one_title_and_unique_total_counts(view,
         pages = [page.extract_text() or "" for page in pdf.pages]
         assert sum(page.count("Premium Due Statement") for page in pages) == 1
         for page, content in zip(pdf.pages, pages, strict=True):
-            assert page.width == pytest.approx(841.89 if view == "family" else 595.28, abs=.1)
-            assert page.height == pytest.approx(595.28 if view == "family" else 841.89, abs=.1)
+            assert page.width == pytest.approx(595.28, abs=.1)
+            assert page.height == pytest.approx(841.89, abs=.1)
             assert "Total policies: 100" in content
             if view == "family":
                 assert "Total families: 34" in content

@@ -61,9 +61,10 @@ function Workspace() {
     return { records: records.total, active: records.active_total, due: records.due_this_month, all: all.total, files: files.total }
   } })
   const accessError = overview.error instanceof ApiError && [401, 403].includes(overview.error.status)
+  const workspaceName = workspace?.name.trim() || 'My workspace'
   const name = email.includes('@') ? email.split('@')[0] : email
   return <div className="app-shell">
-    <aside className="sidebar"><Brand /><div className="workspace-label"><span className="workspace-avatar">P</span><span>Your policy register<small>Private · Policy management</small></span><ShieldCheck size={15} /></div>
+    <aside className="sidebar"><Brand /><div className="workspace-label"><span className="workspace-avatar" aria-hidden="true">{workspaceName.slice(0, 1).toUpperCase()}</span><strong title={workspaceName}>{workspaceName}</strong></div>
       <div className="nav-caption">WORKSPACE</div><nav aria-label="Main navigation"><button className={`nav-item ${page === 'policies' ? 'selected' : ''}`} onClick={() => setPage('policies')}><LayoutList size={19} />Policies<span className="nav-count">{overview.data?.records ?? '—'}</span></button>
         <button className={`nav-item ${page === 'due' ? 'selected' : ''}`} onClick={() => setPage('due')}><CalendarDays size={19} />Due List</button>
         <button className={`nav-item ${page === 'business' ? 'selected' : ''}`} onClick={() => setPage('business')}><BriefcaseBusiness size={19} />New Business</button>

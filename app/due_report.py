@@ -34,20 +34,20 @@ from app.due_families import due_families
 from app.schemas import POLICY_FIELDS
 
 DEFAULT_COLUMNS = "fc_code,policy_holder,policy_number,total_premium,commencement_date,plan,term,sum_assured,mode,fup_date,agent_code,address,mobile"
-FAMILY_COLUMNS = "policy_holder,date_of_birth,mobile,policy_number,agent_code,commencement_date,plan,term,sum_assured,mode,fup_date,total_premium"
+FAMILY_COLUMNS = "policy_holder,date_of_birth,policy_number,agent_code,commencement_date,plan,term,sum_assured,mode,fup_date,total_premium"
 LABELS = {field: field.replace("_", " ").capitalize() for field in POLICY_FIELDS} | {
-    "policy_holder": "Name of Policy Holder", "policy_number": "Policy No.", "date_of_birth": "DOB", "f_code": "Imported F Code", "fc_code": "FC Code",
+    "policy_holder_dob": "Name of Policy Holder / DOB", "policy_holder": "Name of Policy Holder", "policy_number": "Policy No.", "date_of_birth": "DOB", "f_code": "Imported F Code", "fc_code": "FC Code",
     "fup_date": "FUP date", "commencement_date": "Com. date", "agent_code": "Ag. Cd.",
     "sum_assured": "Sum assd.", "total_premium": "Premium", "mode": "Mode", "status": "Status",
 }
 WEIGHTS = {
-    "policy_holder": 2.8, "address": 3.5, "email": 2.5, "nominee": 2,
+    "policy_holder_dob": 2.8, "policy_holder": 2.8, "address": 3.5, "email": 2.5, "nominee": 2,
     "policy_number": 1.55, "mobile": 1.65, "agent_code": 1.6,
     "date_of_birth": 1.45, "commencement_date": 1.45, "fup_date": 1.45,
     "plan": .7, "term": .7, "mode": .7, "status": 1.2,
 }
 MIN_WIDTHS = {
-    "fc_code": 36, "policy_number": 65, "policy_holder": 128, "mobile": 58, "agent_code": 55,
+    "policy_holder_dob": 168, "fc_code": 36, "policy_number": 65, "policy_holder": 128, "mobile": 58, "agent_code": 55,
     "date_of_birth": 54, "commencement_date": 50, "fup_date": 50,
     "plan": 23, "term": 26, "mode": 28, "sum_assured": 60, "total_premium": 45,
     "address": 140, "email": 130, "nominee": 110,
@@ -62,7 +62,7 @@ _FONT_LOCK = Lock()
 
 def report_columns(value: str) -> list[str]:
     columns = value.split(",")
-    if any(column not in LABELS for column in columns) or len(columns) != len(set(columns)):
+    if any(column not in LABELS or column == "policy_holder_dob" for column in columns) or len(columns) != len(set(columns)):
         raise HTTPException(422, "Choose distinct policy columns from the Due List")
     columns = [field for field in columns if field != "status"]
     return columns if "policy_number" in columns else ["policy_number", *columns]
@@ -96,7 +96,7 @@ def column_widths(columns, available):
     widths = minimum_column_widths(columns)
     total = sum(widths)
     flexible = [index for index, field in enumerate(columns)
-                if field in {"policy_holder", "address", "nominee", "email"}]
+                if field in {"policy_holder", "policy_holder_dob", "address", "nominee", "email"}]
     if total > available:
         # Wrap descriptive text first; keep policy IDs, dates and phone numbers
         # wide enough to stay on one line even in a section with address/email.
@@ -195,7 +195,7 @@ def scope_text(result, options, view):
 
 def header_cells(columns, widths):
     cells = [paragraph(LABELS[field], bold=True, size=HEADER_SIZE,
-                       align=TA_LEFT if field in {"policy_holder", "address"} else TA_CENTER)
+                       align=TA_LEFT if field in {"policy_holder", "policy_holder_dob", "address"} else TA_CENTER)
              for field in columns]
     heights = [cell.wrap(width - 2 * CELL_PADDING, 100)[1]
                for cell, width in zip(cells, widths, strict=True)]
@@ -247,9 +247,10 @@ def draw_header(canvas, doc, *, result, columns, widths, scope, generated, secti
 
 def policy_cells(policy, columns, size):
     return [paragraph(
+        (policy["values"]["policy_holder"] + (f" ({policy['values']['date_of_birth']})" if policy["values"]["date_of_birth"] else "")) if field == "policy_holder_dob" else
         policy["fc_code"] if field == "fc_code" else policy["values"][field],
         align=TA_RIGHT if "premium" in field or field == "sum_assured" else
-              TA_LEFT if field in {"policy_holder", "address", "nominee", "email"} else TA_CENTER,
+              TA_LEFT if field in {"policy_holder", "policy_holder_dob", "address", "nominee", "email"} else TA_CENTER,
         size=size, color=colors.blue if field == "policy_number" else colors.black,
     ) for field in columns]
 
@@ -258,6 +259,11 @@ def due_document(result: dict, columns: list[str], options: dict, *, view="polic
     fonts()
     family_view = view == "family"
     columns = [field for field in columns if field != "status"]
+    if family_view:
+        columns = [field for field in columns if field != "mobile"]
+        if "policy_holder" in columns and "date_of_birth" in columns:
+            columns = ["policy_holder_dob" if field == "policy_holder" else field
+                       for field in columns if field != "date_of_birth"]
     contact_fields = [field for field in ("address", "mobile") if field in columns] if not family_view else []
     columns = [field for field in columns if field not in contact_fields]
     pagesize = family_page_size(columns)
@@ -348,7 +354,7 @@ def due_document(result: dict, columns: list[str], options: dict, *, view="polic
         for family in families:
             code = family["fc_code"] or "No FC Code"
             heading = (code[:120] + ("..." if len(code) > 120 else "")) + "  |  " + family["name"][:120]
-            rows = [[paragraph(heading, bold=True, size=10)] + [""] * (len(fields) - 1)]
+            rows = [[paragraph(heading, bold=True, size=9)] + [""] * (len(fields) - 1)]
             rows.extend(policy_cells(policy, fields, BODY_SIZE) for policy in family["policies"])
             phone = "Ph. No.- " + ("; ".join(family["phones"]) or "-")
             address = "Add.- " + ("; ".join(family["addresses"]) or "-")
@@ -356,20 +362,21 @@ def due_document(result: dict, columns: list[str], options: dict, *, view="polic
             amount = family["total_premium"] if missing < family["policy_count"] else "Unavailable"
             if missing:
                 address += f"\nSubtotal excludes {missing} blank or invalid premium(s)."
-            total = "Total premium: " + amount
-            footer = [paragraph(phone + "\n" + address, bold=True, size=BODY_SIZE)] + [""] * (len(fields) - 1)
+            total = amount
+            footer = [""] * len(fields)
             spans = [("SPAN", (0, 0), (-1, 0))]
             if len(fields) >= 3:
-                split = len(fields) - 1
-                while split > 1 and sum(widths[split:]) < 135:
-                    split -= 1
-                footer[split] = paragraph(total, bold=True, size=BODY_SIZE, align=TA_RIGHT, color=NAVY)
-                spans.extend([("SPAN", (0, -1), (split - 1, -1)),
-                              ("SPAN", (split, -1), (-1, -1))])
+                # One compact line: phone below the name, address across the
+                # middle, subtotal directly below the Premium column.
+                footer[0] = paragraph(phone, bold=True, size=BODY_SIZE)
+                footer[1] = paragraph(address, size=BODY_SIZE)
+                footer[-1] = paragraph(total, bold=True, size=BODY_SIZE, align=TA_RIGHT, color=NAVY)
+                spans.append(("SPAN", (1, -1), (-2, -1)))
             elif len(fields) == 2:
+                footer[0] = paragraph(phone + "   " + address, size=BODY_SIZE)
                 footer[1] = paragraph(total, bold=True, size=BODY_SIZE, align=TA_RIGHT, color=NAVY)
             else:
-                footer[0] = paragraph(phone + "\n" + address + "\n" + total, bold=True, size=BODY_SIZE)
+                footer[0] = paragraph(phone + "\n" + address + "\n" + total, size=BODY_SIZE)
             rows.append(footer)
             table = LongTable(rows, colWidths=widths, repeatRows=1, splitByRow=1, splitInRow=0, hAlign="LEFT",
                               style=TableStyle(style + spans + [("LINEBELOW", (0, -1), (-1, -1), .45, NAVY)]))

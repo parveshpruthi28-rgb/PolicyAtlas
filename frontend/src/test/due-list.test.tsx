@@ -188,7 +188,7 @@ describe('Due List', () => {
     const family = await screen.findByRole('article', { name: 'Due family F001' })
     expect(screen.getByRole('button', { name: 'Family view' })).toHaveAttribute('aria-pressed', 'true')
     const headers = within(family).getAllByRole('columnheader').map(cell => cell.textContent)
-    expect(headers).toEqual(['Policyholder', 'Date of birth', 'Mobile', 'Policy number', 'Agent code', 'Commencement date', 'Plan', 'Term', 'Sum assured', 'Payment mode', 'FUP date', 'Total premium'])
+    expect(headers).toEqual(['Policyholder', 'Date of birth', 'Policy number', 'Agent code', 'Commencement date', 'Plan', 'Term', 'Sum assured', 'Payment mode', 'FUP date', 'Total premium'])
     expect(within(family).getByText('123.00')).toBeVisible()
     expect(within(family).getByText('Sample family address')).toBeVisible()
     const familyUrl = fetchMock.mock.calls.map(([url]) => new URL(url, 'http://localhost')).find(url => url.pathname.endsWith('/due-list/families'))!
@@ -201,7 +201,7 @@ describe('Due List', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes('/due-list/download'))).toBe(true))
     const exported = new URL(fetchMock.mock.calls.find(([url]) => url.includes('/due-list/download'))![0], 'http://localhost').searchParams
     expect(exported.get('view')).toBe('family')
-    expect(exported.get('columns')!.split(',')).toEqual(['policy_holder', 'date_of_birth', 'mobile', 'policy_number', 'agent_code', 'commencement_date', 'plan', 'term', 'sum_assured', 'mode', 'fup_date', 'total_premium'])
+    expect(exported.get('columns')!.split(',')).toEqual(['policy_holder', 'date_of_birth', 'policy_number', 'agent_code', 'commencement_date', 'plan', 'term', 'sum_assured', 'mode', 'fup_date', 'total_premium'])
     await user.click(screen.getByRole('button', { name: 'Policy view' }))
     expect(await screen.findByRole('button', { name: '000123' })).toBeVisible()
     expect(screen.getByLabelText('Search policies')).toHaveValue('Asha')
@@ -216,12 +216,12 @@ describe('Due List', () => {
     expect(await screen.findByRole('dialog')).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Close' }))
     await user.click(screen.getByRole('button', { name: 'Columns' }))
-    await user.click(screen.getByRole('checkbox', { name: 'Mobile' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Plan' }))
     await user.click(screen.getByRole('button', { name: 'Close column options' }))
-    expect(within(family).queryByRole('columnheader', { name: 'Mobile' })).not.toBeInTheDocument()
+    expect(within(family).queryByRole('columnheader', { name: 'Plan' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Policy view' }))
     await user.click(screen.getByRole('button', { name: 'Columns' }))
-    expect(screen.getByRole('checkbox', { name: 'Mobile' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Plan' })).toBeChecked()
   })
 
   it('shows download errors without saving a file and allows retry', async () => {
