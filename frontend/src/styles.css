@@ -91,3 +91,7 @@
 .workspace-label>strong{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.5}
 
 .transfer-success{padding:12px 14px;margin-bottom:16px;border:1px solid #bfd4bb;border-radius:8px;background:#edf5e9;color:#355d3c;font-size:13px;line-height:1.5}
+
+.modal.modal-fixed-actions{display:flex;flex-direction:column;overflow:hidden}
+.modal-fixed-actions>.modal-heading,.modal-fixed-actions>.modal-footer{flex-shrink:0}
+.modal-fixed-actions>.modal-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}

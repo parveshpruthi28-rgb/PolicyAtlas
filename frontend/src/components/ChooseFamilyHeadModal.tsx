@@ -35,8 +35,6 @@ export default function ChooseFamilyHeadModal({ onClose, notify }: { onClose: ()
   function changeFilter(setter: (value: string) => void, value: string) { setter(value); setSelected(null); save.reset() }
   return <Modal title="Choose Family Head" description="Find a family, then choose one policyholder as its head." onClose={() => { if (!save.isPending) onClose() }} wide>
     <div className="modal-body family-head-body">
-      <p className="subtle">Search across all agencies in your workspace. Matching families show all active policies sharing their exact FC Code. Use Transfer FC Code to join policies into a family.</p>
-      <p className="subtle">If a person has several policies, choose one as their head record; the other policies will be members.</p>
       <fieldset className="family-head-filters" disabled={save.isPending}><legend className="sr-only">Find a family</legend>
         <label className="field">Search<input aria-label="Family search" maxLength={200} placeholder="Name, policy number, FC Code, or phone number" value={search} onChange={e => changeFilter(setSearch, e.target.value)} /></label>
       </fieldset>

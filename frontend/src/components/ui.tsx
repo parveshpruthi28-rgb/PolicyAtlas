@@ -3,11 +3,11 @@ import { AlertCircle, ChevronLeft, ChevronRight, LoaderCircle, X } from 'lucide-
 import { useEffect, useState, type ReactNode } from 'react'
 import { policyStatusLabels } from '../types'
 
-export function Modal({ title, description, open = true, onClose, children, wide = false }: {
-  title: string; description: string; open?: boolean; onClose: () => void; children: ReactNode; wide?: boolean
+export function Modal({ title, description, open = true, onClose, children, wide = false, fixedActions = false }: {
+  title: string; description: string; open?: boolean; onClose: () => void; children: ReactNode; wide?: boolean; fixedActions?: boolean
 }) {
   return <Dialog.Root open={open} onOpenChange={value => { if (!value) onClose() }}>
-    <Dialog.Portal><Dialog.Overlay className="modal-overlay" /><Dialog.Content className={`modal ${wide ? 'modal-wide' : ''}`} onInteractOutside={e => e.preventDefault()}>
+    <Dialog.Portal><Dialog.Overlay className="modal-overlay" /><Dialog.Content className={`modal ${wide ? 'modal-wide' : ''} ${fixedActions ? 'modal-fixed-actions' : ''}`} onInteractOutside={e => e.preventDefault()}>
       <div className="modal-heading"><div><Dialog.Title>{title}</Dialog.Title><Dialog.Description>{description}</Dialog.Description></div>
         <Dialog.Close className="icon-button" aria-label="Close dialog"><X size={20} /></Dialog.Close></div>
       {children}
