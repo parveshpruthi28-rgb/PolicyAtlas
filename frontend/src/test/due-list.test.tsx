@@ -250,6 +250,21 @@ describe('Due List', () => {
     expect(within(dialog).getByText('03/10/2026')).toBeVisible()
   })
 
+  it('opens a filtered register from the missing FUP warning and returns to due list', async () => {
+    const user = await openDueList()
+    await user.click(screen.getByRole('button', { name: 'Review their dates in the policy register.' }))
+    await screen.findByRole('heading', { name: /Policy register/ })
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => {
+      const url = new URL(String(input), 'http://localhost')
+      return url.pathname.endsWith('/policies') && url.searchParams.get('unavailable_fup') === 'true'
+    })).toBe(true))
+    await user.click(screen.getByRole('button', { name: '000123' }))
+    expect(await screen.findByRole('dialog')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Close dialog' }))
+    await user.click(screen.getByRole('button', { name: 'Back to due list' }))
+    expect(await screen.findByRole('button', { name: 'Current month' })).toBeVisible()
+  })
+
   it('switches to last month and returns pagination to the first page', async () => {
     const user = await openDueList()
     await user.click(screen.getByRole('button', { name: 'Next page' }))

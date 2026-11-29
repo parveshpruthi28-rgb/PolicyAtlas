@@ -581,6 +581,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         search: str = Query("", max_length=200),
         mode: str | None = None,
         fup_date: str | None = None,
+        unavailable_fup: bool = False,
         agent_code: str | None = Query(None, max_length=10000),
         without_agent_code: bool = False,
         include_archived: bool = False,
@@ -608,6 +609,10 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
             query = query.where(Policy.mode == mode)
         if fup_date is not None:
             query = query.where(Policy.fup_date == fup_date)
+        if unavailable_fup:
+            dates = session.execute(query.with_only_columns(Policy.policy_number, Policy.fup_date))
+            unavailable_numbers = [number for number, value in dates if parse_policy_date(value) is None]
+            query = query.where(Policy.policy_number.in_(unavailable_numbers))
         active_counts = {}
         if count_active:
             today = policy_status.current_date()

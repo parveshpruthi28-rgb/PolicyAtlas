@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef, type VisibilityState } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Columns3, Download, FileSearch, FolderUp, Search, SlidersHorizontal, X } from 'lucide-react'
@@ -24,8 +24,10 @@ const registerFields: (readonly [Field | 'term_ppt', string])[] = [
   ['address', 'Address'], ['mobile', 'Mobile'],
 ]
 type Sort = 'policy_number' | 'policy_holder' | 'fup_date' | 'commencement_date'
-export default function Policies({ agency, creating, onCreatingChange, onUpload, notify, dueRange, businessYear, lapsation, periodControls }: {
+function PolicyList({ agency, creating, onCreatingChange, onUpload, notify, dueRange, businessYear, lapsation, periodControls, unavailableFup, initialMode, initialArchived, onReviewFup }: {
   agency: string
+  unavailableFup?: boolean; initialMode?: string; initialArchived?: boolean
+  onReviewFup?: (mode: string, archived: boolean) => void
   creating: boolean; onCreatingChange: (value: boolean) => void; onUpload: () => void; notify: (value: string) => void
   dueRange?: DueRange; businessYear?: number; lapsation?: LapsationSelection; periodControls?: ReactNode
 }) {
@@ -38,10 +40,10 @@ export default function Policies({ agency, creating, onCreatingChange, onUpload,
   const [familyVisibility, setFamilyVisibility] = useState<VisibilityState>(() => Object.fromEntries(displayFields.map(([key]) => [key, familyDueColumns.includes(key)])))
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
-  const [mode, setMode] = useState('')
+  const [mode, setMode] = useState(initialMode ?? '')
   const [date, setDate] = useState('')
   const [commissionSource, setCommissionSource] = useState('')
-  const [archived, setArchived] = useState(false)
+  const [archived, setArchived] = useState(initialArchived ?? false)
   const [offset, setOffset] = useState(0)
   const [limit, setLimit] = useState(25)
   const [sort, setSort] = useState<Sort>(dateField || 'policy_number')
@@ -58,6 +60,7 @@ export default function Policies({ agency, creating, onCreatingChange, onUpload,
   useEffect(() => { setOffset(0); setSelected(null) }, [agency, dueRange?.from, dueRange?.to, businessYear, lapsation?.monthsAgo, lapsation?.includeEarlier, dueView])
   const params = new URLSearchParams({ search: query, offset: String(offset), limit: String(limit), sort_by: sort, descending: String(descending), include_archived: String(archived) })
   agencyParams(agency).forEach((value, key) => params.set(key, value))
+  if (unavailableFup) params.set('unavailable_fup', 'true')
   if (mode) params.set('mode', mode)
   if (date) params.set('fup_date', date)
   if (commissionSource) params.set('commission_source', commissionSource)
@@ -118,6 +121,7 @@ export default function Policies({ agency, creating, onCreatingChange, onUpload,
   }
   return <section className={`panel policy-panel ${dueRange || lapsation ? 'due-list-panel' : ''}`}>
     <div className="panel-heading"><div><h2>{lapsation ? 'Policy lapsation' : business ? 'New business' : familyView ? 'Due list by family' : dueRange ? 'Due list' : 'Policy register'} <span className="count-pill">{active.data?.total ?? '—'}</span></h2><p>{lapsation ? 'Only policies with Lapsed status whose FUP dates fall in the selected historical period.' : business ? 'Policies with commencement dates in your selected financial year.' : familyView ? `${families.data?.policy_total ?? '—'} matching Active or Lapsed policies, grouped by FC Code.` : dueRange ? 'Active and Lapsed policies with FUP dates in your selected period.' : 'Your policy details, without the paperwork.'}</p></div><label className="archive-toggle"><input type="checkbox" checked={archived} onChange={e => { setArchived(e.target.checked); setOffset(0) }} />Include archived</label></div>
+    {unavailableFup && <p className="due-unavailable">Showing policies with blank or unrecognized FUP dates. Select a policy to review and correct its date.</p>}
     {periodControls && <div className={`policy-period-banner ${lapsation ? 'lapsation-banner' : ''}`} aria-label="Period and view filters">{periodControls}<div className="policy-period-filters">
     {hasPaymentModes && <div className="lapsation-filters"><label className="field">Payment mode<select aria-label="Payment mode filter" value={mode} disabled={paymentModes.isPending} onChange={event => { setMode(event.target.value); setOffset(0) }}><option value="">All payment modes</option>{paymentModes.data?.items.map(value => <option key={value} value={value}>{value}</option>)}{mode && !paymentModes.data?.items.includes(mode) && <option value={mode}>{mode} (no records)</option>}</select></label>{lapsation && <p className="due-period-summary" aria-live="polite">FUP dates: <strong>{policies.data?.target_month_from && policies.data.target_month_to ? lapseRangeLabel(policies.data.target_month_from, policies.data.target_month_to, !!policies.data.include_earlier) : 'Loading…'}</strong></p>}</div>}
 
@@ -129,7 +133,7 @@ export default function Policies({ agency, creating, onCreatingChange, onUpload,
         <div className="columns-container"><button className="button button-small" aria-expanded={columnsOpen} onClick={() => setColumnsOpen(!columnsOpen)}><Columns3 size={15} />Columns</button>{columnsOpen && <div className="columns-menu"><div><strong>Visible columns</strong><button className="icon-button" aria-label="Close column options" onClick={() => setColumnsOpen(false)}><X size={15} /></button></div>{!dateView && <label><input type="checkbox" checked={visibility.family_role !== false} onChange={e => table.getColumn('family_role')?.toggleVisibility(e.target.checked)} />Family role</label>}{activeFields.map(([key, label]) => <label key={key}><input type="checkbox" checked={activeVisibility[key] !== false} disabled={key === 'policy_number'} onChange={e => familyView ? setFamilyVisibility(previous => ({ ...previous, [key]: e.target.checked })) : setVisibility(previous => ({ ...previous, [key]: e.target.checked }))} />{label}</label>)}</div>}</div></div>
     </div>
     {filtersOpen && <div className="filter-bar">{!hasPaymentModes && <label className="field">Payment mode · exact text<input aria-label="Payment mode filter" list="payment-modes" placeholder="All payment modes" value={mode} onChange={e => { setMode(e.target.value); setOffset(0) }} /><datalist id="payment-modes">{['Y', 'H', 'Q', 'M', 'YLY', 'HLY', 'QLY', 'MLY', 'SINGLE'].map(value => <option key={value} value={value} />)}</datalist></label>}{!dateView && <label className="field">FUP date · exact text<input aria-label="FUP date filter" placeholder="e.g. 28/10/2026" value={date} onChange={e => { setDate(e.target.value); setOffset(0) }} /></label>}<label className="field">Commission source<select aria-label="Commission source filter" value={commissionSource} onChange={e => { setCommissionSource(e.target.value); setOffset(0) }}><option value="">All policies</option><option value="any">Created or updated by commission</option><option value="created">Created by commission</option><option value="updated">Updated by commission</option></select></label><button className="text-button" onClick={clearFilters}>Clear filters</button><span className="filter-hint">Use the original text from your PDF.</span></div>}
-    {(dueRange || lapsation) && !!active.data?.unavailable_fup_count && <p className="due-unavailable" role="status">{active.data.unavailable_fup_count} policies with blank or unrecognized FUP dates are excluded. Review their dates in the policy register.</p>}
+    {(dueRange || lapsation) && !!active.data?.unavailable_fup_count && <p className="due-unavailable" role="status">{active.data.unavailable_fup_count} policies with blank or unrecognized FUP dates are excluded. <button className="text-button" onClick={() => onReviewFup?.(mode, archived)}>Review their dates in the policy register.</button></p>}
     {business && !!policies.data?.unavailable_commencement_count && <p className="due-unavailable" role="status">{policies.data.unavailable_commencement_count} policies with blank or unrecognized commencement dates are excluded. Review their dates in the policy register.</p>}
     {active.error && <ErrorNotice error={active.error} retry={() => void active.refetch()} />}
     {!!downloadError && <ErrorNotice error={downloadError} />}
@@ -148,4 +152,15 @@ export default function Policies({ agency, creating, onCreatingChange, onUpload,
     <div className="table-bottom"><label className="page-size">{familyView ? 'Families per page' : 'Rows per page'}<select aria-label={familyView ? 'Families per page' : 'Rows per page'} value={limit} onChange={e => { setLimit(Number(e.target.value)); setOffset(0) }}>{[10, 25, 50, 100].map(n => <option key={n} value={n}>{n}</option>)}</select></label><Pagination offset={offset} limit={limit} total={active.data?.total ?? 0} onChange={setOffset} /></div>
     {(selected || creating) && <PolicyModal policy={creating ? null : selected} initialAgentCode={agency.startsWith('code:') ? agency.slice(5) : ''} onClose={() => { setSelected(null); onCreatingChange(false) }} notify={notify} />}
   </section>
+}
+
+
+export default function Policies(props: ComponentProps<typeof PolicyList>) {
+  const [review, setReview] = useState<{ mode: string; archived: boolean } | null>(null)
+  if (review) return <>
+    <button className="button button-small" onClick={() => setReview(null)}>Back to {props.lapsation ? 'policy lapsation' : 'due list'}</button>
+    <PolicyList key="fup-review" agency={props.agency} creating={false} onCreatingChange={props.onCreatingChange}
+      onUpload={props.onUpload} notify={props.notify} unavailableFup initialMode={review.mode} initialArchived={review.archived} />
+  </>
+  return <PolicyList {...props} onReviewFup={(mode, archived) => setReview({ mode, archived })} />
 }

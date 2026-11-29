@@ -101,3 +101,18 @@ def test_family_download_uses_only_head_address_and_keeps_member_phones(client):
     assert 'First member address' not in content
     assert 'Second member address' not in content
     assert '2222222222' in content and '3333333333' in content
+
+
+def test_register_unavailable_fup_filter_matches_due_warning_before_pagination(client):
+    for number, fup, agency in [('EMPTY', '', 'A'), ('INVALID', '31/02/2026', 'A'),
+                                 ('VALID', '03/10/2026', 'A'), ('OTHER', '', 'B')]:
+        create(client, number, fup, agent_code=agency)
+    params = {'agent_code': 'A', 'unavailable_fup': True, 'limit': 1}
+    first = client.get('/api/v1/policies', params=params).json()
+    assert first['total'] == 2
+    assert first['items'][0]['values']['policy_number'] == 'EMPTY'
+    second = client.get('/api/v1/policies', params={**params, 'offset': 1}).json()
+    assert second['items'][0]['values']['fup_date'] == '31/02/2026'
+    due = client.get('/api/v1/due-list', params={**PERIOD, 'agent_code': 'A'}).json()
+    assert due['unavailable_fup_count'] == first['total']
+    assert client.get('/api/v1/policies', params={'agent_code': 'A'}).json()['total'] == 3
