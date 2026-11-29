@@ -194,3 +194,9 @@ All persistent policy data and PDFs live in Supabase; the backend does not rely
 on its temporary hosting filesystem. Keep database exports and original-PDF
 backups separately. No account, repository, paid service, or live deployment is
 created merely by adding these configuration files.
+
+### Private API documentation
+
+Hosted `/docs`, `/redoc`, and `/openapi.json` require a separate browser password prompt. Set `API_DOCS_USERNAME` (defaults to `admin`) and a long, unique `API_DOCS_PASSWORD` in Render's encrypted environment settings. Keep the password private to the administrator; do not put it in frontend variables or Git. When the password is unset, hosted documentation returns 404. Restart/redeploy the API after setting or changing it. Local development documentation stays available.
+
+This does not change approved users' UI access. UI users still make authenticated API requests; protecting documentation does not prevent approved users from calling the API directly.

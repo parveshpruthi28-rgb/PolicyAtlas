@@ -25,6 +25,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import policy_status
 from app.agencies import agency_predicate
+from app.api_docs import register_api_docs
 from app.auth import current_user
 from app.config import Settings, get_settings
 from app.db import get_health_session, get_session, make_engine, make_session_factory
@@ -146,11 +147,13 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         engine.dispose()
 
     application = FastAPI(
+        docs_url=None, redoc_url=None, openapi_url=None,
         title="PolicyAtlas API",
         version="0.1.0",
         lifespan=lifespan,
         description="Text-preserving policy CRUD and reviewed PDF imports.",
     )
+    register_api_docs(application, settings)
     application.state.settings = settings
     application.state.engine = engine
     application.state.session_factory = make_session_factory(engine)

@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     supabase_storage_bucket: str = "policy-pdfs"
     supabase_jwt_secret: SecretStr = SecretStr("")
     allowed_user_ids: list[str] = []
+    api_docs_username: str = "admin"
+    api_docs_password: SecretStr = SecretStr("")
     backup_admin_user_ids: list[str] = []
     legacy_register_owner_id: str = ""
     cors_origins: list[str] = ["http://localhost:5173"]
