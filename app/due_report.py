@@ -357,7 +357,10 @@ def due_document(result: dict, columns: list[str], options: dict, *, view="polic
             rows = [[paragraph(heading, bold=True, size=9)] + [""] * (len(fields) - 1)]
             rows.extend(policy_cells(policy, fields, BODY_SIZE) for policy in family["policies"])
             phone = "Ph. No.- " + ("; ".join(family["phones"]) or "-")
-            address = "Add.- " + ("; ".join(family["addresses"]) or "-")
+            head = family["family_head"]
+            # Head details also cover heads outside the selected due period.
+            family_address = head["address"] if head else family["policies"][0]["values"]["address"]
+            address = "Add.- " + (family_address.strip() or "-")
             missing = family["premium_unavailable_count"]
             amount = family["total_premium"] if missing < family["policy_count"] else "Unavailable"
             if missing:

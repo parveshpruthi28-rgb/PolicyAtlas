@@ -26,6 +26,12 @@ function PolicyPicker({ side, selected, destination, disabled, onToggle, onChoos
   useEffect(() => {
     if (candidates.data && offset > 0 && offset >= candidates.data.total) setOffset(Math.max(0, Math.ceil(candidates.data.total / 25 - 1) * 25))
   }, [candidates.data, offset])
+  useEffect(() => {
+    const policy = candidates.data?.items[0]
+    if (side === 'Destination' && !disabled && !candidates.isFetching && search.trim() === filter
+      && candidates.data?.total === 1 && policy?.fc_code?.trim()
+      && destination?.values.policy_number !== policy.values.policy_number) onChoose(policy)
+  }, [side, disabled, candidates.isFetching, candidates.data, search, filter, destination, onChoose])
   return <div className="transfer-picker">
     <fieldset disabled={disabled} className="transfer-filter-fields"><legend className="sr-only">{side} filters</legend>
       <label className="field">Search<input aria-label={`${side} search`} maxLength={200} value={search} onChange={e => setSearch(e.target.value)} placeholder="Name, policy number, FC Code, or phone number" /></label>
@@ -54,10 +60,10 @@ export default function TransferFCCodeModal({ onClose, notify }: { onClose: () =
   }
   function refresh() { setSuccess(''); setSelected({}); setDestination(null); setConfirm(false); transfer.reset(); void cache.invalidateQueries() }
   return <Modal title="Transfer FC Code" description="Select the policies to move, then choose their destination family." onClose={() => { if (!transfer.isPending) onClose() }} wide>
-    <div className="modal-body transfer-body">{success && <p className="transfer-success" role="status">{success}</p>}<p className="preserve-note"><ArrowRightLeft size={17} />Only selected policies’ FC Code changes. Other policy details and commission flags stay unchanged.</p>
+    <div className="modal-body transfer-body">{success && <p className="transfer-success" role="status">{success}</p>}
       <div className="transfer-grid"><section className="transfer-box" aria-label="Transfer from"><header><span className="eyebrow">1 · SELECT POLICIES</span><h3>Transfer from</h3><p>Select up to 500 policies across pages. Unselected policies stay in their current families.</p></header><PolicyPicker side="Source" selected={selected} destination={destination} disabled={transfer.isPending} onToggle={toggle} onChoose={() => {}} /></section>
         <section className="transfer-box" aria-label="Transfer to"><header><span className="eyebrow">2 · CHOOSE A FAMILY</span><h3>Transfer to</h3></header>
-          <><PolicyPicker side="Destination" selected={selected} destination={destination} disabled={transfer.isPending} onToggle={() => {}} onChoose={policy => { setDestination(policy); setSuccess(''); transfer.reset() }} /><p className="transfer-target">Destination: <strong>{destination ? codeLabel(destination.fc_code ?? '') : 'Choose a policy with an FC Code'}</strong></p><p className="transfer-target">The family's saved head stays selected. If no head is saved, the destination policy becomes the family head.</p></>
+          <><PolicyPicker side="Destination" selected={selected} destination={destination} disabled={transfer.isPending} onToggle={() => {}} onChoose={policy => { setDestination(policy); transfer.reset() }} /></>
         </section></div>
       <section className="transfer-selection" aria-label="Selected policies"><div className="transfer-selection-heading"><h3>{policies.length} policies selected</h3>{policies.length > 0 && <button className="text-button" disabled={transfer.isPending} onClick={() => setSelected({})}>Clear selection</button>}</div>{policies.length ? <div className="table-scroll transfer-selected-table"><table className="data-table"><thead><tr><th>Policy number</th><th>Policyholder</th><th>Current FC Code</th><th>Remove</th></tr></thead><tbody>{policies.map(policy => <tr key={policy.values.policy_number}><td>{policy.values.policy_number}</td><td>{policy.values.policy_holder || '—'}</td><td className="transfer-code">{codeLabel(policy.fc_code ?? '')}</td><td><button className="icon-button" aria-label={`Remove selected policy ${policy.values.policy_number}`} disabled={transfer.isPending} onClick={() => toggle(policy)}><X size={15} /></button></td></tr>)}</tbody></table></div> : <p className="subtle">Select individual policies from the source results. Searching does not select or move an entire family.</p>}</section>
       {transfer.error && <><ErrorNotice error={transfer.error} /><div className="conflict-recovery"><p>Check the current family if the connection was interrupted; the transfer may have completed. Refresh the results and select your policies again before retrying.</p><button className="button" onClick={refresh}>Refresh and clear selection</button></div></>}

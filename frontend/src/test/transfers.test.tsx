@@ -59,7 +59,7 @@ describe('FC Code transfer', () => {
     await user.click(await screen.findByLabelText('Select policy 000456'))
     await user.type(screen.getByLabelText('Destination search'), '9123456789')
     await waitFor(() => expect(screen.queryByLabelText('Use FC Code FC001 from policy 000123')).not.toBeInTheDocument())
-    await user.click(await screen.findByLabelText('Use FC Code FC002 from policy 000789'))
+    await waitFor(() => expect(screen.getByLabelText('Use FC Code FC002 from policy 000789')).toBeChecked())
     expect(screen.getByRole('button', { name: 'Review transfer' })).toBeEnabled()
     expect(submitted).toBeUndefined()
   })

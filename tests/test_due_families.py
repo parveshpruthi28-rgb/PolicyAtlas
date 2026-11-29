@@ -80,3 +80,24 @@ def test_family_head_alphabetical_order_matches_pagination_and_download(client):
             content = '\n'.join(page.extract_text() or '' for page in pdf.pages)
         positions = [content.index(code + ' |') for code in expected]
         assert positions == sorted(positions)
+
+
+def test_family_download_uses_only_head_address_and_keeps_member_phones(client):
+    create(client, 'HEAD', '01/11/2026', family='FC00001', policy_holder='Family Head',
+           address='Head home address', mobile='1111111111')
+    for number, address, phone in [('MEMBER1', 'First member address', '2222222222'),
+                                   ('MEMBER2', 'Second member address', '3333333333')]:
+        create(client, number, '03/10/2026', family='FC00001', address=address, mobile=phone)
+    chosen = client.post('/api/v1/family-heads', json={
+        'policy_number': 'HEAD', 'expected_version': 1,
+        'expected_fc_code': 'FC00001', 'expected_head_revision': None,
+    })
+    assert chosen.status_code == 200, chosen.text
+    response = client.get('/api/v1/due-list/download', params={**PERIOD, 'view': 'family'})
+    assert response.status_code == 200
+    with pdfplumber.open(io.BytesIO(response.content)) as pdf:
+        content = '\n'.join(page.extract_text() or '' for page in pdf.pages)
+    assert content.count('Head home address') == 1
+    assert 'First member address' not in content
+    assert 'Second member address' not in content
+    assert '2222222222' in content and '3333333333' in content
