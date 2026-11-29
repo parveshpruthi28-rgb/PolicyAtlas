@@ -56,10 +56,10 @@ export default function RegisterBackupModal({ onClose, notify }: { onClose: () =
   return <Modal title="Policy register backups" description="Download your full register or review a backup ZIP to restore or replace register data." onClose={() => { if (!busy) onClose() }}>
     <div className="modal-body register-backup-body">
       <div className="warning-box"><strong>Register: {workspace?.name}</strong><p>Backups include every agency and archived policy, regardless of your current filters.</p></div>
-      <section aria-label="Daily backup status"><h3>Daily Drive backup</h3>
+      <section aria-label="Scheduled backup status"><h3>Scheduled Drive backup</h3>
         {status.isPending ? <Loading label="Checking backup status…" /> : status.error ? <ErrorNotice error={status.error} retry={() => void status.refetch()} /> : <>
-          <p>Last successful backup: <strong>{status.data?.last_success_at ? timestamp(status.data.last_success_at) : 'No successful daily backup recorded yet.'}</strong></p>
-          {status.data?.status === 'running' && <p role="status">Daily backup started {timestamp(status.data.last_attempt_at)}. Success is recorded only after the Drive upload is verified.</p>}
+          <p>Last successful backup: <strong>{status.data?.last_success_at ? timestamp(status.data.last_success_at) : 'No successful scheduled backup recorded yet.'}</strong></p>
+          {status.data?.status === 'running' && <p role="status">Scheduled backup started {timestamp(status.data.last_attempt_at)}. Success is recorded only after the Drive upload is verified.</p>}
           {status.data?.error_message && <ErrorNotice error={new Error(status.data.error_message)} />}
         </>}
       </section>

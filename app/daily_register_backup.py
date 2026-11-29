@@ -1,4 +1,4 @@
-"""Daily verified Drive backup of every workspace's policy register."""
+"""Scheduled verified Drive backup of every workspace's policy register."""
 
 import argparse
 import json
@@ -96,7 +96,36 @@ def ensure_folder(headers, parent_id, identity, name):
     return drive_id(response.json()["id"])
 
 
-def daily_retention_candidates(files, workspace_id, protected_id, *, now=None):
+def daily_retention_candidates(files, workspace_id, protected_id, *, now=None, cadence="daily"):
+    if cadence != "daily":
+        return periodic_retention_candidates(files, workspace_id, protected_id, cadence=cadence)
+    return _daily_retention_candidates(files, workspace_id, protected_id, now=now)
+
+
+def periodic_retention_candidates(files, workspace_id, protected_id, *, cadence):
+    """Keep the newest recovery point per period in a dedicated cadence folder."""
+    if cadence not in {"weekly", "monthly"}:
+        raise BackupError("Unknown backup cadence")
+    points = []
+    for item in files:
+        properties = item.get("appProperties", {})
+        if (properties.get("policyatlas_backup") != FORMAT
+                or properties.get("workspace_id") != workspace_id
+                or properties.get("cadence") != cadence
+                or not re.fullmatch(FILENAME_PATTERN, item.get("name", ""))):
+            continue
+        timestamp = datetime.fromisoformat(item["createdTime"].replace("Z", "+00:00")).astimezone(TIMEZONE)
+        period = timestamp.strftime("%G-%V" if cadence == "weekly" else "%Y-%m")
+        points.append((timestamp, drive_id(item["id"]), period))
+    keep, periods = {protected_id}, set()
+    for _, identity, period in sorted(points, reverse=True):
+        if period not in periods and len(periods) < (13 if cadence == "weekly" else 12):
+            periods.add(period)
+            keep.add(identity)
+    return [identity for _, identity, _ in points if identity not in keep]
+
+
+def _daily_retention_candidates(files, workspace_id, protected_id, *, now=None):
     """Keep one newest backup on each of 30 dates and each of 12 earlier months."""
     now = (now or datetime.now(UTC)).astimezone(TIMEZONE)
     managed = []
@@ -104,6 +133,7 @@ def daily_retention_candidates(files, workspace_id, protected_id, *, now=None):
         properties = item.get("appProperties", {})
         if (
             properties.get("policyatlas_backup") != FORMAT
+            or properties.get("cadence", "daily") != "daily"
             or properties.get("workspace_id") != workspace_id
             or not re.fullmatch(FILENAME_PATTERN, item.get("name", ""))
         ):
@@ -125,14 +155,14 @@ def daily_retention_candidates(files, workspace_id, protected_id, *, now=None):
     return [identity for _, identity in managed if identity not in keep]
 
 
-def prune_daily_backups(headers, folder_id, workspace_id, protected_id):
+def prune_daily_backups(headers, folder_id, workspace_id, protected_id, *, cadence="daily"):
     drive_id(folder_id)
     files = drive_files(
         headers,
         f"'{folder_id}' in parents and trashed = false "
         f"and appProperties has {{ key='policyatlas_backup' and value='{FORMAT}' }}",
     )
-    candidates = daily_retention_candidates(files, workspace_id, protected_id)
+    candidates = daily_retention_candidates(files, workspace_id, protected_id, cadence=cadence)
     for identity in candidates:
         response = httpx.patch(
             f"{DRIVE_FILES}/{identity}", headers=headers, json={"trashed": True}, timeout=30
@@ -151,7 +181,9 @@ def record_state(engine, workspace_id, **values):
         )
 
 
-def run_daily_backups(engine, token, folder_id, *, retention=True):
+def run_daily_backups(engine, token, folder_id, *, retention=True, cadence="daily"):
+    if cadence not in {"daily", "weekly", "monthly"}:
+        raise BackupError("Unknown backup cadence")
     failures = 0
     # Cross-process lock, in addition to the workflow's concurrency group. Kept
     # on a dedicated connection so export snapshots never share a transaction.
@@ -159,7 +191,7 @@ def run_daily_backups(engine, token, folder_id, *, retention=True):
         if not guard.scalar(
             text("SELECT pg_try_advisory_lock(hashtext('policyatlas:daily-register-backup'))")
         ):
-            raise BackupError("A daily register backup is already running")
+            raise BackupError("A scheduled register backup is already running")
         guard.commit()
         try:
             with engine.connect() as connection:
@@ -183,6 +215,8 @@ def run_daily_backups(engine, token, folder_id, *, retention=True):
                     if root is None:
                         root = ensure_folder(headers, folder_id, "root", "Policy Registers")
                     folder = ensure_folder(headers, root, workspace_id, f"{name} — {workspace_id}")
+                    if cadence != "daily":
+                        folder = ensure_folder(headers, folder, f"{workspace_id}-{cadence}", cadence.title())
                     content, manifest = export_policy_register(engine, workspace_id)
                     filename = f"PolicyAtlas-register-{attempted:%Y-%m-%dT%H-%M-%SZ}.zip"
                     with tempfile.TemporaryDirectory(
@@ -196,7 +230,7 @@ def run_daily_backups(engine, token, folder_id, *, retention=True):
                             token,
                             folder,
                             name=filename,
-                            properties={"policyatlas_backup": FORMAT, "workspace_id": workspace_id},
+                            properties={"policyatlas_backup": FORMAT, "workspace_id": workspace_id, "cadence": cadence},
                         )
                     record_state(
                         engine,
@@ -211,7 +245,7 @@ def run_daily_backups(engine, token, folder_id, *, retention=True):
                     # not erase evidence of the successful recovery point.
                     if retention:
                         try:
-                            prune_daily_backups(headers, folder, workspace_id, result["id"])
+                            prune_daily_backups(headers, folder, workspace_id, result["id"], **({"cadence": cadence} if cadence != "daily" else {}))
                         except Exception:
                             failures += 1
                             record_state(
@@ -235,7 +269,7 @@ def run_daily_backups(engine, token, folder_id, *, retention=True):
                         workspace_id,
                         last_attempt_at=attempted,
                         status="failed",
-                        error_message="Daily backup or retention failed. Check the backup workflow and retry.",
+                        error_message="Register backup or retention failed. Check the backup workflow and retry.",
                     )
                     print(
                         f"Workspace {workspace_id}: backup job failed; check database access and Drive authorization",
@@ -252,7 +286,8 @@ def run_daily_backups(engine, token, folder_id, *, retention=True):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["run"])
-    parser.parse_args()
+    parser.add_argument("--cadence", choices=["daily", "weekly", "monthly"], default="daily")
+    args = parser.parse_args()
     engine = None
     try:
         token = json.loads(os.environ.get("GOOGLE_DRIVE_TOKEN_JSON", "{}"))
@@ -265,14 +300,15 @@ def main():
                 engine,
                 token,
                 folder_id,
-                retention=os.environ.get("REGISTER_DAILY_RETENTION_ENABLED", "true").lower()
+                cadence=args.cadence,
+                retention=os.environ.get(f"REGISTER_{args.cadence.upper()}_RETENTION_ENABLED", "true").lower()
                 == "true",
             )
             else 0
         )
     except Exception:
         print(
-            "Daily register backup failed. Check database/Drive configuration. No credentials or policy values were logged.",
+            "Scheduled register backup failed. Check database/Drive configuration. No credentials or policy values were logged.",
             file=sys.stderr,
         )
         return 1

@@ -43,7 +43,7 @@ async function reviewBackup(user: ReturnType<typeof userEvent.setup>, modal: Ret
 it('requires preview and confirmation, restores the same ZIP, and refreshes the register', async () => {
   const { user, modal } = await openBackups()
   expect(modal.getByRole('button', { name: 'Restore policy register' })).toBeDisabled()
-  await modal.findByText('No successful daily backup recorded yet.')
+  await modal.findByText('No successful scheduled backup recorded yet.')
   await reviewBackup(user, modal)
   expect(modal.getByText('12 policies')).toBeVisible()
   expect(modal.getByText(/2 archived · 3 chosen family heads/)).toBeVisible()

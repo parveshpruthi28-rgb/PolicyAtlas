@@ -194,3 +194,19 @@ are mocked; no live upload, migration, pruning or production restore is performe
 by automated verification.
 
 From migration **0013**, newly allocated families use at least five digits (`FC00001`). Existing codes and family memberships are preserved. Deleting all policies resets allocation to `FC00001`; ZIP restores restart at that code by default. Backups from migrations 0011 and 0012 remain supported.
+
+## Weekly and monthly workspace recovery points
+
+The same full register export now supports three separate schedules in Asia/Kolkata:
+
+| Schedule | Time | Retention | GitHub repository variable |
+| --- | --- | --- | --- |
+| Daily | Every day, 03:30 | Existing 30 daily dates and 12 earlier months | `REGISTER_DAILY_BACKUP_ENABLED=true` |
+| Weekly | Sunday, 04:00 | Latest 13 distinct weeks | `REGISTER_WEEKLY_BACKUP_ENABLED=true` |
+| Monthly | 1st, 04:30 | Latest 12 distinct months | `REGISTER_MONTHLY_BACKUP_ENABLED=true` |
+
+Every workspace is discovered automatically, including newly created workspaces. Weekly and monthly ZIPs are placed in `Weekly` and `Monthly` subfolders under that workspace's existing folder in `Policy Registers`. Daily files stay in their existing location. Cleanup is isolated by folder, workspace, and cadence, and only runs after a verified upload. The newest upload is always protected. The app displays the latest scheduled register backup result across these schedules.
+
+Publish the workflow files to the default GitHub branch, set the enable variables under repository **Settings → Secrets and variables → Actions → Variables**, and run each workflow manually once to verify it. The weekly and monthly workflows use the existing database and Drive secrets; no new credentials are needed. Their manual **Run workflow** action works without enabling the schedule. `REGISTER_WEEKLY_RETENTION_ENABLED=false` or `REGISTER_MONTHLY_RETENTION_ENABLED=false` disables the corresponding cleanup. These workflows do not change the separate encrypted database backup.
+
+The monthly workflow checks the India calendar date after its UTC schedule triggers on the 28th–31st, so February and varying month lengths still target the 1st in India. GitHub may delay scheduled starts. For manual runs, the current date does not restrict execution.

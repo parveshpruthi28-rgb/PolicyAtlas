@@ -705,3 +705,27 @@ def test_daily_run_lock_prevents_overlapping_jobs(client, postgres_engine):
             connection.execute(
                 text("SELECT pg_advisory_unlock(hashtext('policyatlas:daily-register-backup'))")
             )
+
+
+@pytest.mark.parametrize('cadence', ['weekly', 'monthly'])
+def test_periodic_backups_export_every_workspace_in_separate_folders(client, postgres_engine, accounts, monkeypatch, cadence):
+    alice = seed_family(client, postgres_engine, accounts('alice'))
+    bob = workspace(client, accounts, 'bob')
+    uploads, pruned = [], []
+    monkeypatch.setattr('app.daily_register_backup.google_access_token', lambda token: 'test')
+    monkeypatch.setattr('app.daily_register_backup.ensure_folder', lambda headers, parent, identity, name: identity)
+
+    def upload(path, token, folder, **kwargs):
+        manifest, records = read_policy_register(path.read_bytes())
+        identity = manifest['workspace']['id']
+        assert folder == f'{identity}-{cadence}'
+        assert kwargs['properties']['cadence'] == cadence
+        uploads.append((identity, len(records['policies'])))
+        return {'id': f'verified-{identity}'}
+
+    monkeypatch.setattr('app.daily_register_backup.upload_backup_file', upload)
+    monkeypatch.setattr('app.daily_register_backup.prune_daily_backups', lambda *args, **kwargs: pruned.append((args, kwargs)))
+    assert run_daily_backups(postgres_engine, {}, 'root', cadence=cadence) == 0
+    assert set(uploads) == {(alice, 3), (bob, 0)}
+    assert len(pruned) == 2
+    assert all(kwargs == {'cadence': cadence} for _, kwargs in pruned)
