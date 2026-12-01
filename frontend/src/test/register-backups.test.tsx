@@ -31,7 +31,7 @@ async function openBackups() {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } } })}><App /></QueryClientProvider>)
   await user.type(screen.getByLabelText('Local development token'), 'test')
   await user.click(screen.getByRole('button', { name: 'Sign in to workspace' }))
-  await user.selectOptions(await screen.findByLabelText('Workspace actions'), 'register-backups')
+  await user.selectOptions(await screen.findByLabelText('Import options'), 'register-backups')
   return { user, modal: within(await screen.findByRole('dialog', { name: 'Policy register backups' })) }
 }
 async function reviewBackup(user: ReturnType<typeof userEvent.setup>, modal: ReturnType<typeof within>) {
@@ -166,7 +166,7 @@ it('downloads a ZIP through the authenticated endpoint', async () => {
 it('offers the ZIP restore flow from the Excel upload action', async () => {
   const { user, modal } = await openBackups()
   await user.click(modal.getByRole('button', { name: 'Close' }))
-  await user.selectOptions(screen.getByLabelText('Workspace actions'), 'upload-xlsx')
+  await user.selectOptions(screen.getByLabelText('Import options'), 'upload-xlsx')
   await user.click(await screen.findByRole('button', { name: 'Restore policy register backup' }))
   expect(await screen.findByRole('dialog', { name: 'Policy register backups' })).toBeVisible()
   expect(screen.queryByRole('dialog', { name: 'Upload Excel policy list' })).not.toBeInTheDocument()

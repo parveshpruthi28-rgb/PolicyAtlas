@@ -56,7 +56,7 @@ async function confirmSave(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Save to policy register' }))
 }
 
-it('shows a separate locked progress popup until saving completes', async () => {
+it('closes the progress popup while saving continues and resumes without another save', async () => {
   const user = await openReview()
   await confirmSave(user)
   const popup = await screen.findByRole('dialog', { name: 'Saving your import' })
@@ -64,12 +64,17 @@ it('shows a separate locked progress popup until saving completes', async () => 
   expect(screen.queryByRole('dialog', { name: 'Review your extracted policies' })).not.toBeInTheDocument()
   expect(screen.getByText('33%')).toBeVisible()
   expect(screen.getByText(/100 of 300 rows processed/)).toHaveTextContent('About 20s remaining')
-  expect(within(popup).queryByRole('button', { name: /Close|Cancel|Back|Confirm import|Discard entire import/ })).not.toBeInTheDocument()
+  expect(within(popup).getByRole('button', { name: 'Close' })).toBeEnabled()
+  expect(within(popup).queryByRole('button', { name: /Cancel|Back|Confirm import|Discard entire import/ })).not.toBeInTheDocument()
   await user.keyboard('{Escape}')
   fireEvent.pointerDown(document.querySelector('.modal-overlay')!)
   fireEvent.click(document.querySelector('.modal-overlay')!)
   expect(screen.getByRole('dialog', { name: 'Saving your import' })).toBeVisible()
+  await user.click(within(popup).getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('dialog', { name: 'Saving your import' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Open import' })).toBeVisible()
   job = { ...running(), percent: 66, processed_rows: 200 }
+  await user.click(screen.getByRole('button', { name: 'Open import' }))
   await waitFor(() => expect(screen.getByRole('progressbar', { name: 'Import save progress' })).toHaveValue(66), { timeout: 2500 })
   job = { ...running(), status: 'succeeded', percent: 100, phase: 'complete', processed_rows: 300,
     result: { inserted: 300, updated: 0, unchanged: 0, skipped: 0 } }
@@ -90,7 +95,7 @@ it('recovers a running save after its start response is lost', async () => {
   expect(screen.queryByRole('button', { name: 'Confirm import' })).not.toBeInTheDocument()
 })
 
-it('locks the popup immediately while starting and releases it if saving fails', async () => {
+it('enables closing once the server accepts the save and releases the popup on failure', async () => {
   let release: () => void = () => {}
   startResponse = new Promise<void>(resolve => { release = resolve })
   const user = await openReview()
@@ -98,23 +103,26 @@ it('locks the popup immediately while starting and releases it if saving fails',
     await confirmSave(user)
     const popup = await screen.findByRole('dialog', { name: 'Saving your import' })
     expect(within(popup).getByRole('progressbar')).not.toHaveAttribute('value')
-    expect(within(popup).queryByRole('button', { name: /Close|Back|Cancel/ })).not.toBeInTheDocument()
+    expect(within(popup).getByRole('button', { name: 'Close' })).toBeDisabled()
+    expect(within(popup).queryByRole('button', { name: /Back|Cancel/ })).not.toBeInTheDocument()
     await user.keyboard('{Escape}')
     expect(popup).toBeVisible()
   } finally { release() }
   await waitFor(() => expect(screen.getByRole('progressbar')).toHaveValue(33))
+  expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled()
   job = { ...running(), status: 'failed', error: { status: 503, detail: 'Save failed. No partial changes were saved.' } }
   expect(await screen.findByText('Save failed. No partial changes were saved.', {}, { timeout: 2500 })).toBeVisible()
   expect(screen.queryByRole('dialog', { name: 'Saving your import' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Refresh preview' })).toBeVisible()
 })
 
-it('restores the locked progress popup when opening an already running import', async () => {
+it('restores progress and a Close button when opening an already running import', async () => {
   job = { ...running(), percent: 66, processed_rows: 200 }
   await openReview()
   expect(screen.getByRole('dialog', { name: 'Saving your import' })).toBeVisible()
   expect(screen.getByRole('progressbar')).toHaveValue(66)
-  expect(screen.queryByRole('button', { name: /Close|Cancel/ })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
   expect(fetchMock.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(0)
 })
 

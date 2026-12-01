@@ -46,7 +46,8 @@ async function signIn() {
 }
 async function openDeletion(kind: 'policies' | 'files') {
   const user = await signIn()
-  await user.selectOptions(screen.getByLabelText('Workspace actions'), `delete-${kind}`)
+  if (kind === 'policies') await user.click(screen.getByRole('button', { name: 'Delete Policies' }))
+  else await user.selectOptions(screen.getByLabelText('Workspace actions'), 'delete-files')
   const modal = within(await screen.findByRole('dialog', { name: kind === 'files' ? 'Delete all uploaded files' : 'Delete all policies' }))
   await waitFor(() => expect(modal.getByRole('status')).toHaveTextContent('will be deleted'))
   return { user, modal }
@@ -56,7 +57,7 @@ describe('Delete workspace data', () => {
   it('deletes policies only after exact confirmation and uses the unfiltered archived-inclusive total', async () => {
     const user = await signIn()
     await user.selectOptions(screen.getByLabelText('Agency / Agent code'), 'code:0007')
-    await user.selectOptions(screen.getByLabelText('Workspace actions'), 'delete-policies')
+    await user.click(screen.getByRole('button', { name: 'Delete Policies' }))
     const modal = within(await screen.findByRole('dialog', { name: 'Delete all policies' }))
     await waitFor(() => expect(modal.getByRole('status')).toHaveTextContent('12 policies'))
     expect(modal.getByText('Workspace: My private register')).toBeVisible()
@@ -158,7 +159,7 @@ describe('Delete workspace data', () => {
   it('blocks deletion if loading the count fails', async () => {
     countFailure = true
     const user = await signIn()
-    await user.selectOptions(screen.getByLabelText('Workspace actions'), 'delete-policies')
+    await user.click(screen.getByRole('button', { name: 'Delete Policies' }))
     const modal = within(await screen.findByRole('dialog', { name: 'Delete all policies' }))
     await modal.findByRole('alert')
     expect(modal.getByLabelText('Deletion confirmation')).toBeDisabled()

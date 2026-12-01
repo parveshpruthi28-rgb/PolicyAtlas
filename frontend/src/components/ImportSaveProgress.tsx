@@ -20,6 +20,6 @@ export default function ImportSaveProgress({ job }: { job?: ImportSaveJob }) {
     <div className="save-progress-heading"><strong>{phases[job?.phase ?? 'starting'] ?? 'Saving import'}</strong>{job && <strong>{job.percent}%</strong>}</div>
     <progress aria-label="Import save progress" value={job?.percent} max={100} />
     <p>{job?.phase === 'saving' ? `${job.processed_rows} of ${job.total_rows} rows processed · ` : ''}Elapsed {duration(elapsed)}{job?.eta_seconds != null ? ` · About ${duration(job.eta_seconds)} remaining` : job?.phase === 'committing' ? ' · Waiting for final confirmation' : ' · Estimating time remaining…'}</p>
-    <p>Please wait while your import is saved. This window closes automatically when saving finishes.</p>
+    <p>{job ? 'You can close this window while saving continues in the background. Return through Uploaded files to check progress.' : 'Starting your import. You can close this window once saving starts.'}</p>
   </div>
 }

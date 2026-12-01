@@ -36,13 +36,13 @@ async function signIn() {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } } })}><App /></QueryClientProvider>)
   await user.type(screen.getByLabelText('Local development token'), 'test')
   await user.click(screen.getByRole('button', { name: 'Sign in to workspace' }))
-  await screen.findByLabelText('Workspace actions')
+  await screen.findByLabelText('Import options')
   return user
 }
 
 it('uploads XLSX from Actions and reviews both premiums and source row before saving', async () => {
   const user = await signIn()
-  await user.selectOptions(screen.getByLabelText('Workspace actions'), 'upload-xlsx')
+  await user.selectOptions(screen.getByLabelText('Import options'), 'upload-xlsx')
   const modal = within(await screen.findByRole('dialog', { name: 'Upload Excel policy list' }))
   expect(modal.getByText('Maximum 2,500 policies · 2 MB per file.')).toBeVisible()
   const source = new File(['PK-test'], 'policy-list.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })

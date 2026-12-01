@@ -66,6 +66,7 @@ describe('Policy workspace', () => {
     custom = url => url.pathname.endsWith('/workspaces') ? jsonResponse({ items: [{ id: 'workspace-a', name: 'Shared register', role: 'viewer' }] }) : undefined
     const user = await openWorkspace()
     expect(screen.queryByRole('button', { name: 'Members' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Import options')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Add policy' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Upload NB Statement' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '000123' }))
@@ -282,7 +283,7 @@ describe('Policy workspace', () => {
       if (url.pathname.endsWith('/save')) { body = JSON.parse(init.body as string); return jsonResponse(completedSave({ inserted: 0, updated: 1, unchanged: 0, skipped: 0 })) }
     }
     const user = await openWorkspace()
-    await user.click(screen.getByRole('button', { name: 'Upload NB Statement' }))
+    await user.selectOptions(screen.getByLabelText('Import options'), 'upload-nb')
     await user.upload(screen.getByLabelText('Choose PDF files'), [new File(['%PDF-1'], 'one.pdf', { type: 'application/pdf' }), new File(['%PDF-2'], 'two.pdf', { type: 'application/pdf' })])
     await user.click(screen.getByRole('button', { name: 'Upload 2 PDFs' }))
     expect(await screen.findByText('Unsupported PDF table format')).toBeVisible()
@@ -378,7 +379,7 @@ describe('Policy workspace', () => {
       if (url.pathname.endsWith('/imports/reimport/save')) { saved = JSON.parse(init.body as string); return jsonResponse(completedSave({ inserted: 1, updated: 0, unchanged: 0, skipped: 0 })) }
     }
     const user = await openWorkspace()
-    await user.click(screen.getByRole('button', { name: 'Upload NB Statement' }))
+    await user.selectOptions(screen.getByLabelText('Import options'), 'upload-nb')
     await user.upload(screen.getByLabelText('Choose PDF files'), new File(['%PDF'], 'statement.pdf', { type: 'application/pdf' }))
     await user.click(screen.getByRole('button', { name: 'Upload 1 PDF' }))
     expect(await screen.findByText(/A fresh review has been created/)).toBeVisible()

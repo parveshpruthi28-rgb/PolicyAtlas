@@ -63,6 +63,20 @@ function Workspace() {
   const accessError = overview.error instanceof ApiError && [401, 403].includes(overview.error.status)
   const workspaceName = workspace?.name.trim() || 'My workspace'
   const name = email.includes('@') ? email.split('@')[0] : email
+  function chooseAction(action: string) {
+    switch (action) {
+      case 'upload-nb': setUploading('nb_statement'); break
+      case 'upload-xlsx': setUploading('xlsx'); break
+      case 'register-backups': setBackingUp(true); break
+      case 'delete-policies': setDeleting('policies'); break
+      case 'delete-files': setDeleting('files'); break
+      case 'choose-family-head': setChoosingHead(true); break
+      case 'policy-deposit': setDepositing(true); break
+      case 'transfer-fcode': setTransferring(true); break
+      case 'upload-fpr': setUploading('fpr'); break
+      case 'update-addresses': setUploading('policy_list'); break
+    }
+  }
   return <div className="app-shell">
     <aside className="sidebar"><Brand /><div className="workspace-label"><span className="workspace-avatar" aria-hidden="true">{workspaceName.slice(0, 1).toUpperCase()}</span><strong title={workspaceName}>{workspaceName}</strong></div>
       <div className="nav-caption">WORKSPACE</div><nav aria-label="Main navigation"><button className={`nav-item ${page === 'policies' ? 'selected' : ''}`} onClick={() => setPage('policies')}><LayoutList size={19} />Policies<span className="nav-count">{overview.data?.records ?? '—'}</span></button>
@@ -74,7 +88,29 @@ function Workspace() {
       <div className="sidebar-bottom"><div className="private-label"><span />Private workspace</div><div className="user-block"><span className="user-avatar">{(name || 'P').slice(0, 2).toUpperCase()}</span><span><strong title={email}>{name || 'Your account'}</strong><small>Your account</small></span><button className="icon-button" aria-label="Sign out" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button></div></div>
     </aside>
     <div className="workspace-main"><header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="breadcrumb-slash">/</span><strong>{pageDetails[page].label}</strong></div><div className="topbar-right"><label className="agency-select topbar-agency"><span>Agency</span><strong className="agency-value" aria-hidden="true">{agents.isPending ? 'Loading…' : agency === 'all' ? 'All' : agency === 'unassigned' ? 'No agent code' : agency.slice(5)}</strong><select aria-label="Agency / Agent code" value={agency} onChange={e => setAgency(e.target.value)} disabled={agents.isPending}><option value="all">All</option><option value={`code:${OTHER_AGENCY_CODE}`}>{OTHER_AGENCY_CODE}</option>{agents.data?.has_unassigned || agency === 'unassigned' ? <option value="unassigned">No agent code</option> : null}{agents.data?.items.filter(code => code !== OTHER_AGENCY_CODE).map(code => <option key={code} value={`code:${code}`}>{code}</option>)}{agency.startsWith('code:') && agency.slice(5) !== OTHER_AGENCY_CODE && !agents.data?.items.includes(agency.slice(5)) && <option value={agency}>{agency.slice(5)} (no records)</option>}</select><ChevronDown size={14} aria-hidden="true" /></label><button className="icon-button" aria-label="Refresh workspace" onClick={() => void cache.invalidateQueries()}><RefreshCw size={17} className={overview.isFetching ? 'spin' : ''} /></button><button className="icon-button mobile-signout" aria-label="Sign out of workspace" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button><span className="topbar-avatar">{(name || 'P').slice(0, 1).toUpperCase()}</span></div></header>
-      <main className="page-content">{page === 'policies' && <div className="page-heading"><div><h1>{pageDetails[page].title}<span className="title-dot">.</span></h1><p>{pageDetails[page].description}</p></div><div className="page-actions">{canWrite && <><select className="workspace-actions" aria-label="Workspace actions" value="" onChange={e => { if (e.target.value === 'register-backups') setBackingUp(true); if (e.target.value === 'upload-xlsx') setUploading('xlsx'); if (e.target.value === 'delete-files') setDeleting('files'); if (e.target.value === 'delete-policies') setDeleting('policies'); if (e.target.value === 'choose-family-head') setChoosingHead(true); else if (e.target.value === 'policy-deposit') setDepositing(true); if (e.target.value === 'transfer-fcode') setTransferring(true); if (e.target.value === 'upload-fpr') setUploading('fpr'); if (e.target.value === 'update-addresses') setUploading('policy_list') }}><option value="">Actions</option><option value="policy-deposit">Policy deposit</option><option value="transfer-fcode">Transfer FC Code</option><option value="choose-family-head">Choose Family Head</option><option value="update-addresses">Update addresses</option><option value="upload-xlsx">Upload Excel policy list (.xlsx)</option>{workspace?.role === 'owner' && <option value="register-backups">Policy register backups</option>}<option value="upload-fpr">Upload FPR · fill missing details</option><option value="delete-files">Delete all uploaded files…</option><option value="delete-policies">Delete all policies…</option></select>{page === 'policies' && <button className="button" onClick={() => setCreating(true)}><Plus size={17} />Add policy</button>}<button className="button button-primary" onClick={() => setUploading('nb_statement')}><FolderUp size={17} />Upload NB Statement</button><button className="button button-primary" onClick={() => setUploading('commission_bill')}><FolderUp size={17} />Upload Commission Bill</button></>}</div></div>}
+      <main className="page-content">{page === 'policies' && <div className="page-heading">
+        <div><h1>{pageDetails[page].title}<span className="title-dot">.</span></h1><p>{pageDetails[page].description}</p></div>
+        <div className="page-actions">{canWrite && <>
+          <select className="workspace-actions" aria-label="Workspace actions" value="" onChange={e => chooseAction(e.target.value)}>
+            <option value="">Actions</option>
+            <option value="policy-deposit">Policy deposit</option>
+            <option value="transfer-fcode">Transfer FC Code</option>
+            <option value="choose-family-head">Choose Family Head</option>
+            <option value="update-addresses">Update addresses</option>
+            <option value="upload-fpr">Upload FPR · fill missing details</option>
+            <option value="delete-files">Delete all uploaded files…</option>
+          </select>
+          <select className="workspace-actions" aria-label="Import options" value="" onChange={e => chooseAction(e.target.value)}>
+            <option value="">Import</option>
+            <option value="upload-nb">NB Import</option>
+            <option value="upload-xlsx">Excel Policy Import</option>
+            {workspace?.role === 'owner' && <option value="register-backups">Policy Register Backup</option>}
+          </select>
+          <button className="button" onClick={() => setCreating(true)}><Plus size={17} />Add policy</button>
+          <button className="button button-primary" onClick={() => setUploading('commission_bill')}><FolderUp size={17} />Upload Commission Bill</button>
+          <button className="button button-danger-subtle" onClick={() => chooseAction('delete-policies')}>Delete Policies</button>
+        </>}</div>
+      </div>}
 
         {agents.error && <ErrorNotice error={agents.error} retry={() => void agents.refetch()} />}
         {page === 'policies' && <section className="metrics" aria-label="Workspace overview">{[
