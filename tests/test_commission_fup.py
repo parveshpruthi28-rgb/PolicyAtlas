@@ -36,6 +36,45 @@ def test_calendar_intervals_clamp_to_last_day_of_target_month(due, mode, expecte
     assert values["fup_date"] == expected
 
 
+@pytest.mark.parametrize(("due", "adjustment"), [
+    ("31/09/2025", "01/10/2025"), ("30/09/2025", "31/09/2025"),
+])
+def test_invalid_commission_dates_preserve_saved_fup_without_normalizing(due, adjustment):
+    source = example(fup_date=due)
+    policy = Policy(**example(mode="M", fup_date="01/01/2026"))
+    values, warnings, calculation = commission_values(source, {"selected_adjustment_date": adjustment}, policy)
+    assert values["fup_date"] == "01/01/2026"
+    assert source["fup_date"] == calculation["source_due_date"] == due
+    assert calculation["adjustment_date"] == adjustment
+    assert any("FUP is unchanged" in warning for warning in warnings)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("field", ["due", "risk", "adjustment"])
+@pytest.mark.parametrize("existing", [False, True])
+def test_impossible_source_dates_upload_preview_and_commit(client, field, existing):
+    if existing:
+        assert client.post("/api/v1/policies", json=example(mode="M", fup_date="01/01/2026")).status_code == 201
+    file = commission_upload(client, [commission_row(**{field: "31/09/2025"})])
+    assert file["status"] == "processed"
+    row = preview(client, file)["rows"][0]
+    assert any("31/09/2025" in warning for warning in row["warnings"])
+    expected_fup = ("28/09/2026" if field == "risk" else "01/01/2026") if existing else ""
+    assert row["values"]["fup_date"] == expected_fup
+    raw = row["source_details"]["source_rows"][0]
+    if field == "adjustment":
+        assert raw["adjustment_date"] == "31/09/2025"
+    else:
+        assert raw["values"]["fup_date" if field == "due" else "commencement_date"] == "31/09/2025"
+    assert commit(client, file, [apply(row)]).status_code == 200
+    saved = client.get("/api/v1/policies/000000001").json()["values"]
+    assert saved["fup_date"] == expected_fup
+    assert saved["policy_holder"] == "SAMPLE PERSON"
+    assert saved["base_premium"] == "002283.00"
+    if field == "risk":
+        assert saved["commencement_date"] == "31/09/2025"
+
+
 @pytest.mark.parametrize("adjustment", ["", "-", "—"])
 def test_parser_retains_blank_adj_date_without_rejecting_pdf(adjustment):
     result = extract_commission(make_commission_pdf([commission_row(adjustment=adjustment)]))

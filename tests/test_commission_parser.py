@@ -54,18 +54,43 @@ def test_rejects_incomplete_or_mismatched_totals(option):
         extract_commission(make_commission_pdf([commission_row()], **option))
 
 
-def test_rejects_wrong_report_invalid_dates_and_limits():
+def test_rejects_wrong_report_and_limits():
     with pytest.raises(ExtractionError, match="Unsupported report"):
         extract_commission(make_pdf([example()]))
-    with pytest.raises(ExtractionError, match="Invalid commission date"):
-        extract_commission(make_commission_pdf([commission_row(due="31/02/2026")]))
-    with pytest.raises(ExtractionError, match="Invalid commission date"):
-        extract_commission(make_commission_pdf([commission_row(adjustment="31/02/2026")]))
     data = make_commission_pdf([commission_row(), commission_row("000000002")], per_page=1)
     with pytest.raises(ExtractionError, match="pages"):
         extract_commission(data, max_pages=1)
     with pytest.raises(ExtractionError, match="rows"):
         extract_commission(data, max_rows=1)
+
+
+@pytest.mark.parametrize(("field", "label", "mapped"), [
+    ("due", "DueDt", "fup_date"), ("risk", "Risk Date", "commencement_date"),
+    ("adjustment", "Adj.Date", None),
+])
+def test_impossible_dates_are_retained_with_review_warnings(field, label, mapped):
+    result = extract_commission(make_commission_pdf([commission_row(**{field: "31/09/2025"})]))
+    if mapped:
+        assert result.rows[0][mapped] == "31/09/2025"
+        assert result.details[0]["source_rows"][0]["values"][mapped] == "31/09/2025"
+    else:
+        assert result.details[0]["selected_adjustment_date"] == "31/09/2025"
+        assert result.details[0]["source_rows"][0]["adjustment_date"] == "31/09/2025"
+    assert any(f"Invalid commission {label} '31/09/2025'" in message for message in result.warnings[0])
+
+
+def test_grouping_orders_impossible_due_dates_by_printed_year_month_day():
+    result = extract_commission(make_commission_pdf([
+        commission_row(due="30/09/2025"), commission_row(due="31/09/2025"),
+        commission_row("000000002", due="31/09/2025"),
+        commission_row("000000002", due="01/10/2025"),
+    ]))
+    assert result.rows[0]["fup_date"] == "31/09/2025"
+    assert result.rows[1]["fup_date"] == "01/10/2025"
+    assert result.details[0]["selected_serial"] == 2
+    assert result.details[1]["selected_serial"] == 4
+    # Warnings from earlier, unselected installments are also visible.
+    assert all(any("Invalid commission DueDt" in message for message in warnings) for warnings in result.warnings)
 
 
 def test_real_commission_sample():

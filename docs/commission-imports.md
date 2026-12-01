@@ -73,7 +73,12 @@ never add an interval to the previously saved FUP.
 For repeated policy numbers, the previously selected latest DueDt row supplies
 Adj.Date too. A blank Adj.Date on that row does not fall back to an earlier
 installment's adjustment date. Missing dates and `-`/`—` are treated as blank;
-nonblank dates must be valid calendar dates.
+impossible calendar dates such as `31/09/2025` are accepted as printed, with a
+warning identifying the field, page, and source row. They do not reject the bill.
+Invalid DueDt or Adj.Date on the selected row leaves an existing FUP unchanged;
+new policies still keep FUP blank. Risk Date is retained as printed, including
+an invalid value, and does not prevent other mapped fields from being imported.
+Dates are never silently corrected.
 
 Preview `values.fup_date` and its change comparison show the value to save.
 `source_details.source_rows[].values.fup_date` retains raw DueDt, while
@@ -94,7 +99,10 @@ many installments belong to one policy.
 
 Repeated policy numbers become one staged policy row. The latest chronological
 DueDt wins; its premium is used, not the sum of installments. Source serial is a
-stable tie-breaker when dates are identical. Names, plans, terms, commencement
+stable tie-breaker when dates are identical. Dates are ordered by the printed
+year, month, and day, including impossible dates: `31/09/2025` sorts after
+`30/09/2025` and before `01/10/2025`. Warnings from all source rows remain visible,
+including installments that are not selected. Names, plans, terms, commencement
 dates, or premiums that differ inside a group trigger a conflict requiring an
 explicit apply/skip decision. The review dialog shows every mapped source row,
 page/serial, and the selected row, so the choice can be inspected. An apply
@@ -222,3 +230,8 @@ saved policies are not changed automatically.
 Older pending imports without header provenance preserve saved agent codes and show a re-upload warning. Re-upload the same PDF to create a fresh v4 preview that reads its header, reusing the stored PDF. Already committed policies are updated only after you review and apply that preview. No database migration is required.
 
 Commission extraction releases each page’s layout/text caches after processing, including summary-only pages and failures. Temporary header crops used to read Agent Code are also closed immediately. Extracted rows, totals, and provenance are retained. No mapping, parser version, migration, dependency, or environment change is required for this memory optimization.
+
+Parser version `agency-commission-v5` accepts impossible calendar dates with
+review warnings while preserving the printed values. Re-upload a previously
+rejected bill after deploying the updated backend. No database migration or new
+dependencies are required; premium totals and row-sequence checks still apply.

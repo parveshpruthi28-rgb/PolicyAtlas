@@ -11,7 +11,7 @@ import pdfplumber
 from app.parser import Extraction, ExtractionError
 from app.schemas import POLICY_FIELDS
 
-PARSER_VERSION = "agency-commission-v4"
+PARSER_VERSION = "agency-commission-v5"
 COMMISSION_FIELDS = frozenset({
     "policy_number", "policy_holder", "plan", "ppt", "fup_date",
     "commencement_date", "base_premium", "total_premium", "agent_code",
@@ -114,16 +114,20 @@ def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
                     match = ROW.fullmatch(line)
                     if not match or page_total is not None or grand_total is not None:
                         raise ExtractionError(f"Unrecognized commission detail row on page {page.page_number}")
-                    try:
-                        parse_date(match["due"])
-                        parse_date(match["risk"])
-                        adjustment = match["adjustment"] or ""
-                        if adjustment in {"-", "—"}:
-                            adjustment = ""
-                        if adjustment:
-                            parse_date(adjustment)
-                    except ValueError as exc:
-                        raise ExtractionError(f"Invalid commission date on page {page.page_number}") from exc
+                    adjustment = match["adjustment"] or ""
+                    if adjustment in {"-", "—"}:
+                        adjustment = ""
+                    date_warnings = []
+                    for label, value in (("DueDt", match["due"]), ("Risk Date", match["risk"]), ("Adj.Date", adjustment)):
+                        if not value:
+                            continue
+                        try:
+                            parse_date(value)
+                        except ValueError:
+                            date_warnings.append(
+                                f"Invalid commission {label} {value!r} on page {page.page_number}, "
+                                f"source row {match['serial']}; original text retained for review."
+                            )
                     values = dict.fromkeys(POLICY_FIELDS, "")
                     values.update({
                         "policy_number": match["policy"], "policy_holder": match["name"],
@@ -134,6 +138,7 @@ def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
                     source.append({
                         "serial": int(match["serial"]), "page": page.page_number,
                         "adjustment_date": adjustment,
+                        "warnings": date_warnings,
                         "values": values,
                     })
                     page_premium += Decimal(match["premium"].replace(",", ""))
@@ -164,12 +169,18 @@ def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
     rows, warnings, details = [], [], []
     compare = COMMISSION_FIELDS - {"policy_number", "fup_date"}
     for group in grouped.values():
+        # Order the printed year/month/day even for impossible calendar dates.
+        # Never normalize source dates; FUP calculation still requires valid dates.
         # Tie breaks by source serial, but conflicting ties still require review.
-        selected = max(group, key=lambda row: (parse_date(row["values"]["fup_date"]), row["serial"]))
+        selected = max(group, key=lambda row: (
+            tuple(int(part) for part in reversed(row["values"]["fup_date"].split("/"))),
+            row["serial"],
+        ))
         conflicting_fields = sorted(key for key in compare if len({r["values"][key] for r in group}) > 1)
         messages = [] if agent_code else [
             "Agent code is missing from the bill header. Existing agent codes will be kept; new policies have no agent code."
         ]
+        messages.extend(message for row in group for message in row["warnings"])
         if len(group) > 1:
             messages.append(
                 f"Grouped {len(group)} installments; selected DueDt {selected['values']['fup_date']} "
