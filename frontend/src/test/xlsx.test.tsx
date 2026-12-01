@@ -1,3 +1,4 @@
+import { completedSave } from './saveJob'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -18,12 +19,13 @@ beforeEach(() => {
   committed = false; uploadBody = undefined; commitBody = undefined
   fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
     const url = new URL(input, 'http://localhost')
+    if (url.pathname.endsWith('/save') && init.method !== 'POST') return response(null)
     if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'private-workspace', name: 'Register', role: 'owner' }] })
     if (url.pathname.endsWith('/agent-codes')) return response({ items: [], has_unassigned: false })
     if (url.pathname.endsWith('/policies')) return response({ total: committed ? 1 : 0, items: committed ? [saved] : [] })
     if (url.pathname.endsWith('/uploaded-files')) return response({ total: 1, items: [file] })
     if (url.pathname.endsWith('/xlsx-imports') && init.method === 'POST') { uploadBody = init.body as FormData; return response({ files: [file] }) }
-    if (url.pathname.endsWith('/imports/xlsx-import/commit')) { committed = true; commitBody = JSON.parse(init.body as string); return response({ inserted: 1, updated: 0, unchanged: 0, skipped: 0 }) }
+    if (url.pathname.endsWith('/imports/xlsx-import/save')) { committed = true; commitBody = JSON.parse(init.body as string); return response(completedSave({ inserted: 1, updated: 0, unchanged: 0, skipped: 0 })) }
     if (url.pathname.endsWith('/imports/xlsx-import')) return response({ id: 'xlsx-import', status: committed ? 'committed' : 'preview', document_type: 'xlsx', uploaded_file: file, total_rows: 1, counts: { new: 1 }, rows: [{ row_id: 'excel-row', row_number: 1, values, warnings: ['Invalid date left blank'], errors: [], proposed_action: 'new', current_version: null, changes: {}, requires_decision: false, conflicting_import_ids: [], source_details: { xlsx: { sheet: 'Policy List Report', row: 6, source_values: values } } }], commit_result: committed ? { inserted: 1, updated: 0, unchanged: 0, skipped: 0 } : null })
     throw new Error(`Unexpected request ${url.pathname}`)
   })

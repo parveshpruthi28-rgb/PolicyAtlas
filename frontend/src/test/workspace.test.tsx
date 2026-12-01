@@ -1,3 +1,4 @@
+import { completedSave } from './saveJob'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -21,6 +22,7 @@ beforeEach(() => {
   custom = () => undefined
   fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
     const url = new URL(input, 'http://localhost')
+    if (url.pathname.endsWith('/save') && init.method !== 'POST') return jsonResponse(null)
     const response = custom(url, init); if (response) return response
     if (url.pathname.endsWith('/workspaces')) return jsonResponse({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
     if (url.pathname.endsWith('/payment-modes')) return jsonResponse({ items: ['YLY'] })
@@ -153,7 +155,7 @@ describe('Policy workspace', () => {
         { ...row, values: { ...record.values, address: 'New postal address' }, current_address: 'Old postal address', changes: { address: { current: 'Old postal address', incoming: 'New postal address' } } },
         { ...row, row_id: 'unmatched', row_number: 2, values: { ...record.values, policy_number: '999999', address: 'Unmatched address' }, current_version: null, proposed_action: 'skipped', requires_decision: false, changes: {}, warnings: ['Policy number not found'] },
       ] })
-      if (url.pathname.endsWith('/commit')) { submitted = JSON.parse(init.body as string); return jsonResponse({ id: 'import-1', status: 'committed', inserted: 0, updated: 1, unchanged: 0, skipped: 1 }) }
+      if (url.pathname.endsWith('/save')) { submitted = JSON.parse(init.body as string); return jsonResponse(completedSave({ id: 'import-1', status: 'committed', inserted: 0, updated: 1, unchanged: 0, skipped: 1 })) }
     }
     const user = await openWorkspace()
     await user.selectOptions(screen.getByLabelText('Workspace actions'), 'update-addresses')
@@ -277,7 +279,7 @@ describe('Policy workspace', () => {
     let form: FormData | undefined; let body: unknown
     custom = (url, init) => {
       if (url.pathname.endsWith('/imports') && init.method === 'POST') { form = init.body as FormData; return jsonResponse({ files: [uploaded, { ...uploaded, id: 'file-2', original_filename: 'invalid.pdf', status: 'failed', import_id: null, error_message: 'Unsupported PDF table format' }] }) }
-      if (url.pathname.endsWith('/commit')) { body = JSON.parse(init.body as string); return jsonResponse({ inserted: 0, updated: 1, unchanged: 0, skipped: 0 }) }
+      if (url.pathname.endsWith('/save')) { body = JSON.parse(init.body as string); return jsonResponse(completedSave({ inserted: 0, updated: 1, unchanged: 0, skipped: 0 })) }
     }
     const user = await openWorkspace()
     await user.click(screen.getByRole('button', { name: 'Upload NB Statement' }))
@@ -314,7 +316,7 @@ describe('Policy workspace', () => {
     }
     custom = (url, init) => {
       if (url.pathname.endsWith('/imports/import-1')) return jsonResponse({ id: 'import-1', uploaded_file: uploaded, document_type: 'nb_statement', status: 'preview', total_rows: 1, counts: { update: 1 }, rows: [protectedRow], commit_result: null })
-      if (url.pathname.endsWith('/commit')) { submitted = JSON.parse(init.body as string); return jsonResponse({ inserted: 0, updated: 1, unchanged: 0, skipped: 0 }) }
+      if (url.pathname.endsWith('/save')) { submitted = JSON.parse(init.body as string); return jsonResponse(completedSave({ inserted: 0, updated: 1, unchanged: 0, skipped: 0 })) }
     }
     const user = await openWorkspace()
     await user.click(screen.getByRole('button', { name: /Uploaded files/ }))
@@ -344,7 +346,7 @@ describe('Policy workspace', () => {
         { ...row, row_id: 'new', row_number: 4, proposed_action: 'new', current_version: null, requires_decision: false, changes: {} },
         { ...row, row_id: 'unchanged', row_number: 5, proposed_action: 'unchanged', requires_decision: false, changes: {} },
       ], commit_result: null })
-      if (url.pathname.endsWith('/commit')) { submitted = JSON.parse(init.body as string); return jsonResponse({ inserted: 1, updated: 0, unchanged: 1, skipped: 3 }) }
+      if (url.pathname.endsWith('/save')) { submitted = JSON.parse(init.body as string); return jsonResponse(completedSave({ inserted: 1, updated: 0, unchanged: 1, skipped: 3 })) }
     }
     const user = await openWorkspace()
     await user.click(screen.getByRole('button', { name: /Uploaded files/ }))
@@ -373,7 +375,7 @@ describe('Policy workspace', () => {
     custom = (url, init) => {
       if (url.pathname.endsWith('/imports') && init.method === 'POST') return jsonResponse({ files: [{ ...uploaded, id: 'reupload', duplicate_of_id: 'original-file', import_id: 'reimport' }] })
       if (url.pathname.endsWith('/imports/reimport')) return jsonResponse({ id: 'reimport', uploaded_file: uploaded, status: 'preview', total_rows: 1, counts: { new: 1 }, rows: [{ ...row, proposed_action: 'new', current_version: null, changes: {}, requires_decision: false }], commit_result: null })
-      if (url.pathname.endsWith('/imports/reimport/commit')) { saved = JSON.parse(init.body as string); return jsonResponse({ inserted: 1, updated: 0, unchanged: 0, skipped: 0 }) }
+      if (url.pathname.endsWith('/imports/reimport/save')) { saved = JSON.parse(init.body as string); return jsonResponse(completedSave({ inserted: 1, updated: 0, unchanged: 0, skipped: 0 })) }
     }
     const user = await openWorkspace()
     await user.click(screen.getByRole('button', { name: 'Upload NB Statement' }))
@@ -398,7 +400,7 @@ describe('Policy workspace', () => {
         const first = Array.from({ length: 500 }, (_, index) => ({ ...row, row_id: `new-${index}`, row_number: index + 1, values: { ...row.values, policy_number: `NEW-${index}` }, proposed_action: 'new', current_version: null, changes: {}, requires_decision: false }))
         return jsonResponse({ id: 'import-1', uploaded_file: uploaded, status: 'preview', total_rows: 501, counts: { new: 500, update: 1 }, rows: url.searchParams.get('offset') === '500' ? [later] : first, commit_result: null })
       }
-      if (url.pathname.endsWith('/commit')) { committed = JSON.parse(init.body as string); return jsonResponse({ inserted: 500, updated: 1, unchanged: 0, skipped: 0 }) }
+      if (url.pathname.endsWith('/save')) { committed = JSON.parse(init.body as string); return jsonResponse(completedSave({ inserted: 500, updated: 1, unchanged: 0, skipped: 0 })) }
     }
     const user = await openWorkspace()
     await user.click(screen.getByRole('button', { name: /Uploaded files/ }))
@@ -455,7 +457,7 @@ describe('Policy workspace', () => {
     expect(discardCalls).toBe(1)
     expect(screen.queryByRole('button', { name: 'Confirm import' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Decision for row 1')).not.toBeInTheDocument()
-    expect(fetchMock.mock.calls.some(([url]) => new URL(url, 'http://localhost').pathname.endsWith('/commit'))).toBe(false)
+    expect(fetchMock.mock.calls.some(([url, init]) => new URL(url, 'http://localhost').pathname.endsWith('/save') && init.method === 'POST')).toBe(false)
     await user.click(screen.getByRole('button', { name: 'Close' }))
     await user.selectOptions(screen.getByLabelText('File status filter'), 'discarded')
     await user.click(await screen.findByRole('button', { name: 'View import' }))
@@ -488,7 +490,7 @@ describe('Policy workspace', () => {
     custom = (url, init) => {
       if (url.pathname.endsWith('/commission-imports') && init.method === 'POST') return jsonResponse({ files: [{ ...uploaded, document_type: 'commission_bill' }] })
       if (url.pathname.endsWith('/imports/import-1')) return jsonResponse({ id: 'import-1', uploaded_file: uploaded, document_type: 'commission_bill', status: 'preview', total_rows: 1, source_totals: { source_rows: 2 }, counts: { conflict: 1 }, rows: [commission], commit_result: null })
-      if (url.pathname.endsWith('/commit')) { submitted = JSON.parse(init.body as string); return jsonResponse({ inserted: 0, updated: 1, unchanged: 0, skipped: 0 }) }
+      if (url.pathname.endsWith('/save')) { submitted = JSON.parse(init.body as string); return jsonResponse(completedSave({ inserted: 0, updated: 1, unchanged: 0, skipped: 0 })) }
     }
     const user = await openWorkspace()
     await user.click(screen.getByRole('button', { name: 'Upload Commission Bill' }))

@@ -11,6 +11,7 @@ from app.models import (
     FamilyHead,
     Import,
     ImportRow,
+    ImportSaveJob,
     Policy,
     PolicyChange,
     PolicyMetadata,
@@ -19,7 +20,7 @@ from app.models import (
     WorkspaceOwned,
 )
 
-OWNED_MODELS = (Policy, PolicyMetadata, PolicyChange, UploadedFile, Import, ImportRow, FamilyHead, RegisterBackupState)
+OWNED_MODELS = (Policy, PolicyMetadata, PolicyChange, UploadedFile, Import, ImportRow, ImportSaveJob, FamilyHead, RegisterBackupState)
 
 
 class WorkspaceSession(Session):

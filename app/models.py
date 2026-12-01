@@ -192,6 +192,30 @@ class Import(WorkspaceOwned, Base):
     committed_by: Mapped[str | None] = mapped_column(Text)
 
 
+class ImportSaveJob(WorkspaceOwned, Base):
+    __tablename__ = "import_save_jobs"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "import_id", name="uq_import_save_job"),
+        ForeignKeyConstraint(
+            ["workspace_id", "import_id"], ["imports.workspace_id", "imports.id"],
+            name="fk_import_save_job_import", ondelete="CASCADE",
+        ),
+        Index("ix_import_save_job_status", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    import_id: Mapped[str] = mapped_column(String(36))
+    status: Mapped[str] = mapped_column(Text, default="queued")
+    actor: Mapped[str] = mapped_column(Text)
+    decisions: Mapped[dict] = mapped_column(JSON().with_variant(JSONB, "postgresql"))
+    progress: Mapped[dict] = mapped_column(JSON().with_variant(JSONB, "postgresql"), default=dict)
+    result: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB, "postgresql"))
+    error: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB, "postgresql"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class ImportRow(WorkspaceOwned, Base):
     __tablename__ = "import_rows"
     __table_args__ = (

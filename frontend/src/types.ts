@@ -101,5 +101,11 @@ export interface ImportPreview {
 }
 export interface Decision { row_id: string; action: 'apply' | 'skip'; expected_version?: number }
 export interface CommitResult { inserted: number; updated: number; unchanged: number; skipped: number }
+export interface ImportSaveJob {
+  id: string; import_id: string; status: 'queued' | 'running' | 'succeeded' | 'failed'
+  phase: string; percent: number; processed_rows: number; total_rows: number
+  elapsed_seconds: number; eta_seconds: number | null
+  result: CommitResult | null; error: { status: number; detail: string | { message: string } } | null
+}
 export interface DiscardResult { id: string; status: 'discarded'; skipped: number; discarded_at: string }
 export interface Change { id: string; action: string; changed_at: string; changed_by: string; before: (Values & { family_head_policy_number?: string | null; manual_status?: ManualStatus; fc_code?: string }) | null; after: (Values & { family_head_policy_number?: string | null; manual_status?: ManualStatus; fc_code?: string }) | null; source_filename?: string | null; source_document_type?: DocumentType | null }

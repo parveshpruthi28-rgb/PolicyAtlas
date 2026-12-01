@@ -1,3 +1,4 @@
+import { completedSave } from './saveJob'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -23,7 +24,8 @@ beforeEach(() => {
   type = 'nb_statement'; status = 'preview'; submitted = undefined
   fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
     const url = new URL(input, 'http://localhost')
-    if (url.pathname.endsWith('/commit')) { submitted = JSON.parse(init.body as string); status = 'committed'; return response({ inserted: 0, updated: 1, unchanged: 1, skipped: 5 }) }
+    if (url.pathname.endsWith('/save') && init.method !== 'POST') return response(null)
+    if (url.pathname.endsWith('/save')) { submitted = JSON.parse(init.body as string); status = 'committed'; return response(completedSave({ inserted: 0, updated: 1, unchanged: 1, skipped: 5 })) }
     if (url.pathname.endsWith('/discard')) { status = 'discarded'; return response({ id: 'test', status, skipped: rows.length, discarded_at: '2026-11-09T00:00:00Z' }) }
     if (url.pathname.endsWith('/imports/test')) {
       const counts = rows.reduce<Record<string, number>>((current, item) => { current[item.proposed_action] = (current[item.proposed_action] ?? 0) + 1; return current }, {})

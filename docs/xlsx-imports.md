@@ -23,7 +23,7 @@ Oversized workbooks are rejected as a whole; rows are never silently truncated.
 Old pending Excel reviews above 2500 rows cannot be saved: discard them and
 upload smaller files. Previously committed imports remain unchanged.
 
-These limits bound synchronous parsing, preview, and commit work. The importer
+These limits bound parsing, preview, and background save work. The importer
 also limits expanded ZIP contents to 16 MiB and checks worksheet row/cell limits
 while parsing, before building a full oversized worksheet tree. Excel validation
 runs before original-file storage; rejected workbooks retain failed upload history
@@ -110,9 +110,10 @@ Saving writes policy records, metadata, and audit history in groups of up to
 100 policies. All groups remain in one transaction: any failure rolls back
 the entire import, including FC Code allocation. Retrying a completed import
 returns its existing result without duplicating records. The 2,500-policy
-file limit still applies. Batching reduces pending write memory; extraction,
-review, and saving still use synchronous requests, so it does not eliminate
-request timeouts or hosting restarts.
+file limit still applies. Extraction and preview use synchronous requests.
+Final confirmation starts a persistent background save, with progress and an
+approximate time remaining. Closing the window does not cancel it. Unfinished
+saves are recovered after a backend restart. See [save progress](import-progress.md).
 
 ## Update and review rules
 

@@ -1,3 +1,4 @@
+import { completedSave } from './saveJob'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -17,10 +18,11 @@ beforeEach(() => {
   existing = false; uploadFails = false; submitted = undefined; decisions = undefined
   fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
     const url = new URL(input, 'http://localhost')
+    if (url.pathname.endsWith('/save') && init.method !== 'POST') return response(null)
     if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'ws', name: 'My workspace', role: 'owner' }] })
     if (url.pathname.endsWith('/agent-codes') || url.pathname.endsWith('/payment-modes')) return response({ items: [] })
     if (url.pathname.endsWith('/fpr-imports')) return response({ files: [{ id: 'file', original_filename: 'receipt.pdf', document_type: 'fpr', status: uploadFails ? 'failed' : 'processed', error_message: uploadFails ? 'Unsupported FPR layout' : null, import_id: uploadFails ? null : 'fpr-test' }] })
-    if (url.pathname.endsWith('/imports/fpr-test/commit')) { decisions = JSON.parse(init.body as string); return response({ inserted: 0, updated: 1, unchanged: 0, skipped: 0 }) }
+    if (url.pathname.endsWith('/imports/fpr-test/save')) { decisions = JSON.parse(init.body as string); return response(completedSave({ inserted: 0, updated: 1, unchanged: 0, skipped: 0 })) }
     if (url.pathname.endsWith('/imports/fpr-test')) return response({ id: 'fpr-test', document_type: 'fpr', status: 'preview', uploaded_file: { original_filename: 'receipt.pdf' }, total_rows: 1, counts: existing ? { update: 1 } : { skipped: 1 }, rows: [{ row_id: 'row-1', row_number: 1, values, warnings: ['FUP day taken from commencement date; verify before saving.'], errors: [], proposed_action: existing ? 'update' : 'skipped', current_version: existing ? 7 : null, changes: existing ? { term: { current: '', incoming: '016' } } : {}, conflicting_import_ids: [], requires_decision: existing, source_details: { fpr: { next_premium_due: '11/2026', mode_of_premium: '6' } } }] })
     if (url.pathname.endsWith('/policies') && init.method === 'POST') { submitted = JSON.parse(init.body as string); return response({ ...record, values: submitted }, 201) }
     if (url.pathname.endsWith('/policies')) return response({ total: 1, items: [record] })

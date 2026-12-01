@@ -168,6 +168,8 @@ def test_checker_accepts_missing_family_heads_only_for_pre_feature_archives(clie
     files.pop("data/family_heads.jsonl")
     if old_archive:
         manifest["migration_heads"] = ["0004"]
+        manifest["tables"].pop("import_save_jobs")
+        files.pop("data/import_save_jobs.jsonl")
         manifest["tables"].pop("register_backup_states")
         files.pop("data/register_backup_states.jsonl")
         remove_columns(files, manifest, "policy_metadata", ["manual_status", "fc_code"])
@@ -196,6 +198,8 @@ def test_scoped_metadata_status_column_is_optional_only_in_older_archives(client
         files = {name: archive.read(name) for name in archive.namelist()}
     manifest = json.loads(files["manifest.json"])
     manifest["migration_heads"] = [head]
+    manifest["tables"].pop("import_save_jobs")
+    files.pop("data/import_save_jobs.jsonl")
     manifest["tables"].pop("register_backup_states")
     files.pop("data/register_backup_states.jsonl")
     if head == "0004":
@@ -248,6 +252,8 @@ def test_fc_code_columns_are_optional_only_in_pre_fc_archives(client, accounts, 
         files = {name: archive.read(name) for name in archive.namelist()}
     manifest = json.loads(files["manifest.json"])
     manifest["migration_heads"] = [head]
+    manifest["tables"].pop("import_save_jobs")
+    files.pop("data/import_save_jobs.jsonl")
     manifest["tables"].pop("register_backup_states")
     files.pop("data/register_backup_states.jsonl")
     remove_columns(files, manifest, "policy_metadata", ["fc_code"])

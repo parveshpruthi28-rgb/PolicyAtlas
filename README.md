@@ -209,9 +209,12 @@ Defaults: 10 files per request, 10 MiB per file, 30 MiB total PDF content,
 `MAX_*` environment variables configure these limits. A rejected oversized request
 has no per-file history because the request was not accepted. Oversized individual
 files in an otherwise accepted batch get a failed history entry and no misleading
-partial-content hash. Parsing is synchronous and bounded; this version has no job
-queue or live progress updates. A process interruption may leave a `pending` history
-entry; upload the file again to retry.
+partial-content hash. Upload parsing is synchronous and bounded. A process
+interruption during extraction may leave a `pending` history entry; upload the
+file again to retry. After review, final confirmation starts a persistent
+background save with row progress, percentage, elapsed time and an approximate
+time remaining. Users can close the review and return through Uploaded files;
+saving cannot be cancelled. See [background import saving](docs/import-progress.md).
 
 ## Address updates from Policy Lists
 

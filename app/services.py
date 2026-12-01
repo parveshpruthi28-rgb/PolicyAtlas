@@ -1,5 +1,6 @@
 import hashlib
 from collections import Counter
+from collections.abc import Callable
 
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -24,6 +25,7 @@ from app.import_rules import import_write_fields, nb_values
 from app.models import (
     Import,
     ImportRow,
+    ImportSaveJob,
     Policy,
     PolicyChange,
     PolicyMetadata,
@@ -513,13 +515,23 @@ def import_preview(session: Session, import_id: str, *, offset: int = 0, limit: 
     }
 
 
+def ensure_no_active_save(session: Session, import_id: str, job_id: str | None = None):
+    active = session.scalar(select(ImportSaveJob.id).where(
+        ImportSaveJob.import_id == import_id, ImportSaveJob.status.in_(["queued", "running"]),
+    ))
+    if active and active != job_id:
+        raise HTTPException(409, "This import is already saving. Check its progress; saving cannot be cancelled.")
+
+
 def discard_import(session: Session, import_id: str, actor: str) -> dict:
     lock_file_operations(session)
+    ensure_no_active_save(session, import_id)
     # The commit path takes the same row lock: the whole import is either
     # committed or discarded, never partially saved by racing requests.
     draft = session.scalar(select(Import).where(Import.id == import_id).with_for_update())
     if not draft:
         raise HTTPException(404, "Import not found")
+    ensure_no_active_save(session, import_id)
     if draft.status == "discarded":
         return draft.summary["discard_result"]
     if draft.status != "preview":
@@ -533,17 +545,30 @@ def discard_import(session: Session, import_id: str, actor: str) -> dict:
     return result
 
 
-def commit_import(session: Session, import_id: str, request: CommitRequest, actor: str) -> dict:
+def commit_import(
+    session: Session, import_id: str, request: CommitRequest, actor: str, *,
+    job_id: str | None = None,
+    progress: Callable[[str, int, int], None] | None = None,
+    on_committed: Callable[[dict], None] | None = None,
+) -> dict:
     lock_file_operations(session)
+    ensure_no_active_save(session, import_id, job_id)
     draft = session.scalar(select(Import).where(Import.id == import_id).with_for_update())
     if not draft:
         raise HTTPException(404, "Import not found")
     if draft.status == "committed":
-        return {"id": draft.id, "status": "committed", **draft.summary["commit_result"]}
+        receipt = {"id": draft.id, "status": "committed", **draft.summary["commit_result"]}
+        if on_committed:
+            on_committed(receipt)
+            session.commit()
+        return receipt
+    ensure_no_active_save(session, import_id, job_id)
     if draft.status != "preview":
         raise HTTPException(409, "Import is not ready to commit")
     if draft.document_type == "xlsx" and draft.row_count > MAX_XLSX_ROWS:
         raise HTTPException(422, row_limit_message(MAX_XLSX_ROWS))
+    if progress:
+        progress("validating", 0, draft.row_count)
     rows = session.scalars(
         select(ImportRow).where(ImportRow.import_id == draft.id).order_by(ImportRow.row_number)
     ).all()
@@ -601,6 +626,8 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
         raise HTTPException(409, "Select at most one row per policy number")
     # Stable lock order prevents deadlocks between imports that touch the same policies.
     numbers = sorted({values["policy_number"] for _, _, _, values in prepared})
+    if progress:
+        progress("checking", 0, len(prepared))
     lock_policies(session, numbers)
     existing = existing_policies(session, numbers)
     if draft.document_type == "policy_list":
@@ -670,6 +697,8 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
         plans.append((row, policy, metadata, before, after, changed))
     # Flush bounded groups, retaining one transaction for validation, FC allocation,
     # policy values, metadata, audit history, and the final import receipt.
+    if progress:
+        progress("saving", 0, len(plans))
     for start in range(0, len(plans), IMPORT_WRITE_BATCH_SIZE):
         batch = plans[start:start + IMPORT_WRITE_BATCH_SIZE]
         for _row, policy, _metadata, _before, after, _changed in batch:
@@ -699,6 +728,8 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
             else:
                 result["unchanged"] += 1
         session.flush()
+        if progress:
+            progress("saving", min(start + len(batch), len(plans)), len(plans))
     draft.status = "committed"
     draft.committed_at = now()
     draft.committed_by = actor
@@ -709,5 +740,10 @@ def commit_import(session: Session, import_id: str, request: CommitRequest, acto
     }
     upload = session.get(UploadedFile, draft.uploaded_file_id)
     upload.status = "committed"
+    if progress:
+        progress("committing", len(plans), len(plans))
+    receipt = {"id": draft.id, "status": "committed", **result}
+    if on_committed:
+        on_committed(receipt)
     session.commit()
-    return {"id": draft.id, "status": "committed", **result}
+    return receipt

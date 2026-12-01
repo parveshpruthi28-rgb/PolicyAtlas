@@ -70,6 +70,8 @@ class Settings(BaseSettings):
         ]
         if min(limits) < 1:
             raise ValueError("Upload and connection limits must be positive")
+        if self.database_pool_size < 3:
+            raise ValueError("DATABASE_POOL_SIZE must be at least 3 for background saving, progress, and API requests")
         if len(set(self.allowed_user_ids)) != len(
             self.allowed_user_ids
         ):

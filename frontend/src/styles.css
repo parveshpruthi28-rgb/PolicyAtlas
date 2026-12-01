@@ -95,3 +95,8 @@
 .modal.modal-fixed-actions{display:flex;flex-direction:column;overflow:hidden}
 .modal-fixed-actions>.modal-heading,.modal-fixed-actions>.modal-footer{flex-shrink:0}
 .modal-fixed-actions>.modal-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+
+.import-save-progress{padding:20px 26px;background:#eef5e9;border-bottom:1px solid #d6e3ce;color:#355d3c}
+.save-progress-heading{display:flex;justify-content:space-between;gap:16px;font-size:14px;font-variant-numeric:tabular-nums}
+.import-save-progress progress{display:block;width:100%;height:14px;margin:12px 0;accent-color:#527941}
+.import-save-progress p{font-size:12px;line-height:1.6;margin-top:6px}

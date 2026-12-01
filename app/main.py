@@ -1,3 +1,4 @@
+from asyncio import to_thread
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
@@ -36,6 +37,7 @@ from app.families import family_search
 from app.family_heads import attach_family_heads, choose_family_head
 from app.file_locks import lock_file_operations
 from app.file_maintenance import delete_all_files
+from app.import_jobs import ImportSaveWorker, get_save_job, start_save_job
 from app.lapsation import lapsation_policies, payment_modes
 from app.models import Import, Policy, PolicyChange, PolicyMetadata, UploadedFile, now
 from app.new_business import new_business_policies
@@ -140,11 +142,16 @@ class BodyLimitMiddleware:
 def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
     settings = settings or get_settings()
     engine = engine or make_engine(settings)
+    save_worker = ImportSaveWorker(engine)
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
-        yield
-        engine.dispose()
+        save_worker.start()
+        try:
+            yield
+        finally:
+            await to_thread(save_worker.stop)
+            engine.dispose()
 
     application = FastAPI(
         docs_url=None, redoc_url=None, openapi_url=None,
@@ -157,6 +164,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
     application.state.settings = settings
     application.state.engine = engine
     application.state.session_factory = make_session_factory(engine)
+    application.state.import_save_worker = save_worker
     application.state.storage = FileStorage(settings)
     # Allow multipart boundary/header overhead while bounding actual PDF bytes separately.
     application.add_middleware(
@@ -315,6 +323,17 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         limit: int = Query(100, ge=1, le=500),
     ):
         return import_preview(session, import_id, offset=offset, limit=limit)
+
+    @application.get("/api/v1/imports/{import_id}/save", tags=["imports"], summary="Read background import progress")
+    def save_progress(import_id: str, session: SessionDep, actor: UserDep):
+        return get_save_job(session, import_id)
+
+    @application.post("/api/v1/imports/{import_id}/save", tags=["imports"], status_code=202,
+                      summary="Confirm an import and save it in the background")
+    def save_in_background(import_id: str, body: CommitRequest, session: SessionDep, actor: UserDep):
+        job = start_save_job(session, import_id, body, actor)
+        save_worker.wakeup.set()
+        return job
 
     @application.post(
         "/api/v1/imports/{import_id}/commit",
