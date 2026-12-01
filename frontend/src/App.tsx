@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BriefcaseBusiness, CalendarClock, CalendarDays, Check, ChevronDown, FileStack, Files, FolderUp, LayoutList, LogOut, Plus, RefreshCw, ShieldCheck, UsersRound, X } from 'lucide-react'
+import { ArchiveRestore, Banknote, BriefcaseBusiness, CalendarClock, CalendarDays, Check, ChevronDown, FileSpreadsheet, FileStack, FileText, Files, FolderInput, FolderUp, LayoutList, LogOut, MapPin, MoreHorizontal, Plus, ReceiptText, RefreshCw, ShieldCheck, Trash2, UserRoundCheck, UsersRound, X } from 'lucide-react'
 import { AuthGate, Brand, useAuth } from './auth'
 import { ApiError, request, timestamp } from './lib'
 import { agencyParams, OTHER_AGENCY_CODE } from './agency'
@@ -19,6 +19,7 @@ import NewBusiness from './components/NewBusiness'
 import Lapsation from './components/Lapsation'
 import DeleteDataModal, { type DeleteDataKind } from './components/DeleteDataModal'
 import RegisterBackupModal from './components/RegisterBackupModal'
+import ActionMenu, { type ActionMenuItem } from './components/ActionMenu'
 import { WorkspaceGate, useWorkspace } from './workspaces'
 
 const pageDetails = {
@@ -77,6 +78,20 @@ function Workspace() {
       case 'update-addresses': setUploading('policy_list'); break
     }
   }
+  const actionItems: ActionMenuItem[] = [
+    { action: 'policy-deposit', label: 'Policy deposit', icon: Banknote },
+    { action: 'transfer-fcode', label: 'Transfer FC Code', icon: UsersRound },
+    { action: 'choose-family-head', label: 'Choose Family Head', icon: UserRoundCheck },
+    { action: 'update-addresses', label: 'Update addresses', icon: MapPin },
+    { action: 'upload-fpr', label: 'Upload FPR · fill missing details', icon: ReceiptText },
+    { action: 'delete-files', label: 'Delete all uploaded files…', icon: Trash2, danger: true, separator: true },
+    { action: 'delete-policies', label: 'Delete Policies', icon: Trash2, danger: true },
+  ]
+  const importItems: ActionMenuItem[] = [
+    { action: 'upload-nb', label: 'NB Import', icon: FileText },
+    { action: 'upload-xlsx', label: 'Excel Policy Import', icon: FileSpreadsheet },
+    ...(workspace?.role === 'owner' ? [{ action: 'register-backups', label: 'Policy Register Backup', icon: ArchiveRestore }] : []),
+  ]
   return <div className="app-shell">
     <aside className="sidebar"><Brand /><div className="workspace-label"><span className="workspace-avatar" aria-hidden="true">{workspaceName.slice(0, 1).toUpperCase()}</span><strong title={workspaceName}>{workspaceName}</strong></div>
       <div className="nav-caption">WORKSPACE</div><nav aria-label="Main navigation"><button className={`nav-item ${page === 'policies' ? 'selected' : ''}`} onClick={() => setPage('policies')}><LayoutList size={19} />Policies<span className="nav-count">{overview.data?.records ?? '—'}</span></button>
@@ -88,27 +103,15 @@ function Workspace() {
       <div className="sidebar-bottom"><div className="private-label"><span />Private workspace</div><div className="user-block"><span className="user-avatar">{(name || 'P').slice(0, 2).toUpperCase()}</span><span><strong title={email}>{name || 'Your account'}</strong><small>Your account</small></span><button className="icon-button" aria-label="Sign out" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button></div></div>
     </aside>
     <div className="workspace-main"><header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="breadcrumb-slash">/</span><strong>{pageDetails[page].label}</strong></div><div className="topbar-right"><label className="agency-select topbar-agency"><span>Agency</span><strong className="agency-value" aria-hidden="true">{agents.isPending ? 'Loading…' : agency === 'all' ? 'All' : agency === 'unassigned' ? 'No agent code' : agency.slice(5)}</strong><select aria-label="Agency / Agent code" value={agency} onChange={e => setAgency(e.target.value)} disabled={agents.isPending}><option value="all">All</option><option value={`code:${OTHER_AGENCY_CODE}`}>{OTHER_AGENCY_CODE}</option>{agents.data?.has_unassigned || agency === 'unassigned' ? <option value="unassigned">No agent code</option> : null}{agents.data?.items.filter(code => code !== OTHER_AGENCY_CODE).map(code => <option key={code} value={`code:${code}`}>{code}</option>)}{agency.startsWith('code:') && agency.slice(5) !== OTHER_AGENCY_CODE && !agents.data?.items.includes(agency.slice(5)) && <option value={agency}>{agency.slice(5)} (no records)</option>}</select><ChevronDown size={14} aria-hidden="true" /></label><button className="icon-button" aria-label="Refresh workspace" onClick={() => void cache.invalidateQueries()}><RefreshCw size={17} className={overview.isFetching ? 'spin' : ''} /></button><button className="icon-button mobile-signout" aria-label="Sign out of workspace" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button><span className="topbar-avatar">{(name || 'P').slice(0, 1).toUpperCase()}</span></div></header>
-      <main className="page-content">{page === 'policies' && <div className="page-heading">
+      <main className="page-content">{page === 'policies' && <div className="page-heading workspace-heading">
         <div><h1>{pageDetails[page].title}<span className="title-dot">.</span></h1><p>{pageDetails[page].description}</p></div>
-        <div className="page-actions">{canWrite && <>
-          <select className="workspace-actions" aria-label="Workspace actions" value="" onChange={e => chooseAction(e.target.value)}>
-            <option value="">Actions</option>
-            <option value="policy-deposit">Policy deposit</option>
-            <option value="transfer-fcode">Transfer FC Code</option>
-            <option value="choose-family-head">Choose Family Head</option>
-            <option value="update-addresses">Update addresses</option>
-            <option value="upload-fpr">Upload FPR · fill missing details</option>
-            <option value="delete-files">Delete all uploaded files…</option>
-          </select>
-          <select className="workspace-actions" aria-label="Import options" value="" onChange={e => chooseAction(e.target.value)}>
-            <option value="">Import</option>
-            <option value="upload-nb">NB Import</option>
-            <option value="upload-xlsx">Excel Policy Import</option>
-            {workspace?.role === 'owner' && <option value="register-backups">Policy Register Backup</option>}
-          </select>
-          <button className="button" onClick={() => setCreating(true)}><Plus size={17} />Add policy</button>
-          <button className="button button-primary" onClick={() => setUploading('commission_bill')}><FolderUp size={17} />Upload Commission Bill</button>
-          <button className="button button-danger-subtle" onClick={() => chooseAction('delete-policies')}>Delete Policies</button>
+        <div className="page-actions workspace-toolbar">{canWrite && <>
+          <div className="workspace-toolbar-menus" role="group" aria-label="Policy menus">
+            <ActionMenu label="Actions" ariaLabel="Workspace actions" icon={MoreHorizontal} items={actionItems} onSelect={chooseAction} />
+            <ActionMenu label="Import" ariaLabel="Import options" icon={FolderInput} items={importItems} onSelect={chooseAction} />
+          </div>
+          <button className="button workspace-commission" aria-label="Upload Commission Bill" onClick={() => setUploading('commission_bill')}><FolderUp size={16} />Commission bill</button>
+          <button className="button button-primary" onClick={() => setCreating(true)}><Plus size={17} />Add policy</button>
         </>}</div>
       </div>}
 

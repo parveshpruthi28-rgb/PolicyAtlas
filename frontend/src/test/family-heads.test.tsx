@@ -1,3 +1,4 @@
+import { chooseMenuItem } from './menu'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -60,7 +61,7 @@ async function signIn() {
 }
 async function openDialog() {
   const user = await signIn()
-  await user.selectOptions(screen.getByLabelText('Workspace actions'), 'choose-family-head')
+  await chooseMenuItem(user, 'Workspace actions', 'Choose Family Head')
   await screen.findByLabelText('Choose Zoya Head (000456) as head of FC001')
   return user
 }

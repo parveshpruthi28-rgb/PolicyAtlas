@@ -1,3 +1,4 @@
+import { chooseMenuItem } from './menu'
 import { completedSave } from './saveJob'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -159,7 +160,7 @@ describe('Policy workspace', () => {
       if (url.pathname.endsWith('/save')) { submitted = JSON.parse(init.body as string); return jsonResponse(completedSave({ id: 'import-1', status: 'committed', inserted: 0, updated: 1, unchanged: 0, skipped: 1 })) }
     }
     const user = await openWorkspace()
-    await user.selectOptions(screen.getByLabelText('Workspace actions'), 'update-addresses')
+    await chooseMenuItem(user, 'Workspace actions', 'Update addresses')
     expect(screen.getByRole('dialog', { name: 'Update addresses from Policy List' })).toBeVisible()
     await user.upload(screen.getByLabelText('Choose PDF files'), new File(['%PDF-test'], 'policy-list.pdf', { type: 'application/pdf' }))
     await user.click(screen.getByRole('button', { name: 'Upload 1 PDF' }))
@@ -283,7 +284,7 @@ describe('Policy workspace', () => {
       if (url.pathname.endsWith('/save')) { body = JSON.parse(init.body as string); return jsonResponse(completedSave({ inserted: 0, updated: 1, unchanged: 0, skipped: 0 })) }
     }
     const user = await openWorkspace()
-    await user.selectOptions(screen.getByLabelText('Import options'), 'upload-nb')
+    await chooseMenuItem(user, 'Import options', 'NB Import')
     await user.upload(screen.getByLabelText('Choose PDF files'), [new File(['%PDF-1'], 'one.pdf', { type: 'application/pdf' }), new File(['%PDF-2'], 'two.pdf', { type: 'application/pdf' })])
     await user.click(screen.getByRole('button', { name: 'Upload 2 PDFs' }))
     expect(await screen.findByText('Unsupported PDF table format')).toBeVisible()
@@ -379,7 +380,7 @@ describe('Policy workspace', () => {
       if (url.pathname.endsWith('/imports/reimport/save')) { saved = JSON.parse(init.body as string); return jsonResponse(completedSave({ inserted: 1, updated: 0, unchanged: 0, skipped: 0 })) }
     }
     const user = await openWorkspace()
-    await user.selectOptions(screen.getByLabelText('Import options'), 'upload-nb')
+    await chooseMenuItem(user, 'Import options', 'NB Import')
     await user.upload(screen.getByLabelText('Choose PDF files'), new File(['%PDF'], 'statement.pdf', { type: 'application/pdf' }))
     await user.click(screen.getByRole('button', { name: 'Upload 1 PDF' }))
     expect(await screen.findByText(/A fresh review has been created/)).toBeVisible()

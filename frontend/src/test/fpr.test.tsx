@@ -1,3 +1,4 @@
+import { chooseMenuItem } from './menu'
 import { completedSave } from './saveJob'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -80,7 +81,7 @@ describe('FPR uploads', () => {
 
   it('supports the separate existing-policy action and confirms versioned blank-field fills', async () => {
     const user = await signIn(); existing = true
-    await user.selectOptions(screen.getByLabelText('Workspace actions'), 'upload-fpr')
+    await chooseMenuItem(user, 'Workspace actions', 'Upload FPR · fill missing details')
     const upload = within(await screen.findByRole('dialog', { name: 'Upload FPR for existing policies' }))
     await user.upload(upload.getByLabelText('Choose PDF files'), file())
     await user.click(upload.getByRole('button', { name: 'Upload 1 PDF' }))

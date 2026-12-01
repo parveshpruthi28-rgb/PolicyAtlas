@@ -1,3 +1,4 @@
+import { chooseMenuItem } from './menu'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -45,7 +46,7 @@ async function openDeposit() {
   await user.type(screen.getByLabelText('Local development token'), 'test-token')
   await user.click(screen.getByRole('button', { name: 'Sign in to workspace' }))
   await screen.findByRole('button', { name: '000123' })
-  await user.selectOptions(screen.getByLabelText('Workspace actions'), 'policy-deposit')
+  await chooseMenuItem(user, 'Workspace actions', 'Policy deposit')
   return user
 }
 

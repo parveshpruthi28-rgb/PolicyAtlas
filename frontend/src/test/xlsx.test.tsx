@@ -1,3 +1,4 @@
+import { chooseMenuItem } from './menu'
 import { completedSave } from './saveJob'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -42,7 +43,7 @@ async function signIn() {
 
 it('uploads XLSX from Actions and reviews both premiums and source row before saving', async () => {
   const user = await signIn()
-  await user.selectOptions(screen.getByLabelText('Import options'), 'upload-xlsx')
+  await chooseMenuItem(user, 'Import options', 'Excel Policy Import')
   const modal = within(await screen.findByRole('dialog', { name: 'Upload Excel policy list' }))
   expect(modal.getByText('Maximum 2,500 policies · 2 MB per file.')).toBeVisible()
   const source = new File(['PK-test'], 'policy-list.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
