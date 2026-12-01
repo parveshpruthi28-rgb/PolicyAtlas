@@ -3,13 +3,13 @@ import { AlertCircle, ChevronLeft, ChevronRight, LoaderCircle, X } from 'lucide-
 import { useEffect, useState, type ReactNode } from 'react'
 import { policyStatusLabels } from '../types'
 
-export function Modal({ title, description, open = true, onClose, children, wide = false, fixedActions = false }: {
-  title: string; description: string; open?: boolean; onClose: () => void; children: ReactNode; wide?: boolean; fixedActions?: boolean
+export function Modal({ title, description, open = true, onClose, children, wide = false, fixedActions = false, dismissible = true }: {
+  title: string; description: string; open?: boolean; onClose: () => void; children: ReactNode; wide?: boolean; fixedActions?: boolean; dismissible?: boolean
 }) {
-  return <Dialog.Root open={open} onOpenChange={value => { if (!value) onClose() }}>
-    <Dialog.Portal><Dialog.Overlay className="modal-overlay" /><Dialog.Content className={`modal ${wide ? 'modal-wide' : ''} ${fixedActions ? 'modal-fixed-actions' : ''}`} onInteractOutside={e => e.preventDefault()}>
+  return <Dialog.Root open={open} onOpenChange={value => { if (!value && dismissible) onClose() }}>
+    <Dialog.Portal><Dialog.Overlay className="modal-overlay" /><Dialog.Content className={`modal ${wide ? 'modal-wide' : ''} ${fixedActions ? 'modal-fixed-actions' : ''}`} onInteractOutside={e => e.preventDefault()} onEscapeKeyDown={e => { if (!dismissible) e.preventDefault() }}>
       <div className="modal-heading"><div><Dialog.Title>{title}</Dialog.Title><Dialog.Description>{description}</Dialog.Description></div>
-        <Dialog.Close className="icon-button" aria-label="Close dialog"><X size={20} /></Dialog.Close></div>
+        {dismissible && <Dialog.Close className="icon-button" aria-label="Close dialog"><X size={20} /></Dialog.Close>}</div>
       {children}
     </Dialog.Content></Dialog.Portal>
   </Dialog.Root>

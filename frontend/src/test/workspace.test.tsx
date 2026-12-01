@@ -405,7 +405,7 @@ describe('Policy workspace', () => {
     const user = await openWorkspace()
     await user.click(screen.getByRole('button', { name: /Uploaded files/ }))
     await user.click(await screen.findByRole('button', { name: 'Review import' }))
-    expect(await screen.findByText('Review before saving')).toBeVisible()
+    expect(await screen.findByRole('group', { name: 'Filter import review by result' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Confirm import' })).toBeEnabled()
     expect(fetchMock.mock.calls.some(([url]) => new URL(url, 'http://localhost').searchParams.get('offset') === '500')).toBe(true)
     await user.click(screen.getByRole('button', { name: 'Confirm import' }))

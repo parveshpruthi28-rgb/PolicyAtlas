@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -9,18 +9,20 @@ import { emptyValues, type ImportSaveJob } from '../types'
 
 let job: ImportSaveJob | null
 let loseStartResponse: boolean
+let startResponse: Promise<void> | undefined
 let fetchMock: ReturnType<typeof vi.fn>
 const notify = vi.fn()
 const response = (data: unknown) => new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } })
 const running = (): ImportSaveJob => ({ id: 'job-1', import_id: 'test', status: 'running', phase: 'saving', percent: 33,
   processed_rows: 100, total_rows: 300, elapsed_seconds: 10, eta_seconds: 20, result: null, error: null })
 beforeEach(() => {
-  job = null; loseStartResponse = false; notify.mockReset()
+  job = null; loseStartResponse = false; startResponse = undefined; notify.mockReset()
   fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
     const url = new URL(input, 'http://localhost')
     if (url.pathname.endsWith('/save')) {
       if (init.method === 'POST') {
         job = running()
+        if (startResponse) await startResponse
         if (loseStartResponse) throw new Error('Connection lost after accepting the save')
       }
       return response(job)
@@ -44,7 +46,8 @@ async function openReview() {
   render(<QueryClientProvider client={cache}><AuthGate><Harness /></AuthGate></QueryClientProvider>)
   await user.type(screen.getByLabelText('Local development token'), 'test-token')
   await user.click(screen.getByRole('button', { name: 'Sign in to workspace' }))
-  await screen.findByText('Sample Person')
+  if (job?.status === 'running' || job?.status === 'queued') await screen.findByRole('dialog', { name: 'Saving your import' })
+  else await screen.findByText('Sample Person')
   return user
 }
 async function confirmSave(user: ReturnType<typeof userEvent.setup>) {
@@ -53,21 +56,28 @@ async function confirmSave(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Save to policy register' }))
 }
 
-it('shows backend percentages and ETA, permits closing, and resumes progress without another save', async () => {
+it('shows a separate locked progress popup until saving completes', async () => {
   const user = await openReview()
   await confirmSave(user)
-  expect(await screen.findByRole('progressbar', { name: 'Import save progress' })).toHaveValue(33)
+  const popup = await screen.findByRole('dialog', { name: 'Saving your import' })
+  await waitFor(() => expect(within(popup).getByRole('progressbar', { name: 'Import save progress' })).toHaveValue(33))
+  expect(screen.queryByRole('dialog', { name: 'Review your extracted policies' })).not.toBeInTheDocument()
   expect(screen.getByText('33%')).toBeVisible()
   expect(screen.getByText(/100 of 300 rows processed/)).toHaveTextContent('About 20s remaining')
-  expect(screen.queryByRole('button', { name: /Cancel|Confirm import|Discard entire import/ })).not.toBeInTheDocument()
-  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
+  expect(within(popup).queryByRole('button', { name: /Close|Cancel|Back|Confirm import|Discard entire import/ })).not.toBeInTheDocument()
+  await user.keyboard('{Escape}')
+  fireEvent.pointerDown(document.querySelector('.modal-overlay')!)
+  fireEvent.click(document.querySelector('.modal-overlay')!)
+  expect(screen.getByRole('dialog', { name: 'Saving your import' })).toBeVisible()
   job = { ...running(), percent: 66, processed_rows: 200 }
-  await user.click(screen.getByRole('button', { name: 'Open import' }))
-  expect(await screen.findByRole('progressbar', { name: 'Import save progress' })).toHaveValue(66)
+  await waitFor(() => expect(screen.getByRole('progressbar', { name: 'Import save progress' })).toHaveValue(66), { timeout: 2500 })
   job = { ...running(), status: 'succeeded', percent: 100, phase: 'complete', processed_rows: 300,
     result: { inserted: 300, updated: 0, unchanged: 0, skipped: 0 } }
   await screen.findByText('Everything is accounted for.', {}, { timeout: 2500 })
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: 'Saving your import' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Close' }))
+  expect(screen.getByRole('button', { name: 'Open import' })).toBeVisible()
   expect(fetchMock.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1)
   expect(notify).toHaveBeenCalledWith('Import saved: 300 added, 0 updated, 0 unchanged, 0 skipped.')
 })
@@ -76,8 +86,36 @@ it('recovers a running save after its start response is lost', async () => {
   loseStartResponse = true
   const user = await openReview()
   await confirmSave(user)
-  expect(await screen.findByRole('progressbar', { name: 'Import save progress' })).toHaveValue(33)
+  await waitFor(() => expect(screen.getByRole('progressbar', { name: 'Import save progress' })).toHaveValue(33))
   expect(screen.queryByRole('button', { name: 'Confirm import' })).not.toBeInTheDocument()
+})
+
+it('locks the popup immediately while starting and releases it if saving fails', async () => {
+  let release: () => void = () => {}
+  startResponse = new Promise<void>(resolve => { release = resolve })
+  const user = await openReview()
+  try {
+    await confirmSave(user)
+    const popup = await screen.findByRole('dialog', { name: 'Saving your import' })
+    expect(within(popup).getByRole('progressbar')).not.toHaveAttribute('value')
+    expect(within(popup).queryByRole('button', { name: /Close|Back|Cancel/ })).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(popup).toBeVisible()
+  } finally { release() }
+  await waitFor(() => expect(screen.getByRole('progressbar')).toHaveValue(33))
+  job = { ...running(), status: 'failed', error: { status: 503, detail: 'Save failed. No partial changes were saved.' } }
+  expect(await screen.findByText('Save failed. No partial changes were saved.', {}, { timeout: 2500 })).toBeVisible()
+  expect(screen.queryByRole('dialog', { name: 'Saving your import' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Refresh preview' })).toBeVisible()
+})
+
+it('restores the locked progress popup when opening an already running import', async () => {
+  job = { ...running(), percent: 66, processed_rows: 200 }
+  await openReview()
+  expect(screen.getByRole('dialog', { name: 'Saving your import' })).toBeVisible()
+  expect(screen.getByRole('progressbar')).toHaveValue(66)
+  expect(screen.queryByRole('button', { name: /Close|Cancel/ })).not.toBeInTheDocument()
+  expect(fetchMock.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(0)
 })
 
 it('reports a failed save without showing completion or retrying automatically', async () => {

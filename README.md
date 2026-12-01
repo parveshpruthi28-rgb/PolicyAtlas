@@ -213,8 +213,8 @@ partial-content hash. Upload parsing is synchronous and bounded. A process
 interruption during extraction may leave a `pending` history entry; upload the
 file again to retry. After review, final confirmation starts a persistent
 background save with row progress, percentage, elapsed time and an approximate
-time remaining. Users can close the review and return through Uploaded files;
-saving cannot be cancelled. See [background import saving](docs/import-progress.md).
+time remaining in a separate popup that cannot be dismissed until saving finishes.
+Saving cannot be cancelled. See [background import saving](docs/import-progress.md).
 
 ## Address updates from Policy Lists
 

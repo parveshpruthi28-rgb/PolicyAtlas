@@ -2,13 +2,16 @@
 
 Final confirmation starts a background save for NB statements, commission bills,
 address lists, FPR uploads and Excel policy lists. The request returns promptly;
-the policy save continues independently of the browser connection. Closing the
-window, navigating away or refreshing the page does not cancel the save. Return
-through **Uploaded files → Review** to see the current progress or final receipt.
+the policy save continues independently of the browser connection. A separate
+progress popup opens immediately and cannot be dismissed while starting or saving:
+there is no Close/Cancel button, and Escape or clicking outside does not dismiss it.
+The popup closes automatically on success or failure, returning to the review
+receipt or error. Refreshing or closing the browser does not cancel the save;
+return through **Uploaded files → Review** to recover its progress or final receipt.
 Once confirmed, there is no Cancel action. Apply/Skip choices cannot be changed
 while saving, and the active import cannot be discarded or started a second time.
 
-The progress panel shows validation/checking, processed rows, percentage and elapsed
+The progress popup shows validation/checking, processed rows, percentage and elapsed
 time. The percentage comes from completed write batches, stays below 100% until
 the database transaction commits, and does not imply that partial policy changes
 have been published. All policies, FC Codes, audit entries and the successful job
