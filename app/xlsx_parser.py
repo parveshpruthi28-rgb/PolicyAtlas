@@ -11,7 +11,7 @@ from app.parser import Extraction, ExtractionError
 from app.policy_dates import parse_policy_date
 from app.schemas import PolicyValues
 
-PARSER_VERSION = "policy-xlsx-v1"
+PARSER_VERSION = "policy-xlsx-v2"
 MAX_POLICY_ROWS = 2500
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_EXPANDED_BYTES = 16 * 1024 * 1024
@@ -25,7 +25,16 @@ HEADERS = {
     "plan": "plan", "term": "term", "ppt": "ppt", "sumassured": "sum_assured",
     "mode": "mode", "paymentmode": "mode", "fupdate": "fup_date",
     "premium": "total_premium", "nominee": "nominee", "maturitydate": "maturity_date",
+    # Abbreviated policy exports use these exact labels. Do not fuzzy-match
+    # similar internal columns such as PolCode, PolDOB, or FupNew.
+    "polnum": "policy_number", "cname": "policy_holder", "doc": "commencement_date",
+    "dom": "maturity_date", "fup": "fup_date", "sa": "sum_assured",
+    "prem": "total_premium", "nom": "nominee", "agent": "agent_code",
+    "mob": "mobile", "mail": "email", "neft": "neft",
+    "add1": "address_line1", "add2": "address_line2", "add3": "address_line3",
+    "pin": "address_pin",
 }
+ADDRESS_PARTS = ("address_line1", "address_line2", "address_line3", "address_pin")
 DATES = {"date_of_birth", "commencement_date", "fup_date", "maturity_date"}
 MODES = {"M": "M", "MLY": "MLY", "MONTHLY": "M", "Q": "Q", "QLY": "QLY", "QUARTERLY": "Q",
          "H": "H", "HLY": "HLY", "HALFYEARLY": "H", "Y": "Y", "YLY": "YLY", "YEARLY": "Y",
@@ -67,7 +76,7 @@ def extract_xlsx(data: bytes, *, max_pages=100, max_rows=MAX_POLICY_ROWS) -> Ext
                 for _, element in ET.iterparse(io.BytesIO(xml_content(path)), events=("end",)):
                     if element.tag == f"{{{NS['s']}}}c":
                         cells += 1
-                        if cells > max_rows * 64 + 1000:
+                        if cells > max_rows * 128 + 1000:
                             raise ExtractionError("XLSX worksheet exceeds the supported cell limit; remove unused rows/columns or split the workbook")
                     elif element.tag == f"{{{NS['s']}}}row":
                         rows.append(element)
@@ -128,7 +137,7 @@ def extract_xlsx(data: bytes, *, max_pages=100, max_rows=MAX_POLICY_ROWS) -> Ext
                         matches.append((sheet.attrib['name'], rows[index + 1:], mapping))
                         break
             if len(matches) != 1:
-                raise ExtractionError("Choose a workbook with exactly one Policy List sheet containing Policy Number and Policy Holder headers")
+                raise ExtractionError("Choose a workbook with exactly one policy worksheet containing Policy Number / PolNum and Policy Holder / CName headers")
             sheet_name, rows, mapping = matches[0]
             records, messages, details = [], [], []
             for row in rows:
@@ -137,6 +146,7 @@ def extract_xlsx(data: bytes, *, max_pages=100, max_rows=MAX_POLICY_ROWS) -> Ext
                 values['policy_number'] = ''
                 notes = []
                 raw = {}
+                address_parts = {}
                 for col, field in mapping.items():
                     cell = cells.get(col)
                     value = cell_text(cell).strip()
@@ -145,7 +155,7 @@ def extract_xlsx(data: bytes, *, max_pages=100, max_rows=MAX_POLICY_ROWS) -> Ext
                         number = Decimal(value)
                         if not number.is_finite():
                             raise ExtractionError(f"Invalid numeric cell {cell.attrib['r']}")
-                        if field in {'policy_number', 'mobile', 'agent_code'}:
+                        if field in {'policy_number', 'mobile', 'agent_code', 'address_pin'}:
                             if number != number.to_integral_value() or abs(number) >= 10 ** 15:
                                 raise ExtractionError(f"Store identifier {cell.attrib['r']} as text to avoid Excel precision loss")
                             value = format(number, 'f').split('.')[0]
@@ -172,7 +182,12 @@ def extract_xlsx(data: bytes, *, max_pages=100, max_rows=MAX_POLICY_ROWS) -> Ext
                         value = MODES.get(mode, '')
                         if not value:
                             notes.append(f"Unsupported payment mode at {col}{row.attrib['r']}; left blank for review.")
+                    if field in ADDRESS_PARTS:
+                        address_parts[field] = value
+                        continue
                     values[field] = value
+                if not values['address']:
+                    values['address'] = ', '.join(address_parts[field] for field in ADDRESS_PARTS if address_parts.get(field))
                 if not any(raw.values()):
                     continue
                 # Totals have no policy identifier; do not create a policy for them.

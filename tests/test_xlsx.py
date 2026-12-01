@@ -1,5 +1,8 @@
 import os
+from io import BytesIO
 from pathlib import Path
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
 
 import pytest
 from sqlalchemy import event, func, select
@@ -11,7 +14,7 @@ from app.workspace_session import WorkspaceSession
 from app.xlsx_parser import MIME_TYPE, extract_xlsx
 from tests.test_commission_api import apply, commit, preview
 from tests.test_workspaces import accounts as accounts
-from tests.xlsx_factory import make_xlsx, record
+from tests.xlsx_factory import ABBREVIATED_HEADERS, abbreviated_record, make_xlsx, record
 
 
 def upload(client, data=None, *, name='policies.xlsx', **kwargs):
@@ -30,6 +33,98 @@ def test_values_dates_premiums_and_family_code_ignored():
     assert row['f_code'] == row['source_page'] == ''
     assert result.details[0]['xlsx']['row'] == 6
     assert not result.warnings[0]
+
+
+def test_abbreviated_export_maps_supported_fields_only_and_joins_address():
+    result = extract_xlsx(make_xlsx([abbreviated_record()], headers=ABBREVIATED_HEADERS))
+    row = result.rows[0]
+    assert row['policy_number'] == '000123456'
+    assert row['policy_holder'] == 'Sample Person'
+    assert row['commencement_date'] == '15/05/2026'
+    assert row['maturity_date'] == '15/05/2051'
+    assert row['fup_date'] == '15/11/2026'
+    assert row['date_of_birth'] == '03/02/1980'
+    assert row['base_premium'] == row['total_premium'] == '001234.50'
+    assert row['sum_assured'] == '00300000'
+    assert (row['plan'], row['term'], row['ppt'], row['mode']) == ('0936', '025', '015', 'H')
+    assert row['agent_code'] == '0007' and row['mobile'] == '0012345678'
+    assert row['email'] == 'sample@example.test' and row['neft'] == 'Y'
+    assert row['nominee'] == 'Sample Nominee'
+    assert row['address'] == 'House 01, Example Road, Example City, 001234'
+    assert row['f_code'] == row['source_page'] == ''
+    assert not result.warnings[0]
+    raw = result.details[0]['xlsx']['source_values']
+    assert raw['address_line2'] == 'Example Road' and raw['address_pin'] == '001234'
+    assert not set(raw) & {'PolCode', 'FamCode', 'Status', 'PreTax', 'FupNew', 'PolDOB'}
+
+
+def test_smart_headers_ignore_case_punctuation_order_and_unmapped_formulas():
+    headers = ['mail', 'C_NAME', 'Pol.Num', 'PreTax', 'fup', 'PREM', 'Payment Mode']
+    source = {'mail': 'sample@example.test', 'C_NAME': 'Sample Person', 'Pol.Num': '000123456',
+              'PreTax': ('1/0', '#DIV/0!'), 'fup': '31/09/2025', 'PREM': 0, 'Payment Mode': 'N/F'}
+    result = extract_xlsx(make_xlsx([source], headers=headers))
+    row = result.rows[0]
+    assert row['policy_number'] == '000123456' and row['policy_holder'] == 'Sample Person'
+    assert row['base_premium'] == row['total_premium'] == '0'
+    assert row['fup_date'] == row['mode'] == ''
+    assert len(result.warnings[0]) == 3
+    assert result.details[0]['xlsx']['source_values']['fup_date'] == '31/09/2025'
+
+
+@pytest.mark.parametrize('headers', [
+    ['Policy Number', 'PolNum', 'CName'], ['PolNum', 'CName', 'Policy Holder'],
+    ['PolNum', 'CName', 'Premium', 'Prem'], ['PolNum', 'CName', 'FUP', 'FUP Date'],
+])
+def test_conflicting_smart_header_aliases_require_unambiguous_columns(headers):
+    with pytest.raises(ExtractionError, match='Duplicate XLSX column headers'):
+        extract_xlsx(make_xlsx(headers=headers))
+
+
+@pytest.mark.parametrize('address,expected', [
+    ('Full postal address', 'Full postal address'), ('', 'House 01, 123456'),
+])
+def test_split_address_fallback_skips_blanks_and_formats_numeric_pin(address, expected):
+    source = abbreviated_record(Address=address, add2='', Add3='', PIN=123456)
+    row = extract_xlsx(make_xlsx([source], headers=[*ABBREVIATED_HEADERS, 'Address'])).rows[0]
+    assert row['address'] == expected
+
+
+def test_wide_exports_with_extra_columns_fit_cell_limit_without_losing_rows():
+    extras = {f'Unsupported {i}': 'Ignored' for i in range(101 - len(ABBREVIATED_HEADERS))}
+    source = [abbreviated_record(f'{i:09d}', **extras) for i in range(200)]
+    result = extract_xlsx(make_xlsx(source, headers=[*ABBREVIATED_HEADERS, *extras]), max_rows=200)
+    assert len(result.rows) == 200
+    assert result.rows[-1]['policy_number'] == '000000199'
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize('commission', [False, True])
+def test_smart_export_review_save_preserves_existing_import_rules(client, postgres_engine, commission):
+    client.post('/api/v1/policies', json={'policy_number': '000123456', 'policy_holder': 'Saved', 'mode': 'M',
+                                        'fup_date': '01/01/2026', 'base_premium': '100', 'mobile': 'OLD'})
+    if commission:
+        with Session(postgres_engine) as session:
+            session.get(PolicyMetadata, (DEFAULT_WORKSPACE_ID, '000123456')).created_from_commission_bill = 'yes'
+            session.commit()
+    source = [abbreviated_record(), abbreviated_record('000123457', FUP='31/09/2025'),
+              abbreviated_record('1****2345')]
+    file = upload(client, make_xlsx(source, headers=ABBREVIATED_HEADERS))
+    assert file['status'] == 'processed'
+    draft = preview(client, file)
+    assert draft['counts'] == {'update': 1, 'new': 1, 'invalid': 1}
+    assert any('invalid date' in warning for warning in draft['rows'][1]['warnings'])
+    assert draft['rows'][2]['values']['policy_number'] == '1****2345'
+    assert draft['rows'][2]['errors'][0]['field'] == 'policy_number'
+    decisions = [apply(draft['rows'][0]), {'row_id': draft['rows'][2]['row_id'], 'action': 'skip'}]
+    assert commit(client, file, decisions).status_code == 200
+    existing = client.get('/api/v1/policies/000123456').json()['values']
+    assert existing['policy_holder'] == ('Saved' if commission else 'Sample Person')
+    assert existing['base_premium'] == ('100' if commission else '001234.50')
+    assert existing['fup_date'] == ('01/01/2026' if commission else '15/11/2026')
+    assert existing['address'] == 'House 01, Example Road, Example City, 001234'
+    assert existing['mobile'] == '0012345678' and existing['neft'] == 'Y'
+    created = client.get('/api/v1/policies/000123457').json()['values']
+    assert created['fup_date'] == '' and created['policy_holder'] == 'Sample Person'
 
 
 @pytest.mark.parametrize('mode,expected', [('S', 'SINGLE'), ('Half-Yearly', 'H'), ('Monthly', 'M'), ('Y', 'Y'), ('UNKNOWN', '')])
@@ -171,6 +266,57 @@ def test_private_workbook_if_supplied():
         pytest.skip('Set XLSX_SAMPLE_FILE for private workbook acceptance')
     with pytest.raises(ExtractionError, match='at most 2500 policies|supported cell limit'):
         extract_xlsx(Path(source).read_bytes())
+
+
+@pytest.mark.integration
+def test_private_abbreviated_workbook_in_bounded_parts_if_supplied(client):
+    source = os.environ.get('ABBREVIATED_XLSX_SAMPLE_FILE')
+    if not source:
+        pytest.skip('Set ABBREVIATED_XLSX_SAMPLE_FILE for private abbreviated export acceptance')
+    data = Path(source).read_bytes()
+    with pytest.raises(ExtractionError, match='at most 2500 policies'):
+        extract_xlsx(data)
+    # Exercise bounded parts in memory. The private original is never edited or
+    # copied into the repository, and no source records become test fixtures.
+    with ZipFile(BytesIO(data)) as archive:
+        path = 'xl/worksheets/sheet1.xml'
+        sheet = ET.fromstring(archive.read(path))
+        sheet_data = sheet.find('{http://schemas.openxmlformats.org/spreadsheetml/2006/main}sheetData')
+        header, *rows = list(sheet_data)
+        total = skipped = 0
+        for offset in range(0, len(rows), 2500):
+            sheet_data[:] = [header, *rows[offset:offset + 2500]]
+            part = BytesIO()
+            with ZipFile(part, 'w') as output:
+                for info in archive.infolist():
+                        output.writestr(info.filename, ET.tostring(sheet) if info.filename == path else archive.read(info),
+                                        compress_type=info.compress_type)
+            extracted = extract_xlsx(part.getvalue())
+            assert len(extracted.rows) == min(2500, len(rows) - offset)
+            file = upload(client, part.getvalue(), name=f'part-{offset // 2500 + 1}.xlsx')
+            assert file['status'] == 'processed'
+            draft = preview(client, file)
+            assert draft['total_rows'] == len(extracted.rows)
+            masked = sum('*' in row['policy_number'] for row in extracted.rows)
+            assert draft['counts'] == {'new': len(extracted.rows) - masked, 'invalid': masked}
+            decisions = []
+            for page_offset in range(0, len(extracted.rows), 500):
+                page = client.get(f"/api/v1/imports/{file['import_id']}?offset={page_offset}&limit=500").json()
+                decisions.extend({'row_id': row['row_id'], 'action': 'skip'} for row in page['rows'] if row['errors'])
+            assert len(decisions) == masked
+            result = commit(client, file, decisions)
+            assert result.status_code == 200
+            assert result.json()['inserted'] == len(extracted.rows) - masked
+            assert result.json()['skipped'] == masked
+            first = next(row for row in extracted.rows if '*' not in row['policy_number'])
+            saved = client.get(f"/api/v1/policies/{first['policy_number']}").json()['values']
+            for field in ('policy_holder', 'fup_date', 'total_premium', 'address', 'agent_code', 'neft'):
+                assert saved[field] == first[field]
+            total += len(extracted.rows)
+            skipped += masked
+        assert total == 4476
+        assert skipped == 139
+        assert client.get('/api/v1/policies?limit=1').json()['total'] == total - skipped
 
 
 @pytest.mark.integration

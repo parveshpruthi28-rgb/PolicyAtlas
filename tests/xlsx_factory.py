@@ -5,6 +5,10 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 HEADERS = ['SNo', 'Family Code', 'Policy Holder', 'DOB', 'Mobile', 'Email', 'Address', 'Policy Number',
            'Agency Code', 'Commecement Date', 'Plan', 'Term', 'PPT', 'Sum Assured', 'Mode', 'FUP Date', 'Premium', 'Nominee']
+ABBREVIATED_HEADERS = ['id', 'PolCode', 'PolNum', 'FamCode', 'CName', 'DOC', 'DOM', 'FUP',
+                       'Plan', 'SA', 'Term', 'PPT', 'Mode', 'Prem', 'PreTax', 'Nom', 'NomRel',
+                       'Agent', 'Status', 'Add1', 'add2', 'Add3', 'PIN', 'Mob', 'Tel', 'Mail',
+                       'DOB', 'FupNew', 'FupOld', 'FullName', 'PremiumFull', 'NEFT', 'PolDOB']
 
 
 def record(number='000123456', **changes):
@@ -12,6 +16,18 @@ def record(number='000123456', **changes):
             'Mobile': '0012345678', 'Email': 'sample@example.test', 'Address': 'House 01', 'Policy Number': number,
             'Agency Code': '0007', 'Commecement Date': '15/05/2026', 'Plan': '0936', 'Term': '025', 'PPT': '015',
             'Sum Assured': '00300000', 'Mode': 'M', 'FUP Date': '15/11/2026', 'Premium': '001234.50', 'Nominee': 'Sample Nominee', **changes}
+
+
+def abbreviated_record(number='000123456', **changes):
+    return {'id': 1, 'PolCode': 'INTERNAL-KEY', 'PolNum': number, 'FamCode': 'SOURCE-FAMILY',
+            'CName': 'Sample Person', 'DOC': '15/05/2026', 'DOM': '15/05/2051', 'FUP': '15/11/2026',
+            'Plan': '0936', 'SA': '00300000', 'Term': '025', 'PPT': '015', 'Mode': 'Half-Yearly',
+            'Prem': '001234.50', 'PreTax': '9999', 'Nom': 'Sample Nominee', 'NomRel': 'Spouse',
+            'Agent': '0007', 'Status': 'Closed', 'Add1': 'House 01', 'add2': 'Example Road',
+            'Add3': 'Example City', 'PIN': '001234', 'Mob': '0012345678', 'Tel': '987654321',
+            'Mail': 'sample@example.test', 'DOB': '03-02-1980', 'FupNew': '01/01/2030',
+            'FupOld': '01/01/2020', 'FullName': 'DIFFERENT NAME', 'PremiumFull': '8888',
+            'NEFT': 'Y', 'PolDOB': '01/01/1990', **changes}
 
 
 def make_xlsx(rows=None, *, headers=None, extra_sheet=False, epoch1904=False, padded_id=False):
@@ -26,8 +42,12 @@ def make_xlsx(rows=None, *, headers=None, extra_sheet=False, epoch1904=False, pa
         for j, value in enumerate(values):
             if value == '' or value is None:
                 continue
-            cell = SubElement(row, 'c', r=f'{chr(65+j)}{i}')
-            if i >= 6 and j < len(headers) and headers[j] == 'Policy Number' and padded_id:
+            column, number = '', j + 1
+            while number:
+                number, digit = divmod(number - 1, 26)
+                column = chr(65 + digit) + column
+            cell = SubElement(row, 'c', r=f'{column}{i}')
+            if i >= 6 and j < len(headers) and headers[j] in {'Policy Number', 'PolNum'} and padded_id:
                 cell.set('s', '1')
             if isinstance(value, tuple):
                 SubElement(cell, 'f').text = value[0]

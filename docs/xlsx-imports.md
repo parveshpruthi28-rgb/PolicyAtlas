@@ -43,7 +43,49 @@ without storing a new original or creating an import. It does not execute formul
 | Premium | Both base premium and total premium |
 | Nominee | Nominee |
 | Maturity Date (optional) | Maturity date |
+| NEFT | NEFT, retained as source text |
 | SNo, Family Code, F Code, FC Code | Ignored |
+
+### Smart header recognition
+
+Standard Policy List exports and abbreviated policy-data exports use the same
+upload action. Column order, capitalization, spaces, and punctuation do not
+matter. The importer recognizes these additional exact aliases automatically:
+
+| Export heading | Policy field |
+| --- | --- |
+| PolNum | Policy number |
+| CName | Policyholder |
+| DOC | Commencement date |
+| DOM | Maturity date |
+| FUP | FUP date |
+| SA | Sum assured |
+| Prem | Both base premium and total premium |
+| Nom | Nominee |
+| Agent | Agent code |
+| Mob | Mobile |
+| Mail | Email |
+| Add1, Add2, Add3, PIN | Combined postal address, in that order |
+
+Plan, Term, PPT, Mode, DOB, and NEFT are also recognized in abbreviated exports.
+Empty address components are omitted; a populated Address column takes priority
+over the split components. Component source values remain in review provenance.
+Policy numbers, agent codes, mobile numbers, and PINs retain text leading zeros.
+
+Only recognized fields are imported. Internal IDs, PolCode, FamCode, Status,
+FullStatus, FullName, PolDOB, PreTax, PremiumFull, FupNew, FupOld, and other
+unrecognized columns are ignored. Prem and FUP are the source columns used for
+premium and FUP; the importer does not infer values from similarly named columns.
+Multiple headings for the same field (for example, Premium and Prem) are rejected
+as ambiguous. Formulas in ignored data columns are not imported or executed;
+formulas in recognized columns still require replacement with plain values.
+
+Wide exports may retain extra columns. The **2500-policy and 2 MiB limits still
+apply**: split larger exports into separate workbooks with the same headers and
+one visible policy worksheet, then upload and save each part in turn.
+Smart recognition uses parser version `policy-xlsx-v2` and needs no database
+migration. Re-upload an older or rejected workbook to create a preview with the
+current recognition rules; saved policies only change when an import is confirmed.
 
 Each new policy receives an automatically allocated FC Code. Existing FC
 assignments and family heads are preserved. Excel does not create, update, or
