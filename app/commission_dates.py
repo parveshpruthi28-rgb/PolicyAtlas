@@ -4,6 +4,7 @@ from calendar import monthrange
 
 from app.commission_parser import parse_date
 from app.models import Policy
+from app.policy_dates import parse_policy_date
 
 MODE_MONTHS = {"M": 1, "MLY": 1, "Q": 3, "QLY": 3, "H": 6, "HLY": 6, "Y": 12, "YLY": 12}
 
@@ -49,25 +50,22 @@ def commission_values(values: dict, details: dict, policy: Policy | None) -> tup
             try:
                 parse_date(adjustment)
                 date = parse_date(due)
-                year, month = divmod(date.year * 12 + date.month - 1 + months, 12)
-                month += 1
-                day = min(date.day, monthrange(year, month)[1])
-                incoming["fup_date"] = date.replace(year=year, month=month, day=day).strftime("%d/%m/%Y")
-                reason = f"Adj.Date is present: DueDt {due} + {months} month(s), using saved payment mode {mode}."
+                saved_date = parse_policy_date(policy.fup_date or "")
+                if (policy.fup_date or "").strip() and saved_date is None:
+                    reason = "Saved FUP date format is unrecognized. FUP is unchanged; correct it manually."
+                    warnings.append(reason)
+                elif saved_date is not None and saved_date >= date.date():
+                    reason = f"Saved FUP {policy.fup_date} is equal to or later than source DueDt {due}. FUP is unchanged."
+                else:
+                    year, month = divmod(date.year * 12 + date.month - 1 + months, 12)
+                    month += 1
+                    day = min(date.day, monthrange(year, month)[1])
+                    incoming["fup_date"] = date.replace(year=year, month=month, day=day).strftime("%d/%m/%Y")
+                    reason = f"Adj.Date is present: DueDt {due} + {months} month(s), using saved payment mode {mode}."
             except ValueError:
                 reason = "The commission date cannot be used to calculate FUP. FUP is unchanged."
                 warnings.append(reason)
     effective = incoming["fup_date"]
-    if policy and effective != policy.fup_date:
-        try:
-            if parse_date(effective) < parse_date(policy.fup_date):
-                warnings.append(
-                    f"Calculated FUP date {effective} is older than the saved date {policy.fup_date}. "
-                    "Applying this row will replace the saved date."
-                )
-        except ValueError:
-            if policy.fup_date:
-                warnings.append("Saved FUP date format is unrecognized; compare it before applying.")
     return incoming, warnings, {
         "source_due_date": due, "adjustment_date": adjustment, "payment_mode": mode,
         "effective_fup_date": effective, "reason": reason,

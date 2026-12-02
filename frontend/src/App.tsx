@@ -133,7 +133,7 @@ function Workspace() {
         <footer className="page-footer"><span><ShieldCheck size={14} />Your original policy values are preserved.</span><span>{overview.dataUpdatedAt ? `Updated ${timestamp(new Date(overview.dataUpdatedAt).toISOString())}` : 'PolicyAtlas · Your policy workspace'}</span></footer>
       </main>
     </div>
-    {uploading && <UploadModal documentType={uploading} onRestoreBackup={workspace?.role === 'owner' ? () => { setUploading(null); setBackingUp(true) } : undefined} onClose={() => setUploading(null)} onReview={id => { setUploading(null); setReview(id) }} notify={notify} />}
+    {uploading && <UploadModal documentType={uploading} onClose={() => setUploading(null)} onReview={id => { setUploading(null); setReview(id) }} notify={notify} />}
     {review && <ReviewModal id={review} onClose={() => setReview(null)} notify={notify} />}
     {choosingHead && <ChooseFamilyHeadModal onClose={() => setChoosingHead(false)} notify={notify} />}
     {transferring && <TransferFCCodeModal onClose={() => setTransferring(false)} notify={notify} />}

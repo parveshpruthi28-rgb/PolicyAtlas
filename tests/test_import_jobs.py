@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app import import_jobs
 from app.import_jobs import ImportSaveWorker
 from app.models import ImportSaveJob
+from tests.pdf_factory import example
 from tests.test_commission_api import apply, commission_upload, preview
 from tests.test_workspaces import accounts as accounts
 from tests.test_xlsx import upload
@@ -28,6 +29,24 @@ def wait_for_job(client, file, status="succeeded", headers=None):
             return job
         time.sleep(0.02)
     pytest.fail('Background import did not finish')
+
+
+@pytest.mark.parametrize(("saved", "expected"), [
+    ("27/08/2026", "28/09/2026"),
+    ("28/08/2026", "28/08/2026"),
+    ("29/08/2026", "29/08/2026"),
+])
+def test_background_commission_save_compares_saved_fup_to_source_due(client, saved, expected):
+    assert client.post("/api/v1/policies", json=example(mode="M", fup_date=saved)).status_code == 201
+    file = commission_upload(client)
+    row = preview(client, file)["rows"][0]
+    response = client.post(f"/api/v1/imports/{file['import_id']}/save", json={"decisions": [apply(row)]})
+    assert response.status_code == 202
+    job = wait_for_job(client, file)
+    assert job["result"]["updated"] == 1
+    policy = client.get("/api/v1/policies/000000001").json()
+    assert policy["values"]["fup_date"] == expected
+    assert policy["values"]["base_premium"] == "002283.00"
 
 
 def test_progress_visible_before_atomic_commit_and_repeated_click_does_not_duplicate(client, monkeypatch, postgres_engine):

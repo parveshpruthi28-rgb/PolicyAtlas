@@ -123,11 +123,13 @@ def test_pending_older_parser_maps_legacy_tm_to_ppt_without_modifying_raw_rows(c
         assert raw.values["term"] == "007" and raw.values["ppt"] == ""
 
 
-def test_older_fup_warning_and_unmapped_overrides_rejected(client):
+def test_later_fup_is_preserved_and_unmapped_overrides_rejected(client):
     client.post("/api/v1/policies", json={"policy_number": "000000001", "fup_date": "01/01/2027", "mobile": "000001", "mode": "M"})
     file = commission_upload(client)
     row = preview(client, file)["rows"][0]
-    assert any("older than the saved" in message for message in row["warnings"])
+    assert row["values"]["fup_date"] == "01/01/2027"
+    assert "fup_date" not in row["changes"]
+    assert "equal to or later" in row["source_details"]["fup_calculation"]["reason"]
     assert commit(client, file, [{**apply(row), "overrides": {"mobile": "CHANGED"}}]).status_code == 422
     assert client.get("/api/v1/policies/000000001").json()["values"]["mobile"] == "000001"
     # A concurrent edit invalidates the old review version and the import is atomic.

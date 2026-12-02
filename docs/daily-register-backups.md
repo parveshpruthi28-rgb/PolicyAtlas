@@ -13,8 +13,7 @@ It is still needed for accounts, import/change history and disaster recovery.
 
 Register owners can open **Import → Policy Register Backup** to see the last
 verified daily Drive backup, download a fresh ZIP, or upload a ZIP for restoration.
-**Upload Excel policy list** also offers a link to the ZIP restore flow. Ordinary
-Excel imports continue to accept `.xlsx` and use their usual import rules.
+Excel imports accept `.xlsx`; use **Policy Register Backup** for ZIP restoration.
 
 Manual downloads include the entire workspace across all agencies, searches and
 filters, including archived records. The ZIP contains:

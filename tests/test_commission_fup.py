@@ -31,7 +31,7 @@ def test_mode_intervals_are_added_to_due_date_not_adj_or_saved_fup(mode, expecte
     ("30/11/2026", "Q", "28/02/2027"), ("31/12/2026", "M", "31/01/2027"),
 ])
 def test_calendar_intervals_clamp_to_last_day_of_target_month(due, mode, expected):
-    policy = Policy(**example(mode=mode))
+    policy = Policy(**example(mode=mode, fup_date=""))
     values, _, _ = commission_values(example(fup_date=due), {"selected_adjustment_date": due}, policy)
     assert values["fup_date"] == expected
 
@@ -47,6 +47,55 @@ def test_invalid_commission_dates_preserve_saved_fup_without_normalizing(due, ad
     assert source["fup_date"] == calculation["source_due_date"] == due
     assert calculation["adjustment_date"] == adjustment
     assert any("FUP is unchanged" in warning for warning in warnings)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("saved", "expected"), [
+    ("", "28/09/2026"), (" \t", "28/09/2026"),
+    ("27/08/2026", "28/09/2026"), ("31/12/2025", "28/09/2026"),
+    ("28/08/2026", "28/08/2026"), ("29/08/2026", "29/08/2026"),
+    ("28/09/2026", "28/09/2026"), ("01/01/2027", "01/01/2027"),
+    ("2026-08-28", "2026-08-28"), ("2026-08-27", "28/09/2026"),
+    ("N/A", "N/A"), ("31/09/2025", "31/09/2025"),
+])
+def test_commission_fup_only_updates_when_saved_date_is_before_source_due(client, saved, expected):
+    assert client.post("/api/v1/policies", json=example(mode="M", fup_date=saved)).status_code == 201
+    file = commission_upload(client)
+    row = preview(client, file)["rows"][0]
+    assert row["values"]["fup_date"] == expected
+    assert ("fup_date" in row["changes"]) == (saved != expected)
+    calculation = row["source_details"]["fup_calculation"]
+    assert calculation["source_due_date"] == "28/08/2026"
+    assert calculation["effective_fup_date"] == expected
+    if saved in {"N/A", "31/09/2025"}:
+        assert any("correct it manually" in message for message in row["warnings"])
+    elif saved == expected:
+        assert "equal to or later" in calculation["reason"]
+    assert commit(client, file, [apply(row)]).json()["updated"] == 1
+    policy = client.get("/api/v1/policies/000000001").json()
+    assert policy["values"]["fup_date"] == expected
+    assert policy["values"]["policy_holder"] == "SAMPLE PERSON"
+    assert policy["values"]["base_premium"] == "002283.00"
+    history = client.get("/api/v1/policies/000000001/history").json()["items"][0]
+    assert history["action"] == "commission_update"
+    assert history["after"]["fup_date"] == expected
+
+
+@pytest.mark.integration
+def test_commission_fup_change_after_preview_requires_refresh_and_preserves_later_date(client):
+    client.post("/api/v1/policies", json=example(mode="M", fup_date="01/01/2026"))
+    file = commission_upload(client)
+    row = preview(client, file)["rows"][0]
+    assert row["values"]["fup_date"] == "28/09/2026"
+    assert client.patch("/api/v1/policies/000000001", json={
+        "expected_version": 1, "values": {"fup_date": "29/08/2026"},
+    }).status_code == 200
+    assert commit(client, file, [apply(row)]).status_code == 409
+    refreshed = preview(client, file)["rows"][0]
+    assert refreshed["values"]["fup_date"] == "29/08/2026"
+    assert "fup_date" not in refreshed["changes"]
+    assert commit(client, file, [apply(refreshed)]).status_code == 200
+    assert client.get("/api/v1/policies/000000001").json()["values"]["fup_date"] == "29/08/2026"
 
 
 @pytest.mark.integration
@@ -240,7 +289,7 @@ def test_missing_or_unsupported_mode_never_copies_due_date_into_existing_fup(cli
 
 
 @pytest.mark.integration
-def test_commission_first_then_fpr_then_commission_calculates_using_filled_mode(client):
+def test_commission_after_fpr_keeps_equal_due_then_advances_for_later_due(client):
     from tests.fpr_factory import make_fpr
     from tests.test_fpr import upload_fpr
 
@@ -255,8 +304,12 @@ def test_commission_first_then_fpr_then_commission_calculates_using_filled_mode(
     assert filled["values"]["mode"] == "M" and filled["values"]["fup_date"] == "15/11/2026"
     later = commission_upload(client, [commission_row("000123456", due="15/11/2026", adjustment="20/11/2026")])
     row = preview(client, later)["rows"][0]
-    assert row["values"]["fup_date"] == "15/12/2026"
+    assert row["values"]["fup_date"] == "15/11/2026"
     assert commit(client, later, [apply(row)]).status_code == 200
+    next_bill = commission_upload(client, [commission_row("000123456", due="15/12/2026", adjustment="20/12/2026")])
+    row = preview(client, next_bill)["rows"][0]
+    assert row["values"]["fup_date"] == "15/01/2027"
+    assert commit(client, next_bill, [apply(row)]).status_code == 200
     saved = client.get("/api/v1/policies/000123456").json()
-    assert saved["values"]["fup_date"] == "15/12/2026"
+    assert saved["values"]["fup_date"] == "15/01/2027"
     assert saved["fc_code"] == created["fc_code"]

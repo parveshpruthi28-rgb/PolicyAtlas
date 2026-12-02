@@ -52,8 +52,15 @@ update it under the existing NB rules.
   the saved mode and the adjustment rule below.
 - **Existing policy, blank Adj.Date:** retain the saved FUP date. Other mapped
   commission fields can still update.
-- **Existing policy, Adj.Date present:** add the interval below to DueDt, using
-  the policy's saved payment mode. Adj.Date is a gate, not the calculation base.
+- **Existing policy, saved FUP equal to or later than DueDt:** retain the saved
+  FUP, even when DueDt plus the payment interval would be later. Compare actual
+  calendar dates against the selected source DueDt, before adding an interval.
+  Other mapped commission fields can still update.
+- **Existing policy, saved FUP earlier than DueDt or blank, Adj.Date present:**
+  add the interval below to DueDt, using the policy's saved payment mode.
+  Adj.Date is a gate, not the calculation base.
+- **Existing policy, nonblank invalid saved FUP:** retain FUP and show a warning
+  to correct it manually, as with FPR updates.
 - **Existing policy, missing/unsupported mode:** retain FUP and show a warning.
   Single-premium and unrecognized modes have no inferred interval.
 
@@ -108,8 +115,7 @@ explicit apply/skip decision. The review dialog shows every mapped source row,
 page/serial, and the selected row, so the choice can be inspected. An apply
 decision accepts the displayed selected candidate; skip leaves the policy alone.
 
-An existing policy's older calculated FUP date is highlighted for review. Applying
-the row explicitly accepts that date. Archived policies must be restored
+An apply decision cannot bypass the saved-FUP comparison. Archived policies must be restored
 separately or skipped. Current record versions are checked during commit, so an
 edit made after preview requires refreshing and reviewing again.
 

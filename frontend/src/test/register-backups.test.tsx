@@ -12,14 +12,16 @@ let restoreBody: FormData | undefined
 let previewBody: FormData | undefined
 let restoreError: boolean
 let fetchMock: ReturnType<typeof vi.fn>
+let backupStatus: { last_attempt_at: string | null; last_success_at: string | null; status: string | null; error_message: string | null }
 beforeEach(() => {
   previewResult = { ...reviewed }; restoreBody = undefined; previewBody = undefined; restoreError = false
+  backupStatus = { last_attempt_at: null, last_success_at: null, status: null, error_message: null }
   fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
     const path = new URL(input, 'http://localhost').pathname
     if (path.endsWith('/workspaces')) return response({ items: [{ id: 'own-register', name: 'My register', role: 'owner' }] })
     if (path.endsWith('/agent-codes')) return response({ items: [], has_unassigned: false })
     if (path.endsWith('/policies') || path.endsWith('/uploaded-files')) return response({ total: 0, items: [] })
-    if (path.endsWith('/register-backups/status')) return response({ last_attempt_at: null, last_success_at: null, status: null, error_message: null })
+    if (path.endsWith('/register-backups/status')) return response(backupStatus)
     if (path.endsWith('/register-backups/download')) return new Response('zip bytes', { headers: { 'Content-Type': 'application/zip' } })
     if (path.endsWith('/register-backups/preview')) { previewBody = init.body as FormData; return response(previewResult) }
     if (path.endsWith('/register-backups/restore')) { restoreBody = init.body as FormData; return restoreError ? response({ detail: 'Register changed. Review again.' }, 409) : response({ restored_policies: 12, restored_family_heads: 3 }) }
@@ -37,14 +39,15 @@ async function openBackups() {
 }
 async function reviewBackup(user: ReturnType<typeof userEvent.setup>, modal: ReturnType<typeof within>) {
   await user.upload(modal.getByLabelText('Choose backup ZIP'), new File(['backup bytes'], 'daily.zip', { type: 'application/zip' }))
+  expect(modal.getByText('daily.zip')).toBeVisible()
   await user.click(modal.getByRole('button', { name: 'Review backup' }))
   await modal.findByLabelText('Restore preview')
 }
 
 it('requires preview and confirmation, restores the same ZIP, and refreshes the register', async () => {
   const { user, modal } = await openBackups()
-  expect(modal.getByRole('button', { name: 'Restore policy register' })).toBeDisabled()
-  await modal.findByText('No successful scheduled backup recorded yet.')
+  expect(modal.queryByRole('button', { name: 'Restore policy register' })).not.toBeInTheDocument()
+  await modal.findByText('No scheduled backup yet.')
   await reviewBackup(user, modal)
   expect(modal.getByText('12 policies')).toBeVisible()
   expect(modal.getByText(/2 archived · 3 chosen family heads/)).toBeVisible()
@@ -60,6 +63,16 @@ it('requires preview and confirmation, restores the same ZIP, and refreshes the 
   const request = fetchMock.mock.calls.find(([path]) => path.endsWith('/register-backups/restore'))!
   expect((request[1].headers as Headers).get('X-Workspace-ID')).toBe('own-register')
   await waitFor(() => expect(fetchMock.mock.calls.filter(([path]) => path.includes('/policies?')).length).toBeGreaterThan(2))
+})
+
+it('keeps the last successful backup visible while a scheduled backup is still running', async () => {
+  backupStatus = { last_success_at: '2026-12-01T11:41:00Z', last_attempt_at: '2026-12-02T11:41:00Z', status: 'running', error_message: null }
+  const { modal } = await openBackups()
+  const scheduled = within(modal.getByRole('region', { name: 'Scheduled backup status' }))
+  expect(await scheduled.findByText('In progress')).toBeVisible()
+  expect(scheduled.getByText(/1 Dec 2026/)).toBeVisible()
+  expect(scheduled.queryByText('Saved')).not.toBeInTheDocument()
+  expect(modal.getByRole('button', { name: 'Download policy backup (.zip)' })).toBeEnabled()
 })
 
 it('defaults to renumbering and lets users explicitly keep saved codes with fresh acknowledgement', async () => {
@@ -121,7 +134,7 @@ it('requires fresh acknowledgement when replacement is toggled or another backup
   expect(modal.getByRole('checkbox', { name: /I understand/ })).not.toBeChecked()
   await user.upload(modal.getByLabelText('Choose backup ZIP'), new File(['other'], 'other.zip'))
   expect(modal.queryByRole('checkbox')).not.toBeInTheDocument()
-  expect(modal.getByRole('button', { name: 'Restore policy register' })).toBeDisabled()
+  expect(modal.queryByRole('button', { name: 'Restore policy register' })).not.toBeInTheDocument()
   expect(restoreBody).toBeUndefined()
 })
 
@@ -147,7 +160,7 @@ it('invalidates the preview when another file is selected and rejects oversized 
   await user.click(modal.getByRole('checkbox', { name: /^Restore all/ }))
   await user.upload(modal.getByLabelText('Choose backup ZIP'), new File(['other'], 'other.zip'))
   expect(modal.queryByLabelText('Restore preview')).not.toBeInTheDocument()
-  expect(modal.getByRole('button', { name: 'Restore policy register' })).toBeDisabled()
+  expect(modal.queryByRole('button', { name: 'Restore policy register' })).not.toBeInTheDocument()
   await user.upload(modal.getByLabelText('Choose backup ZIP'), new File([new Uint8Array(16 * 1024 * 1024 + 1)], 'large.zip'))
   expect(modal.getByRole('alert')).toHaveTextContent('16 MB or smaller')
   expect(modal.getByRole('button', { name: 'Review backup' })).toBeDisabled()
@@ -164,11 +177,15 @@ it('downloads a ZIP through the authenticated endpoint', async () => {
   click.mockRestore()
 })
 
-it('offers the ZIP restore flow from the Excel upload action', async () => {
+it('opens ZIP restore from Import separately from Excel upload', async () => {
   const { user, modal } = await openBackups()
   await user.click(modal.getByRole('button', { name: 'Close' }))
   await chooseMenuItem(user, 'Import options', 'Excel Policy Import')
-  await user.click(await screen.findByRole('button', { name: 'Restore policy register backup' }))
+  const excel = within(await screen.findByRole('dialog', { name: 'Upload Excel policy list' }))
+  expect(excel.queryByText('Have a PolicyAtlas backup ZIP?')).not.toBeInTheDocument()
+  expect(excel.queryByRole('button', { name: 'Restore policy register backup' })).not.toBeInTheDocument()
+  await user.click(excel.getByRole('button', { name: 'Cancel' }))
+  await chooseMenuItem(user, 'Import options', 'Policy Register Backup')
   expect(await screen.findByRole('dialog', { name: 'Policy register backups' })).toBeVisible()
   expect(screen.queryByRole('dialog', { name: 'Upload Excel policy list' })).not.toBeInTheDocument()
 })
