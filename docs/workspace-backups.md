@@ -18,7 +18,7 @@ Each listed user must also be in `ALLOWED_USER_IDS`. Redeploy/restart the backen
 after changing its environment. Editing a local `.env.production` does not change
 the hosted backend's environment. The default empty list disables access to this
 endpoint for everyone. The existing register owner is not automatically an
-administrator. For local development only, use `["local-developer"]` and the
+backup administrator. Account approval administration is separate. For local development only, use `["local-developer"]` and the
 normal development bearer token.
 
 The endpoint requires the administrator's normal signed-in bearer token. Ordinary

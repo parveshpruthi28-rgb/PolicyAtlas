@@ -1,3 +1,4 @@
+import { activeAccount } from './accountFixture'
 import { chooseMenuItem } from './menu'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -18,6 +19,7 @@ beforeEach(() => {
   review = structuredClone(original); failure = 0; submitted = []
   fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
     const url = new URL(input, 'http://localhost')
+    if (url.pathname.endsWith('/account')) return response(activeAccount)
     if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
     if (url.pathname.endsWith('/policy-deposits/candidates')) return response({ total: 1, items: [{ policy_number: '000123', policy_holder: 'Asha Sample' }] })
     if (url.pathname.endsWith('/policy-deposits/000123/preview')) {

@@ -112,7 +112,7 @@ def source_database(empty_database):
         connection.execute(text("INSERT INTO extra.future_settings VALUES (1, 'future data')"))
     with Session(engine) as session:
         session.add_all([Workspace(id=first, name="Alice"), Workspace(id=second, name="Bob"),
-                         UserProfile(id=alice), UserProfile(id=bob)])
+                         UserProfile(id=alice, status="active"), UserProfile(id=bob, status="active")])
         session.flush()
         session.add_all([Membership(workspace_id=first, user_id=alice, role="owner"),
                          Membership(workspace_id=second, user_id=bob, role="owner")])

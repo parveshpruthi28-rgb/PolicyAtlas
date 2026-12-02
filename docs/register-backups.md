@@ -83,7 +83,7 @@ Set the encryption secret without displaying it:
 gh secret set BACKUP_ENCRYPTION_KEY < .backup-secrets/database-backup.key
 ```
 
-`BACKUP_APP_CONFIG_JSON` accepts only `ALLOWED_USER_IDS`,
+`BACKUP_APP_CONFIG_JSON` accepts only `ALLOWED_USER_IDS`, `ACCOUNT_ADMIN_USER_IDS`,
 `LEGACY_REGISTER_OWNER_ID`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET`, and
 `AUTH_MODE`. It must not contain database passwords, API keys, or SMTP credentials.
 For example, use the actual UUIDs in a private JSON file:

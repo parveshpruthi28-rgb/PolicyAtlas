@@ -1,3 +1,4 @@
+import { activeAccount } from './accountFixture'
 import { chooseMenuItem } from './menu'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -17,6 +18,7 @@ beforeEach(() => {
   submitted = undefined; fail = false
   fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
     const url = new URL(input, 'http://localhost')
+    if (url.pathname.endsWith('/account')) return response(activeAccount)
     if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
     if (url.pathname.endsWith('/fc-code-transfers') && init.method === 'POST') {
       submitted = JSON.parse(init.body as string)

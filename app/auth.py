@@ -4,6 +4,9 @@ from functools import lru_cache
 import jwt
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
+
+from app.models import UserProfile
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -13,7 +16,7 @@ def jwks_client(url: str):
     return jwt.PyJWKClient(url, timeout=10, cache_jwk_set=True)
 
 
-def current_user(
+def authenticated_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
 ) -> str:
@@ -47,6 +50,18 @@ def current_user(
     except jwt.PyJWTError as exc:
         raise HTTPException(401, "Invalid or expired login token") from exc
     user_id = claims["sub"]
-    if user_id not in settings.allowed_user_ids:
+    if not isinstance(user_id, str) or not user_id or len(user_id) > 200 or claims.get("is_anonymous"):
+        raise HTTPException(401, "A registered account is required")
+    request.state.auth_claims = claims
+    request.state.auth_token = token
+    return user_id
+
+
+def current_user(request: Request, user_id: str = Depends(authenticated_user)) -> str:
+    if request.app.state.settings.auth_mode == "development":
+        return user_id
+    with request.app.state.session_factory() as session:
+        status = session.scalar(select(UserProfile.status).where(UserProfile.id == user_id))
+    if status != "active" and not (status is None and user_id in request.app.state.settings.allowed_user_ids):
         raise HTTPException(403, "This account is not approved for PolicyAtlas")
     return user_id

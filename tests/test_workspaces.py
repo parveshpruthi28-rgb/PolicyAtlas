@@ -271,8 +271,9 @@ def test_existing_workspace_reads_do_not_write_or_lock(client, accounts, postgre
     finally:
         event.remove(postgres_engine, "before_cursor_execute", capture)
     assert response.status_code == 200
-    assert len(statements) == 1, statements
-    assert statements[0].startswith("SELECT") and "FOR UPDATE" not in statements[0]
+    # Check approval and membership on every request without taking write locks.
+    assert len(statements) == 2, statements
+    assert all(statement.startswith("SELECT") and "FOR UPDATE" not in statement for statement in statements)
 
 
 @pytest.mark.parametrize("actor", ["alice", "bob"])

@@ -23,8 +23,10 @@ setup and verification. Your existing local `.env` remains the local configurati
    password. Confirm their emails (or use the dashboard's email confirmation
    option when creating them). Copy the two user UUIDs for `ALLOWED_USER_IDS`.
    Manage account creation/password entry in Supabase yourself.
-7. Disable public sign-ups in Supabase Auth if only these two people should have
-   accounts. The backend also rejects users outside its explicit allowlist.
+7. For self-service registration, enable sign-ups and email confirmation, configure
+   custom SMTP, and set your frontend redirect URLs. New users need approval from
+   the existing register owner before accessing a register. Keep sign-ups disabled
+   if you want to create every account yourself. See [user approvals](user-registration.md).
 
 References: [connection strings](https://supabase.com/docs/guides/database/connecting-to-postgres),
 [API keys](https://supabase.com/docs/guides/api/api-keys),

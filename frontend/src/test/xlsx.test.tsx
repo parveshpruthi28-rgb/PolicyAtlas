@@ -1,3 +1,4 @@
+import { activeAccount } from './accountFixture'
 import { chooseMenuItem } from './menu'
 import { completedSave } from './saveJob'
 import { render, screen, waitFor, within } from '@testing-library/react'
@@ -21,6 +22,7 @@ beforeEach(() => {
   fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
     const url = new URL(input, 'http://localhost')
     if (url.pathname.endsWith('/save') && init.method !== 'POST') return response(null)
+    if (url.pathname.endsWith('/account')) return response(activeAccount)
     if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'private-workspace', name: 'Register', role: 'owner' }] })
     if (url.pathname.endsWith('/agent-codes')) return response({ items: [], has_unassigned: false })
     if (url.pathname.endsWith('/policies')) return response({ total: committed ? 1 : 0, items: committed ? [saved] : [] })

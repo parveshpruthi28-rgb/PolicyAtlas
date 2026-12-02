@@ -48,6 +48,9 @@ function Login({ error: initialError, recovery, onLogin, onRecovered }: {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
+  const [fullName, setFullName] = useState('')
+  const [signup, setSignup] = useState(false)
+  const [verificationEmail, setVerificationEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(initialError)
   const [notice, setNotice] = useState('')
@@ -62,6 +65,13 @@ function Login({ error: initialError, recovery, onLogin, onRecovered }: {
         if (password !== repeat) throw new Error('Passwords do not match.')
         const { error } = await supabase.auth.updateUser({ password }); if (error) throw error
         onRecovered()
+      } else if (signup) {
+        if (!fullName.trim()) throw new Error('Enter your full name.')
+        if (password !== repeat) throw new Error('Passwords do not match.')
+        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName.trim() }, emailRedirectTo: window.location.origin } })
+        if (error) throw error
+        if (data.session) onLogin(data.session.access_token, email, data.session.user.id)
+        else { setVerificationEmail(email); setNotice('Check your email to confirm your account, then sign in. Your access request will be sent for approval.'); setSignup(false); setPassword(''); setRepeat('') }
       } else if (reset) {
         const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin })
         if (error) throw error
@@ -76,17 +86,22 @@ function Login({ error: initialError, recovery, onLogin, onRecovered }: {
   return <div className="login-layout">
     <aside className="login-story"><Brand /><div className="story-content"><span className="eyebrow">A LITTLE CLARITY. EVERY DAY.</span><h1>Every policy.<br />One clear view.</h1><p>A quieter way to manage your policies,<br className="desktop-only" /> paperwork, and everything in between.</p><div className="story-orbit"><ShieldCheck size={68} strokeWidth={1} /><span className="orbit-label orbit-one">Organized records</span><span className="orbit-label orbit-two">Original documents</span><span className="orbit-label orbit-three">Peace of mind</span></div></div><span className="story-footer">Your records, thoughtfully organized.</span></aside>
     <main className="login-main"><div className="login-form"><span className="login-icon"><KeyRound size={25} /></span><span className="eyebrow">WELCOME TO POLICYATLAS</span>
-      <h2>{recovery ? 'Choose your password' : reset ? 'Reset your password' : 'Your workspace awaits.'}</h2>
-      <p>{localAuth ? 'Connect to your local development backend.' : recovery ? 'Set a new password for your PolicyAtlas account.' : reset ? 'We’ll email you a link to set a new password.' : 'Sign in to pick up where you left off.'}</p>
+      <h2>{recovery ? 'Choose your password' : signup ? 'Create your account.' : reset ? 'Reset your password' : 'Your workspace awaits.'}</h2>
+      <p>{localAuth ? 'Connect to your local development backend.' : recovery ? 'Set a new password for your PolicyAtlas account.' : signup ? 'A private policy register, ready after email verification and approval.' : reset ? 'We’ll email you a link to set a new password.' : 'Sign in to pick up where you left off.'}</p>
       {!configured && <div className="setup-notice"><strong>One small setup step</strong><p>Configure the public Supabase URL and publishable key in the frontend environment settings. See <code>docs/frontend.md</code> for instructions.</p></div>}
       <form onSubmit={submit}>
+        {signup && !localAuth && <label className="field">Full name<input autoComplete="name" required maxLength={200} value={fullName} onChange={e => setFullName(e.target.value)} /></label>}
         {!localAuth && !recovery && <label className="field">Email address<input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label>}
-        {(!reset || localAuth) && <label className="field">{localAuth ? 'Local development token' : recovery ? 'New password' : 'Password'}<input type="password" autoComplete={recovery ? 'new-password' : 'current-password'} minLength={recovery ? 8 : 1} required value={password} onChange={e => setPassword(e.target.value)} placeholder={localAuth ? 'Enter the token from your local .env' : 'Enter your password'} /></label>}
-        {recovery && <label className="field">Confirm password<input type="password" autoComplete="new-password" minLength={8} required value={repeat} onChange={e => setRepeat(e.target.value)} /></label>}
+        {(!reset || localAuth) && <label className="field">{localAuth ? 'Local development token' : recovery ? 'New password' : 'Password'}<input type="password" autoComplete={recovery || signup ? 'new-password' : 'current-password'} minLength={recovery || signup ? 8 : 1} required value={password} onChange={e => setPassword(e.target.value)} placeholder={localAuth ? 'Enter the token from your local .env' : 'Enter your password'} /></label>}
+        {(recovery || signup) && <label className="field">Confirm password<input type="password" autoComplete="new-password" minLength={8} required value={repeat} onChange={e => setRepeat(e.target.value)} /></label>}
         {!!error && <ErrorNotice error={error} />}{notice && <p className="success-notice" role="status">{notice}</p>}
-        <button className="button button-primary login-submit" disabled={busy || !configured}>{busy ? 'Please wait…' : recovery ? 'Save password' : reset ? 'Send reset link' : 'Sign in to workspace'}<ArrowRight size={17} /></button>
+        <button className="button button-primary login-submit" disabled={busy || !configured}>{busy ? 'Please wait…' : recovery ? 'Save password' : signup ? 'Create account' : reset ? 'Send reset link' : 'Sign in to workspace'}<ArrowRight size={17} /></button>
       </form>
-      {!localAuth && !recovery && <button className="text-button reset-link" onClick={() => { setReset(!reset); setError(null) }}>{reset ? 'Back to sign in' : 'Forgot your password?'}</button>}
+      {!localAuth && !recovery && <div className="login-links">{!signup && <button disabled={busy} className="text-button reset-link" onClick={() => { setReset(!reset); setError(null); setNotice('') }}>{reset ? 'Back to sign in' : 'Forgot your password?'}</button>}<button disabled={busy} className="text-button reset-link" onClick={() => { setSignup(!signup); setReset(false); setError(null); setNotice(''); setPassword(''); setRepeat('') }}>{signup ? 'Already have an account? Sign in' : 'New here? Create an account'}</button></div>}
+      {verificationEmail && !signup && <button disabled={busy} className="text-button reset-link" onClick={async () => {
+        setBusy(true); setError(null)
+        try { const result = await supabase!.auth.resend({ type: 'signup', email: verificationEmail, options: { emailRedirectTo: window.location.origin } }); if (result.error) throw result.error; setNotice('Confirmation email requested. Please check your inbox.') } catch (e) { setError(e) } finally { setBusy(false) }
+      }}>Resend confirmation email</button>}
       <p className="login-footnote"><ShieldCheck size={15} />A private workspace for approved accounts.</p>
     </div></main>
   </div>

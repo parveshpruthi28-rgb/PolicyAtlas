@@ -11,7 +11,7 @@ import json
 import os
 import sys
 import zipfile
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
@@ -48,7 +48,7 @@ def backup_admin(request: Request, actor: Annotated[str, Depends(current_user)])
 
 
 def json_value(value):
-    if isinstance(value, datetime):
+    if isinstance(value, (date, datetime)):
         return value.isoformat()
     raise TypeError("Unsupported backup value")
 
@@ -191,6 +191,8 @@ def read_workspace_backup(path, key):
                     continue
                 info = manifest["tables"][name]
                 columns = list(table.c.keys())
+                if name == "user_profiles" and manifest.get("migration_heads") in [[f"{n:04d}"] for n in range(4, 15)]:
+                    columns = ["id", "created_at"]
                 if name == "policy_metadata" and manifest.get("migration_heads") in [["0004"], ["0005"]]:
                     columns.remove("manual_status")
                 if manifest.get("migration_heads") in [["0004"], ["0005"], ["0006"]]:

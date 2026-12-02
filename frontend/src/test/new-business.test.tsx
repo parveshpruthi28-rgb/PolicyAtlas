@@ -1,3 +1,4 @@
+import { activeAccount } from './accountFixture'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -20,6 +21,7 @@ beforeEach(() => {
   businessResponse = () => response({ total: 60, unavailable_commencement_count: 1, items: [record] })
   fetchMock = vi.fn(async (input: string) => {
     const url = new URL(input, 'http://localhost')
+    if (url.pathname.endsWith('/account')) return response(activeAccount)
     if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
     if (url.pathname.endsWith('/new-business')) return businessResponse()
     if (url.pathname.endsWith('/agent-codes')) return response({ items: ['0007', 'B02'], has_unassigned: true })

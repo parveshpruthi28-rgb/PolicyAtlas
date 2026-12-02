@@ -54,7 +54,8 @@ def test_storage_rejects_path_traversal(tmp_path):
         storage.put("../outside.pdf", b"data")
 
 
-def test_supabase_auth_validation_without_network():
+@pytest.mark.integration
+def test_supabase_auth_validation_without_network(postgres_engine):
     secret = "test-jwt-secret-at-least-32-bytes-long"
     settings = Settings(
         _env_file=None,
@@ -63,14 +64,14 @@ def test_supabase_auth_validation_without_network():
         supabase_url="https://example.supabase.co",
         supabase_jwt_secret=secret,
     )
-    app = create_app(settings)
+    app = create_app(settings, engine=postgres_engine)
     claims = {
         "sub": "approved",
         "exp": int(time.time()) + 300,
         "aud": "authenticated",
         "iss": "https://example.supabase.co/auth/v1",
     }
-    # Exercise authentication directly without needing a database or live account.
+    # Verify signed tokens and application approval without a live Supabase account.
     from fastapi import Depends
 
     from app.auth import current_user

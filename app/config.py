@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     supabase_storage_bucket: str = "policy-pdfs"
     supabase_jwt_secret: SecretStr = SecretStr("")
     allowed_user_ids: list[str] = []
+    account_admin_user_ids: list[str] = []
     api_docs_username: str = "admin"
     api_docs_password: SecretStr = SecretStr("")
     backup_admin_user_ids: list[str] = []
@@ -78,6 +79,10 @@ class Settings(BaseSettings):
             raise ValueError("ALLOWED_USER_IDS must be distinct")
         if self.legacy_register_owner_id and self.legacy_register_owner_id not in self.allowed_user_ids:
             raise ValueError("LEGACY_REGISTER_OWNER_ID must be an approved user ID")
+        if len(set(self.account_admin_user_ids)) != len(self.account_admin_user_ids):
+            raise ValueError("ACCOUNT_ADMIN_USER_IDS must be distinct")
+        if self.auth_mode == "supabase" and set(self.account_admin_user_ids) - set(self.allowed_user_ids):
+            raise ValueError("ACCOUNT_ADMIN_USER_IDS must contain only bootstrap approved user IDs")
         if len(set(self.backup_admin_user_ids)) != len(self.backup_admin_user_ids):
             raise ValueError("BACKUP_ADMIN_USER_IDS must be distinct")
         if self.auth_mode == "supabase" and set(self.backup_admin_user_ids) - set(self.allowed_user_ids):

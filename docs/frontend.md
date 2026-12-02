@@ -37,7 +37,8 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_YOUR_PUBLIC_KEY
 Add `http://127.0.0.1:5173` to the hosted backend's `CORS_ORIGINS` JSON list.
 Restart Vite after changing environment settings. Use an approved **app user**
 under Supabase Authentication > Users, not dashboard account credentials.
-Accounts must be confirmed and their UUIDs must be in the backend allowlist.
+Accounts must be confirmed and approved. Initial accounts use the backend
+allowlist; new signups are approved through **User approvals**.
 
 ## Included workflows
 
@@ -113,7 +114,8 @@ Apply migration `0002` locally before using the new frontend; see
   downloads, and reopening unfinished imports. File filters require deploying
   the accompanying backend change too.
 - Supabase email/password login, automatic session refresh, logout, and password
-  recovery. Supabase email delivery/rate limits apply. No public sign-up screen.
+  recovery and email-verified signup with administrator approval. Supabase email
+  delivery/rate limits apply. See [registration and approvals](user-registration.md).
 
 All policy fields use text inputs, including dates and monetary amounts. "Active
 records" means unarchived records, not a determination of insurance coverage.

@@ -62,7 +62,7 @@ def initialize_workspaces(factory, settings):
             return
         owner = legacy_register_owner(settings)
         session.execute(
-            insert(UserProfile).values(id=owner, created_at=now()).on_conflict_do_nothing()
+            insert(UserProfile).values(id=owner, created_at=now(), status="active").on_conflict_do_nothing()
         )
         session.add(Membership(workspace_id=workspace.id, user_id=owner, role="owner"))
         workspace.initialized = True
@@ -76,7 +76,7 @@ def ensure_personal_workspace(factory, settings, actor):
         return workspace_id
     with factory.begin() as session:
         session.execute(
-            insert(UserProfile).values(id=actor, created_at=now()).on_conflict_do_nothing()
+            insert(UserProfile).values(id=actor, created_at=now(), status="active").on_conflict_do_nothing()
         )
         session.scalar(select(UserProfile).where(UserProfile.id == actor).with_for_update())
         if session.get(Workspace, workspace_id) is None:

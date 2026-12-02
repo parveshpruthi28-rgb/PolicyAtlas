@@ -2,7 +2,7 @@ import hashlib
 import io
 import json
 import zipfile
-from datetime import datetime
+from datetime import date, datetime
 from uuid import uuid4
 
 import pytest
@@ -60,6 +60,25 @@ def remove_columns(files, manifest, name, columns):
     files[info["path"]] = data
     info["bytes"] = len(data)
     info["sha256"] = hashlib.sha256(data).hexdigest()
+
+
+def test_scoped_backup_preserves_profile_details_and_approval(client, accounts, administrator, key, postgres_engine, tmp_path):
+    with Session(postgres_engine) as session:
+        profile = session.get(UserProfile, "bob")
+        profile.full_name = "Bob Sample"
+        profile.email = "bob@example.test"
+        profile.mobile = "0001234567"
+        profile.date_of_birth = date(1990, 1, 2)
+        profile.agency_name = "Sample Agency"
+        profile.reviewed_by = "alice"
+        session.commit()
+    response = client.post(ENDPOINT, headers=administrator, json=payload(key, user_id="bob"))
+    _, _, records = read_response(response, key, tmp_path)
+    profile = records["user_profiles"][0]
+    assert profile["full_name"] == "Bob Sample"
+    assert profile["mobile"] == "0001234567"
+    assert profile["date_of_birth"] == "1990-01-02"
+    assert profile["status"] == "active" and profile["reviewed_by"] == "alice"
 
 
 def test_admin_can_export_other_workspace_with_all_application_records(client, accounts, administrator, key, postgres_engine, tmp_path):
@@ -168,6 +187,7 @@ def test_checker_accepts_missing_family_heads_only_for_pre_feature_archives(clie
     files.pop("data/family_heads.jsonl")
     if old_archive:
         manifest["migration_heads"] = ["0004"]
+        remove_columns(files, manifest, "user_profiles", [name for name in manifest["tables"]["user_profiles"]["columns"] if name not in {"id", "created_at"}])
         manifest["tables"].pop("import_save_jobs")
         files.pop("data/import_save_jobs.jsonl")
         manifest["tables"].pop("register_backup_states")
@@ -198,6 +218,7 @@ def test_scoped_metadata_status_column_is_optional_only_in_older_archives(client
         files = {name: archive.read(name) for name in archive.namelist()}
     manifest = json.loads(files["manifest.json"])
     manifest["migration_heads"] = [head]
+    remove_columns(files, manifest, "user_profiles", [name for name in manifest["tables"]["user_profiles"]["columns"] if name not in {"id", "created_at"}])
     manifest["tables"].pop("import_save_jobs")
     files.pop("data/import_save_jobs.jsonl")
     manifest["tables"].pop("register_backup_states")
@@ -252,6 +273,7 @@ def test_fc_code_columns_are_optional_only_in_pre_fc_archives(client, accounts, 
         files = {name: archive.read(name) for name in archive.namelist()}
     manifest = json.loads(files["manifest.json"])
     manifest["migration_heads"] = [head]
+    remove_columns(files, manifest, "user_profiles", [name for name in manifest["tables"]["user_profiles"]["columns"] if name not in {"id", "created_at"}])
     manifest["tables"].pop("import_save_jobs")
     files.pop("data/import_save_jobs.jsonl")
     manifest["tables"].pop("register_backup_states")

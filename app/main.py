@@ -25,6 +25,7 @@ from starlette.formparsers import MultiPartException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import policy_status
+from app.accounts import register_account_routes
 from app.agencies import agency_predicate
 from app.api_docs import register_api_docs
 from app.auth import current_user
@@ -196,6 +197,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
             return JSONResponse({"detail": exc.detail}, status_code=413)
         return await http_exception_handler(request, exc)
 
+    register_account_routes(application)
     register_workspace_routes(application)
     register_backup_routes(application)
     register_policy_backup_routes(application)

@@ -21,6 +21,8 @@ import DeleteDataModal, { type DeleteDataKind } from './components/DeleteDataMod
 import RegisterBackupModal from './components/RegisterBackupModal'
 import ActionMenu, { type ActionMenuItem } from './components/ActionMenu'
 import { WorkspaceGate, useWorkspace } from './workspaces'
+import { AccountGate, ProfileModal, useAccount } from './accounts'
+import UserApprovalsModal from './components/UserApprovalsModal'
 
 const pageDetails = {
   policies: { label: 'Policies', title: 'Your policy workspace', description: 'Every policy in place. Every detail within reach.' },
@@ -31,9 +33,10 @@ const pageDetails = {
   files: { label: 'Uploaded files', title: 'Your document library', description: 'Every upload, its original document, and what happened next.' },
 }
 
-export default function App() { return <AuthGate><WorkspaceGate><Workspace /></WorkspaceGate></AuthGate> }
+export default function App() { return <AuthGate><AccountGate><WorkspaceGate><Workspace /></WorkspaceGate></AccountGate></AuthGate> }
 function Workspace() {
   const { token, email, signOut } = useAuth()
+  const { account } = useAccount()
   const { canWrite, workspace } = useWorkspace()
   const cache = useQueryClient()
   const [page, setPage] = useState<keyof typeof pageDetails>('policies')
@@ -45,6 +48,8 @@ function Workspace() {
   const [choosingHead, setChoosingHead] = useState(false)
   const [depositing, setDepositing] = useState(false)
   const [backingUp, setBackingUp] = useState(false)
+  const [approvalsOpen, setApprovalsOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
   const [deleting, setDeleting] = useState<DeleteDataKind | null>(null)
   const [agency, setAgency] = useState('all')
   const agents = useQuery({ queryKey: ['agent-codes'], queryFn: ({ signal }) => request<{ items: string[]; has_unassigned: boolean }>('/api/v1/agent-codes', token, { signal }) })
@@ -63,7 +68,7 @@ function Workspace() {
   } })
   const accessError = overview.error instanceof ApiError && [401, 403].includes(overview.error.status)
   const workspaceName = workspace?.name.trim() || 'My workspace'
-  const name = email.includes('@') ? email.split('@')[0] : email
+  const name = account?.full_name || (email.includes('@') ? email.split('@')[0] : email)
   function chooseAction(action: string) {
     switch (action) {
       case 'upload-nb': setUploading('nb_statement'); break
@@ -99,7 +104,9 @@ function Workspace() {
         <button className={`nav-item ${page === 'business' ? 'selected' : ''}`} onClick={() => setPage('business')}><BriefcaseBusiness size={19} />New Business</button>
         <button className={`nav-item ${page === 'lapsation' ? 'selected' : ''}`} onClick={() => setPage('lapsation')}><CalendarClock size={19} />Policy Lapsation</button>
         <button className={`nav-item ${page === 'families' ? 'selected' : ''}`} onClick={() => setPage('families')}><UsersRound size={19} />Family View</button>
-        <button className={`nav-item ${page === 'files' ? 'selected' : ''}`} onClick={() => setPage('files')}><Files size={19} />Uploaded files<span className="nav-count">{overview.data?.files ?? '—'}</span></button></nav>
+        <button className={`nav-item ${page === 'files' ? 'selected' : ''}`} onClick={() => setPage('files')}><Files size={19} />Uploaded files<span className="nav-count">{overview.data?.files ?? '—'}</span></button>
+        {account?.is_admin && <button className="nav-item nav-admin" onClick={() => setApprovalsOpen(true)}><UserRoundCheck size={19} />User approvals</button>}
+        <button className="nav-item" onClick={() => setProfileOpen(true)}><UserRoundCheck size={19} />My profile</button></nav>
       <div className="sidebar-bottom"><div className="private-label"><span />Private workspace</div><div className="user-block"><span className="user-avatar">{(name || 'P').slice(0, 2).toUpperCase()}</span><span><strong title={email}>{name || 'Your account'}</strong><small>Your account</small></span><button className="icon-button" aria-label="Sign out" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button></div></div>
     </aside>
     <div className="workspace-main"><header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="breadcrumb-slash">/</span><strong>{pageDetails[page].label}</strong></div><div className="topbar-right"><label className="agency-select topbar-agency"><span>Agency</span><strong className="agency-value" aria-hidden="true">{agents.isPending ? 'Loading…' : agency === 'all' ? 'All' : agency === 'unassigned' ? 'No agent code' : agency.slice(5)}</strong><select aria-label="Agency / Agent code" value={agency} onChange={e => setAgency(e.target.value)} disabled={agents.isPending}><option value="all">All</option><option value={`code:${OTHER_AGENCY_CODE}`}>{OTHER_AGENCY_CODE}</option>{agents.data?.has_unassigned || agency === 'unassigned' ? <option value="unassigned">No agent code</option> : null}{agents.data?.items.filter(code => code !== OTHER_AGENCY_CODE).map(code => <option key={code} value={`code:${code}`}>{code}</option>)}{agency.startsWith('code:') && agency.slice(5) !== OTHER_AGENCY_CODE && !agents.data?.items.includes(agency.slice(5)) && <option value={agency}>{agency.slice(5)} (no records)</option>}</select><ChevronDown size={14} aria-hidden="true" /></label><button className="icon-button" aria-label="Refresh workspace" onClick={() => void cache.invalidateQueries()}><RefreshCw size={17} className={overview.isFetching ? 'spin' : ''} /></button><button className="icon-button mobile-signout" aria-label="Sign out of workspace" onClick={() => void signOut().catch(setSignoutError)}><LogOut size={17} /></button><span className="topbar-avatar">{(name || 'P').slice(0, 1).toUpperCase()}</span></div></header>
@@ -139,6 +146,8 @@ function Workspace() {
     {transferring && <TransferFCCodeModal onClose={() => setTransferring(false)} notify={notify} />}
     {depositing && <PolicyDepositModal onClose={() => setDepositing(false)} notify={notify} />}
     {backingUp && <RegisterBackupModal onClose={() => setBackingUp(false)} notify={notify} />}
+    {approvalsOpen && <UserApprovalsModal onClose={() => setApprovalsOpen(false)} />}
+    {profileOpen && <ProfileModal onClose={() => setProfileOpen(false)} />}
     {deleting && <DeleteDataModal kind={deleting} onClose={() => setDeleting(null)} onDeleted={message => { if (deleting === 'policies') setAgency('all'); setDeleting(null); notify(message) }} />}
     {toast && <div className="toast" role="status"><Check size={18} /><span>{toast}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setToast('')}><X size={16} /></button></div>}
   </div>

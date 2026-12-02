@@ -1,12 +1,13 @@
 import hashlib
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     FetchedValue,
     ForeignKey,
@@ -49,8 +50,22 @@ class Workspace(Base):
 
 class UserProfile(Base):
     __tablename__ = "user_profiles"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'active', 'rejected', 'disabled')", name="ck_user_profile_status"),
+        Index("ix_user_profiles_status_created", "status", "created_at"),
+    )
     id: Mapped[str] = mapped_column(Text, primary_key=True)
+    email: Mapped[str] = mapped_column(Text, default="", server_default="")
+    full_name: Mapped[str] = mapped_column(Text, default="", server_default="")
+    mobile: Mapped[str] = mapped_column(Text, default="", server_default="")
+    agency_name: Mapped[str] = mapped_column(Text, default="", server_default="")
+    date_of_birth: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(Text, default="pending", server_default="pending")
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=text("CURRENT_TIMESTAMP"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reviewed_by: Mapped[str | None] = mapped_column(Text)
 
 
 class Membership(Base):

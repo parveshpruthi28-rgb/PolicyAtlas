@@ -40,7 +40,7 @@ MEMBERS = {"database.dump", "roles.sql", "recovery.json", "manifest.json"}
 REQUIRED_TABLES = {f"public.{table}" for table in Base.metadata.tables} | {
     "public.alembic_version", "auth.users", "auth.identities",
 }
-RECOVERY_KEYS = {"ALLOWED_USER_IDS", "LEGACY_REGISTER_OWNER_ID", "SUPABASE_URL",
+RECOVERY_KEYS = {"ALLOWED_USER_IDS", "ACCOUNT_ADMIN_USER_IDS", "LEGACY_REGISTER_OWNER_ID", "SUPABASE_URL",
                  "SUPABASE_STORAGE_BUCKET", "AUTH_MODE"}
 
 

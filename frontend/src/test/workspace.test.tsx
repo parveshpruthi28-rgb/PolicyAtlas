@@ -1,3 +1,4 @@
+import { activeAccount } from './accountFixture'
 import { chooseMenuItem } from './menu'
 import { completedSave } from './saveJob'
 import { render, screen, waitFor, within } from '@testing-library/react'
@@ -25,6 +26,7 @@ beforeEach(() => {
     const url = new URL(input, 'http://localhost')
     if (url.pathname.endsWith('/save') && init.method !== 'POST') return jsonResponse(null)
     const response = custom(url, init); if (response) return response
+    if (url.pathname.endsWith('/account')) return jsonResponse(activeAccount)
     if (url.pathname.endsWith('/workspaces')) return jsonResponse({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
     if (url.pathname.endsWith('/payment-modes')) return jsonResponse({ items: ['YLY'] })
     if (url.pathname.endsWith('/agent-codes')) return jsonResponse({ items: ['0007', 'B02'], has_unassigned: true })
@@ -47,6 +49,16 @@ async function openWorkspace() {
   return user
 }
 describe('Policy workspace', () => {
+  it('shows approval management only for an account administrator', async () => {
+    custom = url => {
+      if (url.pathname.endsWith('/account')) return jsonResponse({ ...activeAccount, is_admin: true, full_name: 'Register Owner' })
+      if (url.pathname.endsWith('/admin/users')) return jsonResponse({ items: [], total: 0 })
+    }
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: 'User approvals' }))
+    expect(await screen.findByRole('dialog', { name: 'User approvals' })).toBeVisible()
+    expect(await screen.findByText('No accounts to review')).toBeVisible()
+  })
   it('opens the account register directly without workspace or member controls', async () => {
     await openWorkspace()
     expect(screen.getByText('My workspace')).toBeVisible()
@@ -54,11 +66,12 @@ describe('Policy workspace', () => {
     expect(screen.queryByRole('combobox', { name: 'Workspace' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /new workspace|create workspace|members/i })).not.toBeInTheDocument()
     expect(screen.queryByText('Workspace owner')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'User approvals' })).not.toBeInTheDocument()
     expect(screen.getAllByRole('columnheader').map(header => header.textContent)).toEqual(['FC Code', 'Policy number', 'Policyholder', 'Date of birth', 'Commencement date', 'PT/PPT', 'FUP date', 'Sum assured', 'Payment mode', 'Premium', 'Status', ''])
     const contact = screen.getByRole('row', { name: 'Contact details for policy 000123' })
     expect(contact).toHaveTextContent('12 Green Lane Sample Town')
     expect(contact).toHaveTextContent('Mobile0012345678')
-    const calls = fetchMock.mock.calls.filter(([url]) => !url.endsWith('/workspaces'))
+    const calls = fetchMock.mock.calls.filter(([url]) => !url.endsWith('/workspaces') && !url.endsWith('/account'))
     expect(calls.length).toBeGreaterThan(0)
     expect(calls.every(([, init]) => new Headers(init.headers).get('X-Workspace-ID') === 'workspace-a')).toBe(true)
     expect(fetchMock.mock.calls.some(([url, init]) => url.endsWith('/workspaces') && init.method === 'POST' || url.includes('/workspace-members'))).toBe(false)

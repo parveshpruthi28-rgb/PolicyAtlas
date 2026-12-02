@@ -278,8 +278,9 @@ def read_policy_register(content):
 
 def check_schema(connection, manifest):
     current = schema_heads(connection)
-    compatible = (current == ["0012"] and manifest.get("migration_heads") == ["0011"]) or (
-        current in (["0013"], ["0014"]) and manifest.get("migration_heads") in (["0011"], ["0012"], ["0013"])
+    compatible = (
+        len(current) == 1 and current[0] in {"0012", "0013", "0014", "0015"}
+        and manifest.get("migration_heads") in [[f"{n:04d}"] for n in range(11, int(current[0]))]
     )
     if manifest.get("migration_heads") != current and not compatible:
         raise BackupError(

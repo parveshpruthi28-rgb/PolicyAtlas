@@ -1,3 +1,4 @@
+import { activeAccount } from './accountFixture'
 import { chooseMenuItem } from './menu'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -23,6 +24,7 @@ beforeEach(() => {
   }
   fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
     const url = new URL(input, 'http://localhost')
+    if (url.pathname.endsWith('/account')) return response(activeAccount)
     if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'my-workspace', name: 'My private register', role }] })
     if (init.method === 'DELETE') return deleteResponse(url)
     if (url.pathname.endsWith('/agent-codes')) return response({ items: ['0007'], has_unassigned: false })

@@ -1,3 +1,4 @@
+import { activeAccount } from './accountFixture'
 import { chooseMenuItem } from './menu'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -18,6 +19,7 @@ beforeEach(() => {
   backupStatus = { last_attempt_at: null, last_success_at: null, status: null, error_message: null }
   fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
     const path = new URL(input, 'http://localhost').pathname
+    if (path.endsWith('/account')) return response(activeAccount)
     if (path.endsWith('/workspaces')) return response({ items: [{ id: 'own-register', name: 'My register', role: 'owner' }] })
     if (path.endsWith('/agent-codes')) return response({ items: [], has_unassigned: false })
     if (path.endsWith('/policies') || path.endsWith('/uploaded-files')) return response({ total: 0, items: [] })

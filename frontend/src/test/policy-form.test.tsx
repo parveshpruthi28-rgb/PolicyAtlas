@@ -1,3 +1,4 @@
+import { activeAccount } from './accountFixture'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -19,6 +20,7 @@ beforeEach(() => {
   membersResponse = url => response({ total: 2, offset: Number(url.searchParams.get('offset')), limit: 50, items: url.searchParams.get('fc_code') === 'FC001' ? [alice, bob] : [] })
   fetchMock = vi.fn<Fetch>(async (input, init = {}) => {
     const url = new URL(input, 'http://localhost')
+    if (url.pathname.endsWith('/account')) return response(activeAccount)
     if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
     if (url.pathname.endsWith('/agent-codes')) return response({ items: ['0007', 'B02', 'Others'], has_unassigned: true })
     if (url.pathname.endsWith('/payment-modes')) return response({ items: ['YLY', 'CUSTOM'] })
