@@ -11,7 +11,7 @@ It is still needed for accounts, import/change history and disaster recovery.
 
 ## App controls
 
-Register owners can open **Actions → Policy register backups** to see the last
+Register owners can open **Import → Policy Register Backup** to see the last
 verified daily Drive backup, download a fresh ZIP, or upload a ZIP for restoration.
 **Upload Excel policy list** also offers a link to the ZIP restore flow. Ordinary
 Excel imports continue to accept `.xlsx` and use their usual import rules.

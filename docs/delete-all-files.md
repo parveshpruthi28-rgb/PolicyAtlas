@@ -20,7 +20,7 @@ uploaded files**. This is available to workspace owners and editors; viewers
 cannot delete data. Changing the main agency, search, or file-type filter does
 not limit this operation. A zero count disables deletion.
 
-**Actions → Delete all policies…** is a separate choice. It includes archived
+**Actions → Delete Policies** includes archived
 policies, metadata, family heads, and change history, and requires typing
 `DELETE_ALL_POLICIES`. It keeps uploaded files and imports. To clear both the
 register and its uploads, complete both operations; each has its own confirmation.

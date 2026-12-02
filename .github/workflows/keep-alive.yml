@@ -1,0 +1,49 @@
+name: PolicyAtlas health check
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Every five minutes, offset from the start of the hour to reduce contention.
+    - cron: '2-59/5 * * * *'
+
+permissions: {}
+
+concurrency:
+  group: policyatlas-health-check
+  cancel-in-progress: false
+
+jobs:
+  health:
+    # Keep cron-job.org as the primary monitor. Enable this additional schedule
+    # after a successful manual run; manual runs do not require the variable.
+    if: github.event_name == 'workflow_dispatch' || vars.KEEP_ALIVE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check the public health endpoint, allowing time for a cold start
+        env:
+          HEALTH_URL: https://policyatlas-api.onrender.com/health
+        shell: bash
+        run: |
+          set -euo pipefail
+          response_file="$RUNNER_TEMP/policyatlas-health.json"
+          curl --fail-with-body --silent --show-error --location \
+            --connect-timeout 10 --max-time 75 \
+            --retry 3 --retry-delay 10 --retry-max-time 180 \
+            --output "$response_file" \
+            --write-out 'HTTP %{http_code}; last request took %{time_total}s\n' \
+            "$HEALTH_URL"
+          python3 - "$response_file" <<'PY'
+          import json
+          import sys
+
+          try:
+              with open(sys.argv[1]) as source:
+                  payload = json.load(source)
+          except (OSError, ValueError):
+              raise SystemExit("Health endpoint did not return valid JSON") from None
+          if not isinstance(payload, dict) or payload.get("status") != "ok":
+              raise SystemExit("Health endpoint did not report status=ok")
+          print("PolicyAtlas health check passed")
+          PY
+          echo 'PolicyAtlas responded successfully at /health.' >> "$GITHUB_STEP_SUMMARY"

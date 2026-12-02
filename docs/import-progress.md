@@ -3,11 +3,12 @@
 Final confirmation starts a background save for NB statements, commission bills,
 address lists, FPR uploads and Excel policy lists. The request returns promptly;
 the policy save continues independently of the browser connection. A separate
-progress popup opens immediately and cannot be dismissed while starting or saving:
-there is no Close/Cancel button, and Escape or clicking outside does not dismiss it.
-The popup closes automatically on success or failure, returning to the review
-receipt or error. Refreshing or closing the browser does not cancel the save;
-return through **Uploaded files → Review** to recover its progress or final receipt.
+progress popup opens immediately. Its **Close** button becomes available once the
+server accepts the save; closing the popup leaves the job running in the background.
+Escape and outside clicks do not dismiss it accidentally. The popup also closes
+automatically on success or failure, returning to the review receipt or error.
+Refreshing or closing the browser does not cancel the save; return through
+**Uploaded files → Review** to recover its progress or final receipt.
 Once confirmed, there is no Cancel action. Apply/Skip choices cannot be changed
 while saving, and the active import cannot be discarded or started a second time.
 

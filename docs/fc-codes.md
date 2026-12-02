@@ -49,7 +49,7 @@ Each workspace has its own sequence. Codes grow beyond three digits
 workspace counter atomically; deleted or merged-away numbers are not automatically
 reused. Assigning `FC900` manually means the next automatic code is at least
 `FC901`. Failed transactions roll back both assignments and counters.
-**Actions → Delete all policies…** clears the entire register and resets its FC
+**Actions → Delete Policies** clears the entire register and resets its FC
 counter in the same transaction. New policies, including ordinary PDF or Excel
 reuploads, then start again at `FC001`. Archiving individual policies or deleting
 uploaded files alone keeps the counter. Other workspaces are unaffected.

@@ -1,6 +1,6 @@
 # Excel policy import
 
-Use **Actions → Upload Excel policy list (.xlsx)**. Select the workbook, upload,
+Use **Import → Excel Policy Import**. Select the workbook, upload,
 then review the extracted policies. Summary buttons filter New, Changes, Invalid,
 and other results. Apply/Skip choices stay selected across filters and pages.
 Nothing changes in the register until **Confirm import → Save to policy register**.

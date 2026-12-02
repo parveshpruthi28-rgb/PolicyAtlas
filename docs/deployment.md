@@ -200,3 +200,30 @@ created merely by adding these configuration files.
 Hosted `/docs`, `/redoc`, and `/openapi.json` require a separate browser password prompt. Set `API_DOCS_USERNAME` (defaults to `admin`) and a long, unique `API_DOCS_PASSWORD` in Render's encrypted environment settings. Keep the password private to the administrator; do not put it in frontend variables or Git. When the password is unset, hosted documentation returns 404. Restart/redeploy the API after setting or changing it. Local development documentation stays available.
 
 This does not change approved users' UI access. UI users still make authenticated API requests; protecting documentation does not prevent approved users from calling the API directly.
+
+## Additional scheduled health check
+
+`.github/workflows/keep-alive.yml` adds **PolicyAtlas health check** as a backup
+to the existing cron-job.org monitor. It calls the public
+`https://policyatlas-api.onrender.com/health` endpoint every five minutes, at
+minutes 2, 7, 12, and so on. It needs no sign-in password, token, database secret,
+checkout or package installation. It retries temporary failures and allows time
+for a cold start, then verifies that the response is JSON with `status: ok`.
+Jobs have a five-minute limit and do not cancel a check already running.
+
+To activate it:
+
+1. Publish the workflow to the repository's default branch.
+2. Run **Actions → PolicyAtlas health check → Run workflow** once and verify success.
+3. Set **Settings → Secrets and variables → Actions → Variables →
+   `KEEP_ALIVE_ENABLED=true`** to enable scheduled checks. Set it to `false` to
+   stop this additional schedule. Manual runs work without the variable.
+
+Keep cron-job.org as the primary health monitor. GitHub's scheduled runs can be
+delayed or dropped under load; public-repository schedules can also be disabled
+after 60 days without repository activity. This workflow adds redundancy rather
+than an uptime guarantee. See [GitHub's schedule documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+
+The existing daily, weekly, monthly and encrypted database-backup workflows keep
+their own schedules and enable variables. They connect directly to PostgreSQL
+and Drive, so they do not depend on the Render API being awake.
