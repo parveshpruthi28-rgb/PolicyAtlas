@@ -20,7 +20,7 @@ export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => vo
 export function Loading({ label = 'Loading your workspace…' }: { label?: string }) {
   const [slow, setSlow] = useState(false)
   useEffect(() => { const timer = setTimeout(() => setSlow(true), 6000); return () => clearTimeout(timer) }, [])
-  return <div className="loading-state" role="status"><LoaderCircle className="spin" size={24} /><p>{slow ? 'Starting the server—please wait…' : label}</p>{slow && <span>The free server can take about a minute to wake up.</span>}</div>
+  return <div className="loading-state" role="status"><LoaderCircle className="spin" size={24} /><p>{slow ? 'Still loading—please wait…' : label}</p>{slow && <span>This request is taking longer than usual. We’re still waiting for the server.</span>}</div>
 }
 export function Empty({ icon, title, description, action }: { icon: ReactNode; title: string; description: string; action?: ReactNode }) {
   return <div className="empty-state"><div className="empty-icon">{icon}</div><h3>{title}</h3><p>{description}</p>{action}</div>
