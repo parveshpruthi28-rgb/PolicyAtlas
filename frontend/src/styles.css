@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+.modal-fixed-actions > .review-scroll-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.modal-fixed-actions > .modal-footer-stack { flex-shrink: 0; }
+.review-scroll-body .review-table { max-height: none; }
+.review-scroll-body > .error-notice, .review-scroll-body > .conflict-recovery { margin: 16px 26px; }
+
 .latest-commission { display: flex; align-items: center; gap: 14px; padding: 18px; margin-bottom: 20px; border: 1px solid #e0e7dc; background: #f5f8f2; border-radius: 12px; color: #52715b; }
 .latest-commission > div { flex: 1; min-width: 0; }
 .latest-commission h3 { font-size: 11px; font-weight: 600; color: #71816f; margin-bottom: 5px; }
