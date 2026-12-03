@@ -56,13 +56,24 @@ login does not create or test Supabase registrations.
 
 1. Deploy the backend with migration **0015**, then deploy the frontend.
 2. In Supabase **Authentication**, enable new user sign-ups and **Confirm Email**.
-3. Configure the Site URL and permitted redirect URLs for your frontend. For
+3. Configure the Site URL and permitted redirect URLs for your frontend. Add
+   `https://policyatlas-ui.onrender.com/auth/confirm` explicitly for signup and
+   resend links. Keep the email template's verification link as Supabase's
+   `{{ .ConfirmationURL }}`, rather than linking directly to the Site URL. For
    local Supabase testing, include `http://127.0.0.1:5173` and use Supabase mode
    in the frontend; the ordinary development-token mode has no signup screen.
 4. Configure custom SMTP so verification and password-reset emails can be sent
    to people outside the Supabase project team.
 5. Confirm `LEGACY_REGISTER_OWNER_ID` or `ACCOUNT_ADMIN_USER_IDS` points to your
    existing approved account, then test registration with a separate email.
+
+Signup callbacks return to sign-in after Supabase processes the confirmation,
+clearing any browser session and cached register data. They never fall back to
+an existing admin session, including when the callback code is invalid or the
+PKCE verifier is missing. Users sign in with their own registered credentials
+before requesting approval. Password recovery remains a separate flow.
+Supabase PKCE links normally need the browser/device where signup started;
+opening one elsewhere must not silently reuse a different saved account.
 
 The backend verifies the Supabase-signed identity, then reads confirmation from
 Supabase Auth before adding a new applicant. It uses the configured public

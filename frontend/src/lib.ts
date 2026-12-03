@@ -1,4 +1,8 @@
 import { createClient } from '@supabase/supabase-js'
+import { detectAuthReturn } from './authReturn'
+
+// Capture callback markers before Supabase consumes/removes the code from the URL.
+export const authReturn = detectAuthReturn()
 
 export const API_URL = (import.meta.env.VITE_API_URL || '/backend').replace(/\/$/, '')
 export const localAuth = import.meta.env.DEV && import.meta.env.VITE_AUTH_MODE === 'development'

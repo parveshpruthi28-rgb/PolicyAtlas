@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, KeyRound, ShieldCheck } from 'lucide-react'
-import { localAuth, supabase } from './lib'
+import { authReturn, localAuth, supabase } from './lib'
+import { detectAuthReturn, signupRedirect } from './authReturn'
 import { ErrorNotice, Loading } from './components/ui'
 
 const AuthContext = createContext({ token: '', email: '', userId: '', signOut: async () => {} })
@@ -16,22 +17,49 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(!localAuth && !!supabase)
   const [recovery, setRecovery] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  const [callback] = useState(() => authReturn ?? detectAuthReturn())
+  const [notice, setNotice] = useState('')
+  const requireSignIn = useRef(false)
   useEffect(() => {
     if (!supabase || localAuth) return
     let active = true
-    supabase.auth.getSession().then(({ data, error: sessionError }) => {
-      if (!active) return
-      if (sessionError) setError(sessionError)
-      setToken(data.session?.access_token ?? ''); setEmail(data.session?.user.email ?? ''); setUserId(data.session?.user.id ?? ''); setLoading(false)
-    }).catch(e => { if (active) { setError(e); setLoading(false) } })
+    let initializingCallback = !!callback
+    let passwordRecovery = callback?.kind === 'recovery'
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return
+      if (event === 'PASSWORD_RECOVERY') passwordRecovery = true
+      if (initializingCallback || requireSignIn.current) return
       if (event === 'SIGNED_OUT') cache.clear()
       setToken(session?.access_token ?? ''); setEmail(session?.user.email ?? ''); setUserId(session?.user.id ?? ''); setLoading(false)
       if (event === 'PASSWORD_RECOVERY') setRecovery(true)
     })
+    async function loadSession() {
+      const initialized = await supabase!.auth.initialize()
+      const result = await supabase!.auth.getSession()
+      return { data: result.data, error: initialized.error ?? result.error }
+    }
+    loadSession().then(async ({ data, error: sessionError }) => {
+      if (!active) return
+      if (callback && !(passwordRecovery && callback.kind !== 'signup' && !sessionError && !callback.failed)) {
+        requireSignIn.current = true
+        cache.clear()
+        setToken(''); setEmail(''); setUserId(''); setRecovery(false)
+        const result = await supabase!.auth.signOut({ scope: 'local' })
+        if (!active) return
+        if (result.error) { setError(new Error('Could not clear the previous session. Reload this confirmation link before signing in.')); setLoading(false); return }
+        setNotice('Sign in with the email and password you registered. New accounts require administrator approval.')
+        if (sessionError || callback.failed) setError(new Error('The confirmation link could not complete sign-in. Try signing in with your registered account, or request a new confirmation email if it is still unverified.'))
+        window.history.replaceState(null, '', '/')
+        initializingCallback = false
+        setLoading(false)
+        return
+      }
+      if (sessionError) setError(sessionError)
+      initializingCallback = false
+      setToken(data.session?.access_token ?? ''); setEmail(data.session?.user.email ?? ''); setUserId(data.session?.user.id ?? ''); setRecovery(passwordRecovery); setLoading(false)
+    }).catch(e => { if (active) { if (callback) { requireSignIn.current = true; cache.clear() }; initializingCallback = false; setError(e); setLoading(false) } })
     return () => { active = false; data.subscription.unsubscribe() }
-  }, [cache])
+  }, [cache, callback])
   async function signOut() {
     const result = await supabase?.auth.signOut({ scope: 'local' })
     if (result?.error) throw result.error
@@ -39,11 +67,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
   if (loading) return <main className="auth-loading"><Brand /><Loading label="Checking your session…" /></main>
   if (token && !recovery) return <AuthContext.Provider key={userId} value={{ token, email, userId, signOut }}>{children}</AuthContext.Provider>
-  return <Login error={error} recovery={recovery} onLogin={(value, name, id) => { setToken(value); setEmail(name); setUserId(id) }} onRecovered={() => setRecovery(false)} />
+  return <Login error={error} initialNotice={notice} recovery={recovery} onLogin={(value, name, id) => { requireSignIn.current = false; setToken(value); setEmail(name); setUserId(id) }} onRecovered={() => setRecovery(false)} />
 }
 
-function Login({ error: initialError, recovery, onLogin, onRecovered }: {
-  error: unknown; recovery: boolean; onLogin: (token: string, email: string, userId: string) => void; onRecovered: () => void
+function Login({ error: initialError, initialNotice, recovery, onLogin, onRecovered }: {
+  error: unknown; initialNotice: string; recovery: boolean; onLogin: (token: string, email: string, userId: string) => void; onRecovered: () => void
 }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -53,7 +81,7 @@ function Login({ error: initialError, recovery, onLogin, onRecovered }: {
   const [verificationEmail, setVerificationEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(initialError)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState(initialNotice)
   const [reset, setReset] = useState(false)
   const configured = localAuth || !!supabase
   async function submit(event: FormEvent) {
@@ -68,7 +96,7 @@ function Login({ error: initialError, recovery, onLogin, onRecovered }: {
       } else if (signup) {
         if (!fullName.trim()) throw new Error('Enter your full name.')
         if (password !== repeat) throw new Error('Passwords do not match.')
-        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName.trim() }, emailRedirectTo: window.location.origin } })
+        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName.trim() }, emailRedirectTo: signupRedirect() } })
         if (error) throw error
         if (data.session) onLogin(data.session.access_token, email, data.session.user.id)
         else { setVerificationEmail(email); setNotice('Check your email to confirm your account, then sign in. Your access request will be sent for approval.'); setSignup(false); setPassword(''); setRepeat('') }
@@ -100,7 +128,7 @@ function Login({ error: initialError, recovery, onLogin, onRecovered }: {
       {!localAuth && !recovery && <div className="login-links">{!signup && <button disabled={busy} className="text-button reset-link" onClick={() => { setReset(!reset); setError(null); setNotice('') }}>{reset ? 'Back to sign in' : 'Forgot your password?'}</button>}<button disabled={busy} className="text-button reset-link" onClick={() => { setSignup(!signup); setReset(false); setError(null); setNotice(''); setPassword(''); setRepeat('') }}>{signup ? 'Already have an account? Sign in' : 'New here? Create an account'}</button></div>}
       {verificationEmail && !signup && <button disabled={busy} className="text-button reset-link" onClick={async () => {
         setBusy(true); setError(null)
-        try { const result = await supabase!.auth.resend({ type: 'signup', email: verificationEmail, options: { emailRedirectTo: window.location.origin } }); if (result.error) throw result.error; setNotice('Confirmation email requested. Please check your inbox.') } catch (e) { setError(e) } finally { setBusy(false) }
+        try { const result = await supabase!.auth.resend({ type: 'signup', email: verificationEmail, options: { emailRedirectTo: signupRedirect() } }); if (result.error) throw result.error; setNotice('Confirmation email requested. Please check your inbox.') } catch (e) { setError(e) } finally { setBusy(false) }
       }}>Resend confirmation email</button>}
       <p className="login-footnote"><ShieldCheck size={15} />A private workspace for approved accounts.</p>
     </div></main>
