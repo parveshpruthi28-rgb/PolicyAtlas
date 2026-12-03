@@ -241,3 +241,10 @@ Parser version `agency-commission-v5` accepts impossible calendar dates with
 review warnings while preserving the printed values. Re-upload a previously
 rejected bill after deploying the updated backend. No database migration or new
 dependencies are required; premium totals and row-sequence checks still apply.
+
+Parser version `agency-commission-v6` also accepts a grand total that overflows
+onto a separate final page containing only that total and the report footer.
+Detail pages still require their heading, columns, page totals and consecutive
+source rows; the grand premium total must match all extracted rows. Duplicate
+totals and unexpected content on the total page are rejected. Re-upload a
+previously rejected bill after deploying the backend; no migration is required.

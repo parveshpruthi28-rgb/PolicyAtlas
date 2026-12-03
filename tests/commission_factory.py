@@ -14,7 +14,8 @@ def commission_row(number="000000001", **overrides):
     }
 
 
-def make_commission_pdf(rows, *, per_page=30, total_adjustment=0, page_adjustment=0, agent_code=None):
+def make_commission_pdf(rows, *, per_page=30, total_adjustment=0, page_adjustment=0, agent_code=None,
+                        separate_grand_total=False):
     output = BytesIO()
     canvas = Canvas(output, pagesize=(595.28, 841.89), invariant=True)
     columns = [20, 43, 176, 227, 267, 323, 379, 410, 469, 537]
@@ -38,9 +39,14 @@ def make_commission_pdf(rows, *, per_page=30, total_adjustment=0, page_adjustmen
                 canvas.drawString(x, 738 - (index - start - 1) * 18, value)
         subtotal = sum((Decimal(r["premium"].replace(",", "")) for r in page_rows), Decimal(0))
         canvas.drawString(20, 120, f"Page Total Premium : {subtotal + page_adjustment:,.2f} Commission : 9999999.00")
-        if start + per_page >= len(rows):
+        if start + per_page >= len(rows) and not separate_grand_total:
             canvas.drawString(20, 100, f"Grand Total Premium : {total + total_adjustment:,.2f} Commission : 9999999.00")
         canvas.drawString(20, 80, f"( Page No : {start // per_page + 1} | TEST ) Batch : Test")
+        canvas.showPage()
+    if separate_grand_total:
+        canvas.setFont("Helvetica", 7)
+        canvas.drawString(20, 810, f"Grand Total Premium : {total + total_adjustment:,.2f} Commission : 9999999.00")
+        canvas.drawString(20, 790, "( Page No : 2 | TEST ) Batch : Test")
         canvas.showPage()
     canvas.save()
     return output.getvalue()

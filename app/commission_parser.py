@@ -11,7 +11,7 @@ import pdfplumber
 from app.parser import Extraction, ExtractionError
 from app.schemas import POLICY_FIELDS
 
-PARSER_VERSION = "agency-commission-v5"
+PARSER_VERSION = "agency-commission-v6"
 COMMISSION_FIELDS = frozenset({
     "policy_number", "policy_holder", "plan", "ppt", "fup_date",
     "commencement_date", "base_premium", "total_premium", "agent_code",
@@ -24,6 +24,9 @@ ROW = re.compile(
     rf"\S+\s+(?:(?P<adjustment>{DATE}|[-—])\s+)?(?P<premium>{MONEY})\s+{MONEY}\s*$"
 )
 TOTAL = re.compile(rf"(?P<kind>Page|Grand) Total\s+Premium\s*:\s*(?P<premium>{MONEY})\b")
+GRAND_TOTAL_LINE = re.compile(
+    rf"Grand Total\s+Premium\s*:\s*(?P<premium>{MONEY})\s+Commission\s*:\s*{MONEY}\s*"
+)
 HEADER = "S.No PH Name PolicyNo Pln/Tm DueDt Risk Date CBO Adj.Date Premium Commn."
 
 
@@ -88,6 +91,22 @@ def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
                     # Summary-only pages are not policy data. Never skip an annexure continuation.
                     if any(ROW.fullmatch(line.strip()) for line in lines):
                         raise ExtractionError(f"Missing commission detail heading on page {page.page_number}")
+                    # Some bills overflow just the grand total and footer onto a final page.
+                    # Accept that narrow layout only after validated detail pages, so a
+                    # summary's similarly named total cannot stand in for annexure totals.
+                    content = [line.strip() for line in lines if line.strip()]
+                    grand_totals = [match for line in content if (match := GRAND_TOTAL_LINE.fullmatch(line))]
+                    if source and grand_totals:
+                        if grand_total is not None or len(grand_totals) != 1:
+                            raise ExtractionError("Repeated commission grand total")
+                        if page.page_number != len(pdf.pages) or any(
+                            not GRAND_TOTAL_LINE.fullmatch(line) and not line.startswith("( Page No")
+                            for line in content
+                        ):
+                            raise ExtractionError(f"Unrecognized commission total page {page.page_number}")
+                        if abs(page.width - 595.28) > 5 or abs(page.height - 841.89) > 5:
+                            raise ExtractionError("Unsupported page dimensions for the commission bill")
+                        grand_total = Decimal(grand_totals[0]["premium"].replace(",", ""))
                     continue
                 if abs(page.width - 595.28) > 5 or abs(page.height - 841.89) > 5:
                     raise ExtractionError("Unsupported page dimensions for the commission bill")

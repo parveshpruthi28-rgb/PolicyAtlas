@@ -54,6 +54,48 @@ def test_rejects_incomplete_or_mismatched_totals(option):
         extract_commission(make_commission_pdf([commission_row()], **option))
 
 
+def test_grand_total_overflow_on_separate_final_page():
+    rows = [commission_row(), commission_row("000000002"), commission_row()]
+    result = extract_commission(make_commission_pdf(
+        rows, per_page=2, separate_grand_total=True, agent_code="LIC0007",
+    ))
+    assert result.controls == {
+        "source_rows": 3, "policies": 2, "premium": "6849.00", "repeated_policies": 1,
+    }
+    assert {row["agent_code"] for row in result.rows} == {"0007"}
+    assert result.details[0]["selected_page"] == 2
+
+
+@pytest.mark.parametrize("option", [{"page_adjustment": 1}, {"total_adjustment": 1}])
+def test_separate_grand_total_still_requires_matching_totals(option):
+    with pytest.raises(ExtractionError, match="total mismatch"):
+        extract_commission(make_commission_pdf(
+            [commission_row()], separate_grand_total=True, **option,
+        ))
+
+
+@pytest.mark.parametrize("extra", [
+    "Grand Total Premium : 2,283.00 Commission : 114.15",
+    "Unexpected detail content",
+    "Page Total Premium : 2,283.00 Commission : 114.15",
+    "2 SAMPLE PERSON 000000002 0836-015 28/08/2026 28/06/2018 B033 2283.00 114.15",
+])
+def test_separate_total_page_does_not_hide_duplicates_or_unrecognized_content(monkeypatch, extra):
+    from pdfplumber.page import Page
+
+    original = Page.extract_text
+
+    def text(page, *args, **kwargs):
+        extracted = original(page, *args, **kwargs)
+        if page.page_number == 2:
+            return extracted + "\n" + extra
+        return extracted
+
+    monkeypatch.setattr(Page, "extract_text", text)
+    with pytest.raises(ExtractionError):
+        extract_commission(make_commission_pdf([commission_row()], separate_grand_total=True))
+
+
 def test_rejects_wrong_report_and_limits():
     with pytest.raises(ExtractionError, match="Unsupported report"):
         extract_commission(make_pdf([example()]))
