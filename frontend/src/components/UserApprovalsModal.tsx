@@ -22,7 +22,8 @@ export default function UserApprovalsModal({ onClose }: { onClose: () => void })
       setNotice(`${user.full_name || user.email}: ${labels[status].toLowerCase()}.`)
     } catch (e) { setError(e) } finally { setBusy(''); await users.refetch() }
   }
-  return <Modal title="User approvals" description="Review access requests for PolicyAtlas" onClose={onClose} wide>
+  return <Modal fixedActions title="User approvals" description="Review access requests for PolicyAtlas" onClose={onClose} wide>
+    <div className="modal-body approvals-body">
     <div className="approvals-toolbar"><label className="field">Account status<select value={filter} onChange={e => { setFilter(e.target.value as AccountStatus | ''); setOffset(0) }}><option value="pending">Awaiting approval</option><option value="active">Approved</option><option value="rejected">Rejected</option><option value="disabled">Disabled</option><option value="">All accounts</option></select></label><button className="button" aria-label="Refresh requests" onClick={() => void users.refetch()} disabled={users.isFetching}><RefreshCw size={16} />Refresh</button></div>
     {!!error && <ErrorNotice error={error} />}{users.error && <ErrorNotice error={users.error} retry={() => void users.refetch()} />}{notice && <p className="success-notice" role="status">{notice}</p>}
     {users.isPending ? <Loading label="Loading access requests…" /> : users.data?.items.length ? <div className="approval-list">{users.data.items.map(user => <article className="approval-card" key={user.id} aria-label={`Account ${user.email || user.id}`}><div className="approval-card-heading"><span className="approval-avatar"><UserRoundCheck size={22} /></span><div><h3>{user.full_name || 'Profile incomplete'}</h3><p>{user.email || user.id}</p></div><span className={`account-status account-status-${user.status}`}>{labels[user.status]}</span></div>
@@ -32,6 +33,6 @@ export default function UserApprovalsModal({ onClose }: { onClose: () => void })
         {user.status !== 'active' && <button className="button button-primary" disabled={!!busy || !user.full_name || !user.email} onClick={() => void decide(user, 'active')}><Check size={15} />{busy === user.id ? 'Saving…' : 'Approve'}</button>}
         {user.status === 'active' && <button className="button" disabled={!!busy} onClick={() => void decide(user, 'disabled')}>Disable access</button>}
       </div>}</div></article>)}</div> : !users.error && <Empty icon={<UserRoundCheck size={27} />} title="No accounts to review" description="New verified registrations will appear here." />}
-    {users.data && <Pagination offset={offset} limit={25} total={users.data.total} onChange={setOffset} />}
+    </div><div className="modal-footer approvals-footer">{users.data && <Pagination offset={offset} limit={25} total={users.data.total} onChange={setOffset} />}<button className="button" onClick={onClose}>Close</button></div>
   </Modal>
 }

@@ -26,6 +26,12 @@ profile or approval edits require refreshing before another decision.
 
 ## Administrator setup
 
+This project's Render blueprint explicitly assigns approval administration to
+`parveshpruthi28@gmail.com` (`e2bbb869-85ef-4fad-9958-32d2e98f15ea`) through
+`ACCOUNT_ADMIN_USER_IDS`. Ashok retains ownership of the legacy register.
+Apply the blueprint environment update when deploying this change; changing
+only the local `.env.production` file does not update the running Render service.
+
 By default, the account identified by `LEGACY_REGISTER_OWNER_ID` manages approvals.
 If there is exactly one `ALLOWED_USER_IDS` entry and no explicit legacy owner,
 that account is used. Multiple bootstrap users without an explicit owner do not

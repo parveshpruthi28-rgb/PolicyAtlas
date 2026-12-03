@@ -29,6 +29,9 @@ services:
         sync: false
       - key: ALLOWED_USER_IDS
         sync: false
+      # Approval administration is separate from ownership of the legacy register.
+      - key: ACCOUNT_ADMIN_USER_IDS
+        value: '["e2bbb869-85ef-4fad-9958-32d2e98f15ea"]'
       - key: BACKUP_ADMIN_USER_IDS
         value: "[]"
       - key: LEGACY_REGISTER_OWNER_ID
