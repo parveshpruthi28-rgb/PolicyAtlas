@@ -202,8 +202,8 @@
 .profile-email { display: flex; align-items: center; gap: 9px; color: #52715b; padding: 12px 0 24px; overflow-wrap: anywhere; }
 .profile-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .profile-form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
-.profile-form > .modal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.profile-form > .modal-footer { flex-shrink: 0; justify-content: flex-end; }
+.profile-form > .modal-body { padding: 28px 32px 32px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.profile-form > .modal-footer { padding: 20px 32px; flex-shrink: 0; justify-content: flex-end; }
 .profile-fields .field { min-width: 0; }
 .profile-fields input { width: 100%; }
 .approvals-body .approvals-toolbar { margin-top: 0; }
@@ -233,6 +233,8 @@
 @media (max-width: 700px) { .nav-admin { margin-top: 0; border-top: 0; padding-top: 10px; border-radius: 6px 6px 0 0; } }
 @media (max-width: 600px) {
   .account-wait-card { padding: 26px; }
+  .profile-form > .modal-body { padding: 24px 22px; }
+  .profile-form > .modal-footer { padding: 18px 22px; }
   .profile-fields { grid-template-columns: 1fr; }
   .approval-card-heading { flex-wrap: wrap; }
   .approval-card-heading .account-status { margin-left: 56px; }
