@@ -65,9 +65,9 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
   return <Modal fixedActions title="My profile" description="Your account details" onClose={onClose} dismissible={!busy}>
     <form className="profile-form" onSubmit={save}><div className="modal-body"><div className="profile-email"><ShieldCheck size={17} /><span>{account?.email || 'Local development account'}</span></div><div className="profile-fields">
       <label className="field">Full name<input autoComplete="name" required maxLength={200} value={fullName} onChange={e => setFullName(e.target.value)} /></label>
-      <label className="field">Mobile number <small>Optional</small><input type="tel" autoComplete="tel" maxLength={40} value={mobile} onChange={e => setMobile(e.target.value)} /></label>
-      <label className="field">Date of birth <small>Optional</small><input type="date" autoComplete="bday" value={dob} onChange={e => setDob(e.target.value)} /></label>
-      <label className="field">Agency / business name <small>Optional</small><input autoComplete="organization" maxLength={200} value={agency} onChange={e => setAgency(e.target.value)} /></label>
+      <label className="field">Mobile number<input type="tel" autoComplete="tel" maxLength={40} value={mobile} onChange={e => setMobile(e.target.value)} /></label>
+      <label className="field">Date of birth<input type="date" autoComplete="bday" value={dob} onChange={e => setDob(e.target.value)} /></label>
+      <label className="field">Agency / business name<input autoComplete="organization" maxLength={200} value={agency} onChange={e => setAgency(e.target.value)} /></label>
     </div>{!!error && <ErrorNotice error={error} />}{error instanceof ApiError && error.status === 409 && <button type="button" className="text-button" disabled={busy} onClick={() => void reload()}>Reload profile</button>}</div><div className="modal-footer"><button type="button" className="button" disabled={busy} onClick={onClose}>Close</button><button className="button button-primary" disabled={busy || !fullName.trim()}>{busy ? 'Saving…' : 'Save profile'}</button></div></form>
   </Modal>
 }
