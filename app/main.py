@@ -290,6 +290,21 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
                     actor: UserDep, workspace: WorkspaceDep):
         return receive_document_batch(request, files, actor, "xlsx", workspace)
 
+    @application.get("/api/v1/commission-imports/latest", tags=["imports"])
+    def latest_commission_import(session: SessionDep, actor: UserDep):
+        latest = session.execute(
+            select(Import, UploadedFile)
+            .join(UploadedFile, (UploadedFile.id == Import.uploaded_file_id)
+                  & (UploadedFile.workspace_id == Import.workspace_id))
+            .where(Import.document_type == "commission_bill", Import.status == "committed")
+            .order_by(Import.committed_at.desc(), Import.id.desc()).limit(1)
+        ).first()
+        if latest is None:
+            return {"file": None, "committed_at": None, "row_count": 0}
+        draft, upload = latest
+        return {"file": upload_response(upload, draft.id, draft.status),
+                "committed_at": draft.committed_at, "row_count": draft.row_count}
+
     @application.get("/api/v1/imports", tags=["imports"])
     def list_imports(
         session: SessionDep,

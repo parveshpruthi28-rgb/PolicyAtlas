@@ -26,6 +26,7 @@ beforeEach(() => {
     const url = new URL(input, 'http://localhost')
     if (url.pathname.endsWith('/save') && init.method !== 'POST') return jsonResponse(null)
     const response = custom(url, init); if (response) return response
+    if (url.pathname.endsWith('/commission-imports/latest')) return jsonResponse({ file: null, committed_at: null, row_count: 0 })
     if (url.pathname.endsWith('/account')) return jsonResponse(activeAccount)
     if (url.pathname.endsWith('/workspaces')) return jsonResponse({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
     if (url.pathname.endsWith('/payment-modes')) return jsonResponse({ items: ['YLY'] })
@@ -49,6 +50,22 @@ async function openWorkspace() {
   return user
 }
 describe('Policy workspace', () => {
+  it('shows the last saved commission bill and opens its import', async () => {
+    custom = url => url.pathname.endsWith('/commission-imports/latest') ? jsonResponse({ file: { ...uploaded, original_filename: 'CM-November.pdf' }, committed_at: '2026-11-30T10:00:00Z', row_count: 87 }) : undefined
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: 'Upload Commission Bill' }))
+    const recent = await screen.findByRole('region', { name: 'Last imported commission bill' })
+    expect(await within(recent).findByText('CM-November.pdf')).toBeVisible()
+    expect(within(recent).getByText(/Imported .*87 policies/)).toBeVisible()
+    await user.click(within(recent).getByRole('button', { name: 'View import' }))
+    expect(await screen.findByRole('dialog', { name: 'Review your extracted policies' })).toBeVisible()
+  })
+  it('shows an empty commission history without blocking file selection', async () => {
+    const user = await openWorkspace()
+    await user.click(screen.getByRole('button', { name: 'Upload Commission Bill' }))
+    expect(await screen.findByText('No commission bill imported yet.')).toBeVisible()
+    expect(screen.getByLabelText('Choose PDF files')).toBeEnabled()
+  })
   it('shows approval management only for an account administrator', async () => {
     custom = url => {
       if (url.pathname.endsWith('/account')) return jsonResponse({ ...activeAccount, is_admin: true, full_name: 'Register Owner' })

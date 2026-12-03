@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, FileText, FolderUp, LoaderCircle, Plus, X } from 'lucide-react'
 import { useAuth } from '../auth'
-import { fileSize, request } from '../lib'
+import { fileSize, request, timestamp } from '../lib'
 import { documentLabel, type DocumentType, type UploadedFile } from '../types'
 import { Badge, ErrorNotice, Modal } from './ui'
 
@@ -23,6 +23,8 @@ export default function UploadModal({ onClose, onReview, notify, documentType = 
   const kind = excel ? 'XLSX files' : 'PDFs'
   const { token } = useAuth()
   const cache = useQueryClient()
+  const latest = useQuery({ queryKey: ['latest-commission-import'], enabled: documentType === 'commission_bill', staleTime: 0,
+    queryFn: ({ signal }) => request<{ file: UploadedFile | null; committed_at: string | null; row_count: number }>('/api/v1/commission-imports/latest', token, { signal }) })
   const input = useRef<HTMLInputElement>(null)
   const [files, setFiles] = useState<File[]>([])
   const [dragging, setDragging] = useState(false)
@@ -38,6 +40,11 @@ export default function UploadModal({ onClose, onReview, notify, documentType = 
   }
   return <Modal title={excel ? 'Upload Excel policy list' : documentType === 'fpr' ? 'Upload FPR for existing policies' : documentType === 'policy_list' ? 'Update addresses from Policy List' : documentType === 'commission_bill' ? 'Upload commission bills' : 'Upload NB statements'} description={`${documentLabel(documentType)} ${excel ? 'XLSX files' : 'PDFs'} · Review the extracted details before saving.`} onClose={() => { if (!upload.isPending) onClose() }}>
     <div className="modal-body">
+      {documentType === 'commission_bill' && <section className="latest-commission" aria-label="Last imported commission bill">
+        <FileText size={22} aria-hidden="true" /><div><h3>Last imported commission bill</h3>
+          {latest.isPending ? <p role="status">Checking your last import…</p> : latest.error ? <ErrorNotice error={latest.error} retry={() => void latest.refetch()} /> : latest.data?.file ? <><strong>{latest.data.file.original_filename}</strong><p>Imported {timestamp(latest.data.committed_at)} · {latest.data.row_count.toLocaleString('en-IN')} policies</p></> : <p>No commission bill imported yet.</p>}
+        </div>{latest.data?.file?.import_id && <button className="button button-small" disabled={upload.isPending} onClick={() => onReview(latest.data!.file!.import_id!)}>View import<ArrowRight size={15} /></button>}
+      </section>}
       {!upload.data && <><input ref={input} className="sr-only" aria-label={excel ? 'Choose XLSX files' : 'Choose PDF files'} type="file" multiple={!excel} accept={excel ? '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf,.pdf'} disabled={upload.isPending} onChange={e => { addFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
         <button type="button" className={`dropzone ${dragging ? 'dragging' : ''}`} disabled={upload.isPending} onClick={() => input.current?.click()} onDragOver={e => { e.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={e => { e.preventDefault(); setDragging(false); if (!upload.isPending) addFiles(Array.from(e.dataTransfer.files)) }}><span className="drop-icon"><FolderUp size={30} strokeWidth={1.6} /></span><strong>Drop your {excel ? 'Excel policy lists' : 'PDF statements'} here</strong><span>or <b>browse files</b> on your device</span></button>
         {files.length > 0 && <div className="selected-files"><div className="selection-heading"><strong>{files.length} {files.length === 1 ? 'file' : 'files'} selected</strong><span>{fileSize(files.reduce((sum, file) => sum + file.size, 0))} total</span></div>{files.map((file, index) => <div className="selected-file" key={`${file.name}-${index}`}><FileText size={21} /><span><strong>{file.name}</strong><small>{fileSize(file.size)}</small></span><button className="icon-button" disabled={upload.isPending} aria-label={`Remove ${file.name}`} onClick={() => setFiles(files.filter((_, i) => i !== index))}><X size={16} /></button></div>)}<button className="text-button" disabled={upload.isPending} onClick={() => input.current?.click()}><Plus size={15} />Add more files</button></div>}
