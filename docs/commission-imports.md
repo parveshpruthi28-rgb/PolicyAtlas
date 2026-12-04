@@ -52,11 +52,11 @@ update it under the existing NB rules.
   the saved mode and the adjustment rule below.
 - **Existing policy, blank Adj.Date:** retain the saved FUP date. Other mapped
   commission fields can still update.
-- **Existing policy, saved FUP equal to or later than DueDt:** retain the saved
-  FUP, even when DueDt plus the payment interval would be later. Compare actual
-  calendar dates against the selected source DueDt, before adding an interval.
+- **Existing policy, saved FUP equal to or later than DueDt plus the payment interval:**
+  retain the saved FUP. Calculate the target date first, then compare actual
+  calendar dates against that target.
   Other mapped commission fields can still update.
-- **Existing policy, saved FUP earlier than DueDt or blank, Adj.Date present:**
+- **Existing policy, saved FUP earlier than DueDt plus the payment interval or blank, Adj.Date present:**
   add the interval below to DueDt, using the policy's saved payment mode.
   Adj.Date is a gate, not the calculation base.
 - **Existing policy, nonblank invalid saved FUP:** retain FUP and show a warning

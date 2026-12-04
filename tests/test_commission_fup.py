@@ -53,12 +53,12 @@ def test_invalid_commission_dates_preserve_saved_fup_without_normalizing(due, ad
 @pytest.mark.parametrize(("saved", "expected"), [
     ("", "28/09/2026"), (" \t", "28/09/2026"),
     ("27/08/2026", "28/09/2026"), ("31/12/2025", "28/09/2026"),
-    ("28/08/2026", "28/08/2026"), ("29/08/2026", "29/08/2026"),
+    ("28/08/2026", "28/09/2026"), ("29/08/2026", "28/09/2026"),
     ("28/09/2026", "28/09/2026"), ("01/01/2027", "01/01/2027"),
-    ("2026-08-28", "2026-08-28"), ("2026-08-27", "28/09/2026"),
+    ("2026-08-28", "28/09/2026"), ("2026-08-27", "28/09/2026"),
     ("N/A", "N/A"), ("31/09/2025", "31/09/2025"),
 ])
-def test_commission_fup_only_updates_when_saved_date_is_before_source_due(client, saved, expected):
+def test_commission_fup_only_updates_when_saved_date_is_before_calculated_fup(client, saved, expected):
     assert client.post("/api/v1/policies", json=example(mode="M", fup_date=saved)).status_code == 201
     file = commission_upload(client)
     row = preview(client, file)["rows"][0]
@@ -82,7 +82,7 @@ def test_commission_fup_only_updates_when_saved_date_is_before_source_due(client
 
 
 @pytest.mark.integration
-def test_commission_fup_change_after_preview_requires_refresh_and_preserves_later_date(client):
+def test_commission_fup_change_after_preview_requires_refresh_and_recalculates(client):
     client.post("/api/v1/policies", json=example(mode="M", fup_date="01/01/2026"))
     file = commission_upload(client)
     row = preview(client, file)["rows"][0]
@@ -92,10 +92,10 @@ def test_commission_fup_change_after_preview_requires_refresh_and_preserves_late
     }).status_code == 200
     assert commit(client, file, [apply(row)]).status_code == 409
     refreshed = preview(client, file)["rows"][0]
-    assert refreshed["values"]["fup_date"] == "29/08/2026"
-    assert "fup_date" not in refreshed["changes"]
+    assert refreshed["values"]["fup_date"] == "28/09/2026"
+    assert "fup_date" in refreshed["changes"]
     assert commit(client, file, [apply(refreshed)]).status_code == 200
-    assert client.get("/api/v1/policies/000000001").json()["values"]["fup_date"] == "29/08/2026"
+    assert client.get("/api/v1/policies/000000001").json()["values"]["fup_date"] == "28/09/2026"
 
 
 @pytest.mark.integration
@@ -289,7 +289,7 @@ def test_missing_or_unsupported_mode_never_copies_due_date_into_existing_fup(cli
 
 
 @pytest.mark.integration
-def test_commission_after_fpr_keeps_equal_due_then_advances_for_later_due(client):
+def test_commission_after_fpr_advances_equal_due_by_payment_interval(client):
     from tests.fpr_factory import make_fpr
     from tests.test_fpr import upload_fpr
 
@@ -304,7 +304,7 @@ def test_commission_after_fpr_keeps_equal_due_then_advances_for_later_due(client
     assert filled["values"]["mode"] == "M" and filled["values"]["fup_date"] == "15/11/2026"
     later = commission_upload(client, [commission_row("000123456", due="15/11/2026", adjustment="20/11/2026")])
     row = preview(client, later)["rows"][0]
-    assert row["values"]["fup_date"] == "15/11/2026"
+    assert row["values"]["fup_date"] == "15/12/2026"
     assert commit(client, later, [apply(row)]).status_code == 200
     next_bill = commission_upload(client, [commission_row("000123456", due="15/12/2026", adjustment="20/12/2026")])
     row = preview(client, next_bill)["rows"][0]

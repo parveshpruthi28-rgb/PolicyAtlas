@@ -50,17 +50,18 @@ def commission_values(values: dict, details: dict, policy: Policy | None) -> tup
             try:
                 parse_date(adjustment)
                 date = parse_date(due)
+                year, month = divmod(date.year * 12 + date.month - 1 + months, 12)
+                month += 1
+                day = min(date.day, monthrange(year, month)[1])
+                candidate = date.replace(year=year, month=month, day=day)
                 saved_date = parse_policy_date(policy.fup_date or "")
                 if (policy.fup_date or "").strip() and saved_date is None:
                     reason = "Saved FUP date format is unrecognized. FUP is unchanged; correct it manually."
                     warnings.append(reason)
-                elif saved_date is not None and saved_date >= date.date():
-                    reason = f"Saved FUP {policy.fup_date} is equal to or later than source DueDt {due}. FUP is unchanged."
+                elif saved_date is not None and saved_date >= candidate.date():
+                    reason = f"Saved FUP {policy.fup_date} is equal to or later than calculated FUP {candidate.strftime("%d/%m/%Y")} (DueDt {due} + {months} month(s)). FUP is unchanged."
                 else:
-                    year, month = divmod(date.year * 12 + date.month - 1 + months, 12)
-                    month += 1
-                    day = min(date.day, monthrange(year, month)[1])
-                    incoming["fup_date"] = date.replace(year=year, month=month, day=day).strftime("%d/%m/%Y")
+                    incoming["fup_date"] = candidate.strftime("%d/%m/%Y")
                     reason = f"Adj.Date is present: DueDt {due} + {months} month(s), using saved payment mode {mode}."
             except ValueError:
                 reason = "The commission date cannot be used to calculate FUP. FUP is unchanged."
