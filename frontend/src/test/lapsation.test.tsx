@@ -177,15 +177,15 @@ describe('Policy Lapsation', () => {
     expect(latestParams().get('months_ago')).toBe('6')
   })
 
-  it('does not display the previous cohort while a newly selected month is loading', async () => {
+  it('keeps previous results visible with an updating notice while loading a new month', async () => {
     const user = await openLapsation()
     await screen.findByRole('button', { name: '000123' })
     let finish: (value: Response) => void = () => {}
     lapseResponse = () => new Promise<Response>(resolve => { finish = resolve })
     await user.click(screen.getByRole('button', { name: '1 year' }))
-    await screen.findByText('Loading policies…')
-    expect(screen.queryByRole('button', { name: '000123' })).not.toBeInTheDocument()
-    expect(screen.queryByText('1 May 2026 – 31 May 2026')).not.toBeInTheDocument()
+    expect(await screen.findByRole('status', { name: 'Updating results' })).toHaveTextContent('Showing previous results')
+    expect(screen.getByRole('button', { name: '000123' })).toBeVisible()
+    expect(screen.getByText('1 May 2026 – 31 May 2026')).toBeVisible()
     finish(response(result(new URL('http://localhost?months_ago=12'))))
     expect(await screen.findByText('1 Nov 2025 – 30 Nov 2025')).toBeVisible()
   })

@@ -13,7 +13,7 @@ const record: Policy = {
 }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 let fetchMock: ReturnType<typeof vi.fn>
-let businessResponse: () => Response
+let businessResponse: () => Response | Promise<Response>
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -136,6 +136,19 @@ describe('New Business', () => {
       expect(params.get('descending')).toBe('true')
     })
     expect(screen.queryByRole('button', { name: /download/i })).not.toBeInTheDocument()
+  })
+
+  it('keeps the previous year visible while another year is loading', async () => {
+    const user = await openBusiness()
+    await screen.findByRole('button', { name: '000123' })
+    let finish: (value: Response) => void = () => {}
+    businessResponse = () => new Promise<Response>(resolve => { finish = resolve })
+    await user.click(screen.getByRole('button', { name: 'Last FY' }))
+    expect(await screen.findByRole('status', { name: 'Updating results' })).toHaveTextContent('Showing previous results')
+    expect(screen.getByRole('button', { name: '000123' })).toBeVisible()
+    finish(response({ total: 1, items: [{ ...record, values: { ...record.values, policy_number: 'LAST-YEAR' } }] }))
+    expect(await screen.findByRole('button', { name: 'LAST-YEAR' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '000123' })).not.toBeInTheDocument()
   })
 
   it('keeps year controls usable for empty years and server errors', async () => {

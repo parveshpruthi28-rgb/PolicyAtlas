@@ -217,3 +217,12 @@ choices. Choices are kept while switching filters and pages. Confirmation and
 saving still cover decisions for the entire import, including hidden rows. The
 same controls apply to NB statements, policy lists, commission bills, and saved
 or discarded import history.
+
+Policy Register, Due List, New Business, Lapsation and family results retain their
+previous results during same-agency page/filter/period requests. A compact
+Updating notice identifies when previous results are still on screen; tables
+advertise their busy state. Agency changes do not reuse another agency's rows,
+and account changes continue to use separate caches. Requests consume the query
+AbortSignal so superseded work is cancelled. Uploaded files use the same notice
+with their existing retained-results behavior. Date-view PDF downloads remain
+disabled while results are updating.

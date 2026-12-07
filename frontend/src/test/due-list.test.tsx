@@ -13,7 +13,7 @@ const record: Policy = {
 }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 let fetchMock: ReturnType<typeof vi.fn>
-let dueResponse: (url: URL) => Response
+let dueResponse: (url: URL) => Response | Promise<Response>
 let familyResponse: (url: URL) => Response
 let downloadResponse: (url: URL) => Response
 let modesResponse: () => Response
@@ -324,6 +324,43 @@ describe('Due List', () => {
     expect(screen.queryByLabelText('FUP date filter')).not.toBeInTheDocument()
     await user.selectOptions(screen.getByLabelText('Payment mode filter'), 'YLY')
     await waitFor(() => expect(latestParams().get('mode')).toBe('YLY'))
+  })
+
+  it('retains rows during pagination and filtering, cancels superseded requests, and replaces stale results', async () => {
+    const user = await openDueList()
+    await screen.findByRole('button', { name: '000123' })
+    const pending: ((value: Response) => void)[] = []
+    dueResponse = () => new Promise<Response>(resolve => { pending.push(resolve) })
+    await user.click(screen.getByRole('button', { name: 'Next page' }))
+    expect(await screen.findByRole('status', { name: 'Updating results' })).toHaveTextContent('Showing previous results')
+    expect(screen.getByRole('button', { name: '000123' })).toBeVisible()
+    const obsolete = fetchMock.mock.calls.find(([url]) => {
+      const parsed = new URL(url, 'http://localhost')
+      return parsed.pathname.endsWith('/due-list') && parsed.searchParams.get('offset') === '25'
+    })![1].signal as AbortSignal
+    await user.selectOptions(screen.getByLabelText('Payment mode filter'), 'Q')
+    await waitFor(() => expect(pending).toHaveLength(2))
+    expect(obsolete.aborted).toBe(true)
+    expect(screen.getByRole('button', { name: '000123' })).toBeVisible()
+    pending[1](response({ total: 1, items: [{ ...record, values: { ...record.values, policy_number: '000456' } }] }))
+    expect(await screen.findByRole('button', { name: '000456' })).toBeVisible()
+    expect(screen.queryByRole('status', { name: 'Updating results' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '000123' })).not.toBeInTheDocument()
+    pending[0](response({ total: 60, items: [record] }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: '000123' })).not.toBeInTheDocument())
+  })
+
+  it('clears previous rows immediately when switching agencies', async () => {
+    const user = await openDueList()
+    await screen.findByRole('button', { name: '000123' })
+    let finish: (value: Response) => void = () => {}
+    dueResponse = () => new Promise<Response>(resolve => { finish = resolve })
+    await user.selectOptions(screen.getByLabelText('Agency / Agent code'), 'code:0007')
+    expect(await screen.findByText('Loading policies…')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '000123' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'Updating results' })).not.toBeInTheDocument()
+    finish(response({ total: 1, items: [{ ...record, values: { ...record.values, policy_number: 'NEW-AGENCY' } }] }))
+    expect(await screen.findByRole('button', { name: 'NEW-AGENCY' })).toBeVisible()
   })
 
   it('shows an empty period with usable controls and displays server failures', async () => {

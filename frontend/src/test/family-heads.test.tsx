@@ -236,3 +236,28 @@ describe('Choosing a family head', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Zoya Head is now the head of family FC001')
   })
 })
+
+
+it.each(['search', 'agency'])('handles pending family %s changes without crossing agency boundaries', async action => {
+  const user = await signIn()
+  await user.click(screen.getByRole('button', { name: 'Family View' }))
+  await screen.findByRole('article', { name: 'Family FC001' })
+  const normal = fetchMock.getMockImplementation() as (input: string, init?: RequestInit) => Promise<Response>
+  let finish: (value: Response) => void = () => {}
+  fetchMock.mockImplementation(async (input: string, init: RequestInit = {}) => {
+    if (new URL(input, 'http://localhost').pathname.endsWith('/families')) return new Promise<Response>(resolve => { finish = resolve })
+    return normal(input, init)
+  })
+  if (action === 'search') {
+    await user.type(screen.getByLabelText('Search families'), 'Zoya')
+    expect(await screen.findByRole('status', { name: 'Updating results' })).toHaveTextContent('Showing previous results')
+    expect(screen.getByRole('article', { name: 'Family FC001' })).toBeVisible()
+  } else {
+    await user.selectOptions(screen.getByLabelText('Agency / Agent code'), 'unassigned')
+    expect(await screen.findByText('Finding families and their policies…')).toBeVisible()
+    expect(screen.queryByRole('article', { name: 'Family FC001' })).not.toBeInTheDocument()
+  }
+  finish(response({ total: 0, items: [] }))
+  await screen.findByRole('heading', { name: action === 'search' ? 'No matching families' : 'No families to show yet' })
+  expect(screen.queryByRole('status', { name: 'Updating results' })).not.toBeInTheDocument()
+})

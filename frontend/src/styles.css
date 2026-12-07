@@ -244,3 +244,7 @@
 /* Bring the policy heading and its toolbar closer to the workspace topbar. */
 .page-content.policy-workspace-content{padding-top:14px}
 @media(max-width:700px){.page-content.policy-workspace-content{padding-top:10px}}
+
+.results-updating{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 24px 14px;padding:9px 12px;border:1px solid #dfe7db;border-radius:7px;background:#f4f7f0;color:#536b50;font-size:12px;line-height:1.5}
+.results-updating strong{font-weight:550}.results-updating span{color:#6f7f66}
+@media(max-width:700px){.results-updating{margin-left:12px;margin-right:12px;font-size:11px}}

@@ -33,3 +33,8 @@ export function Pagination({ offset, limit, total, onChange }: { offset: number;
     <div><button className="button button-small" aria-label="Previous page" disabled={offset === 0} onClick={() => onChange(Math.max(0, offset - limit))}><ChevronLeft size={16} />Previous</button>
       <button className="button button-small" aria-label="Next page" disabled={offset + limit >= total} onClick={() => onChange(offset + limit)}>Next<ChevronRight size={16} /></button></div></div>
 }
+
+
+export function UpdatingResults({ previous = false }: { previous?: boolean }) {
+  return <p className="results-updating" role="status" aria-label="Updating results"><LoaderCircle size={14} className="spin" aria-hidden="true" /><strong>Updating…</strong>{previous && <span>Showing previous results until the new results are ready.</span>}</p>
+}
