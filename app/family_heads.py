@@ -1,8 +1,8 @@
 """Persist family-head choices separately from imported policy values."""
 
 from fastapi import HTTPException
-from sqlalchemy import func, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy import case, func, select, text
+from sqlalchemy.orm import Session, aliased
 
 from app.models import FamilyHead, Policy, PolicyMetadata, new_id, now
 from app.schemas import ChooseFamilyHeadRequest
@@ -19,26 +19,42 @@ def attach_family_heads(session: Session, records: list[dict]) -> list[dict]:
     codes = {p["fc_code"] for p in records if p["fc_code"].strip()}
     heads = {}
     if codes:
+        # Count the complete unarchived family, independently of page, agency,
+        # search and due-date filters. Resolve manual heads and singleton
+        # fallbacks in this same statement, using live contact fields.
+        families = (select(
+            PolicyMetadata.workspace_id, PolicyMetadata.fc_code,
+            func.count().label("size"),
+            func.min(PolicyMetadata.policy_number).label("singleton_number"),
+        ).where(PolicyMetadata.fc_code.in_(codes), PolicyMetadata.deleted_at.is_(None))
+         .group_by(PolicyMetadata.workspace_id, PolicyMetadata.fc_code).subquery())
+        head_metadata = aliased(PolicyMetadata)
+        manual = head_metadata.policy_number.is_not(None)
         rows = session.execute(
-            select(FamilyHead, Policy)
-            .join(Policy, (FamilyHead.workspace_id == Policy.workspace_id)
-                  & (FamilyHead.policy_number == Policy.policy_number))
-            .join(PolicyMetadata, (PolicyMetadata.workspace_id == Policy.workspace_id)
-                  & (PolicyMetadata.policy_number == Policy.policy_number))
-            .where(FamilyHead.f_code == PolicyMetadata.fc_code, FamilyHead.f_code.in_(codes), PolicyMetadata.deleted_at.is_(None))
-        )
-        heads = {head.f_code: head_details(policy, head.revision) for head, policy in rows}
-        # Count the complete active family across agencies, independently of
-        # search, date ranges, pagination or the records currently displayed.
-        unchosen = codes - heads.keys()
-        if unchosen:
-            singletons = (select(PolicyMetadata.fc_code)
-                          .where(PolicyMetadata.fc_code.in_(unchosen), PolicyMetadata.deleted_at.is_(None))
-                          .group_by(PolicyMetadata.fc_code).having(func.count() == 1))
-            rows = session.execute(
-                select(PolicyMetadata.fc_code, Policy).join(Policy)
-                .where(PolicyMetadata.fc_code.in_(singletons), PolicyMetadata.deleted_at.is_(None)))
-            heads.update({code: head_details(policy, None, automatic=True) for code, policy in rows})
+            select(families.c.fc_code, Policy.policy_number, Policy.policy_holder,
+                   Policy.address, Policy.mobile,
+                   case((manual, FamilyHead.revision), else_=None).label("revision"),
+                   head_metadata.policy_number.is_(None).label("automatic"))
+            .select_from(families)
+            .outerjoin(FamilyHead, (FamilyHead.workspace_id == families.c.workspace_id)
+                       & (FamilyHead.f_code == families.c.fc_code))
+            .outerjoin(head_metadata,
+                       (head_metadata.workspace_id == FamilyHead.workspace_id)
+                       & (head_metadata.policy_number == FamilyHead.policy_number)
+                       & (head_metadata.fc_code == families.c.fc_code)
+                       & head_metadata.deleted_at.is_(None))
+            .join(Policy, (Policy.workspace_id == families.c.workspace_id)
+                  & (Policy.policy_number == case(
+                      (manual, head_metadata.policy_number),
+                      (families.c.size == 1, families.c.singleton_number),
+                      else_=None,
+                  )))
+        ).mappings()
+        heads = {row["fc_code"]: {
+            "policy_number": row["policy_number"], "name": row["policy_holder"],
+            "address": row["address"], "mobile": row["mobile"],
+            "revision": row["revision"], "automatic": row["automatic"],
+        } for row in rows}
     for record in records:
         head = heads.get(record["fc_code"])
         record["family_head"] = head

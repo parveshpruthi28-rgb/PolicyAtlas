@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pdfplumber
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from app.models import FamilyHead, Membership
@@ -300,3 +300,44 @@ def test_automatic_head_recomputed_when_membership_changes_and_manual_choice_win
     create(client, "THIRD", fc_code="fc00001")
     assert register(client)["THIRD"]["family_head"]["policy_number"] == "FIRST"
     assert register(client)["THIRD"]["family_head"]["automatic"] is False
+
+
+@pytest.mark.parametrize("numbers", [["MEMBER"], ["SINGLE"], ["MEMBER", "SINGLE", "AMBIGUOUS"], []])
+def test_head_attachment_uses_one_read_for_manual_and_automatic_families(client, postgres_engine, numbers):
+    from app.family_heads import attach_family_heads
+    from app.models import DEFAULT_WORKSPACE_ID
+    from app.workspace_session import WorkspaceSession
+
+    create(client, "MEMBER", family="FC00001", agent_code="A")
+    create(client, "HEAD", family="FC00001", agent_code="B", policy_holder="Selected head", address="Head address", mobile="000123")
+    create(client, "SINGLE", family="FC00002", policy_holder="Automatic head")
+    create(client, "AMBIGUOUS", family="FC00003", agent_code="A")
+    create(client, "OTHER", family="FC00003", agent_code="B")
+    assert choose(client, "HEAD").status_code == 200
+    policies = register(client)
+    records = [policies[number] for number in numbers]
+    records.append({"fc_code": "", "values": {"policy_number": "BLANK"}})
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, many):
+        statements.append(statement)
+
+    event.listen(postgres_engine, "before_cursor_execute", capture)
+    try:
+        with WorkspaceSession(bind=postgres_engine, workspace_id=DEFAULT_WORKSPACE_ID) as session:
+            assert attach_family_heads(session, records) is records
+    finally:
+        event.remove(postgres_engine, "before_cursor_execute", capture)
+    assert len(statements) == (1 if numbers else 0)
+    assert all(sql.startswith("SELECT") and "FOR UPDATE" not in sql for sql in statements)
+    attached = {record["values"]["policy_number"]: record for record in records}
+    if "MEMBER" in attached:
+        assert attached["MEMBER"]["family_head"] == policies["HEAD"]["family_head"]
+        assert attached["MEMBER"]["family_head"]["automatic"] is False
+        assert attached["MEMBER"]["family_role"] == "member"
+    if "SINGLE" in attached:
+        assert attached["SINGLE"]["family_head"]["automatic"] is True
+        assert attached["SINGLE"]["family_role"] == "head"
+    if "AMBIGUOUS" in attached:
+        assert attached["AMBIGUOUS"]["family_head"] is None
+    assert attached["BLANK"]["family_head"] is None
