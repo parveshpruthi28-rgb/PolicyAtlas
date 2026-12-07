@@ -18,7 +18,7 @@ from tests.test_commission_api import apply, commission_upload, commit, preview
 ])
 def test_mode_intervals_are_added_to_due_date_not_adj_or_saved_fup(mode, expected):
     values = example(fup_date="28/08/2026")
-    policy = Policy(**example(mode=mode, fup_date="01/01/2020"))
+    policy = Policy(**example(mode=mode, fup_date="28/01/2020"))
     result, warnings, calculation = commission_values(values, {"selected_adjustment_date": "01/10/2026"}, policy)
     assert result["fup_date"] == calculation["effective_fup_date"] == expected
     assert values["fup_date"] == "28/08/2026"  # Source remains unchanged.
@@ -52,10 +52,11 @@ def test_invalid_commission_dates_preserve_saved_fup_without_normalizing(due, ad
 @pytest.mark.integration
 @pytest.mark.parametrize(("saved", "expected"), [
     ("", "28/09/2026"), (" \t", "28/09/2026"),
-    ("27/08/2026", "28/09/2026"), ("31/12/2025", "28/09/2026"),
-    ("28/08/2026", "28/09/2026"), ("29/08/2026", "28/09/2026"),
-    ("28/09/2026", "28/09/2026"), ("01/01/2027", "01/01/2027"),
-    ("2026-08-28", "28/09/2026"), ("2026-08-27", "28/09/2026"),
+    ("27/08/2026", "27/09/2026"), ("31/12/2025", "30/09/2026"),
+    ("28/08/2026", "28/09/2026"), ("29/08/2026", "29/09/2026"),
+    ("28/09/2026", "28/09/2026"), ("01/09/2026", "01/09/2026"),
+    ("2026-09-01", "2026-09-01"), ("01/01/2027", "01/01/2027"),
+    ("2026-08-28", "28/09/2026"), ("2026-08-27", "27/09/2026"),
     ("N/A", "N/A"), ("31/09/2025", "31/09/2025"),
 ])
 def test_commission_fup_only_updates_when_saved_date_is_before_calculated_fup(client, saved, expected):
@@ -86,16 +87,16 @@ def test_commission_fup_change_after_preview_requires_refresh_and_recalculates(c
     client.post("/api/v1/policies", json=example(mode="M", fup_date="01/01/2026"))
     file = commission_upload(client)
     row = preview(client, file)["rows"][0]
-    assert row["values"]["fup_date"] == "28/09/2026"
+    assert row["values"]["fup_date"] == "01/09/2026"
     assert client.patch("/api/v1/policies/000000001", json={
         "expected_version": 1, "values": {"fup_date": "29/08/2026"},
     }).status_code == 200
     assert commit(client, file, [apply(row)]).status_code == 409
     refreshed = preview(client, file)["rows"][0]
-    assert refreshed["values"]["fup_date"] == "28/09/2026"
+    assert refreshed["values"]["fup_date"] == "29/09/2026"
     assert "fup_date" in refreshed["changes"]
     assert commit(client, file, [apply(refreshed)]).status_code == 200
-    assert client.get("/api/v1/policies/000000001").json()["values"]["fup_date"] == "28/09/2026"
+    assert client.get("/api/v1/policies/000000001").json()["values"]["fup_date"] == "29/09/2026"
 
 
 @pytest.mark.integration
@@ -108,7 +109,7 @@ def test_impossible_source_dates_upload_preview_and_commit(client, field, existi
     assert file["status"] == "processed"
     row = preview(client, file)["rows"][0]
     assert any("31/09/2025" in warning for warning in row["warnings"])
-    expected_fup = ("28/09/2026" if field == "risk" else "01/01/2026") if existing else ""
+    expected_fup = ("01/09/2026" if field == "risk" else "01/01/2026") if existing else ""
     assert row["values"]["fup_date"] == expected_fup
     raw = row["source_details"]["source_rows"][0]
     if field == "adjustment":
@@ -140,7 +141,7 @@ def test_preview_commit_audit_and_raw_source_agree(client, postgres_engine, mode
     file = commission_upload(client, [commission_row(adjustment="02/09/2026")])
     row = preview(client, file)["rows"][0]
     months = {"M": 1, "MLY": 1, "Q": 3, "QLY": 3, "H": 6, "HLY": 6, "Y": 12, "YLY": 12}[mode]
-    expected = {1: "28/09/2026", 3: "28/11/2026", 6: "28/02/2027", 12: "28/08/2027"}[months]
+    expected = {1: "01/09/2026", 3: "01/11/2026", 6: "01/02/2027", 12: "01/08/2027"}[months]
     assert row["values"]["fup_date"] == expected
     assert row["changes"]["fup_date"] == {"current": "01/01/2026", "incoming": expected}
     assert row["source_details"]["fup_calculation"]["adjustment_date"] == "02/09/2026"
@@ -219,13 +220,13 @@ def test_changed_payment_mode_requires_refresh_and_recalculation(client):
     client.post("/api/v1/policies", json=example(mode="M"))
     file = commission_upload(client)
     row = preview(client, file)["rows"][0]
-    assert row["values"]["fup_date"] == "28/09/2026"
+    assert row["values"]["fup_date"] == "03/09/2026"
     assert client.patch("/api/v1/policies/000000001", json={"expected_version": 1, "values": {"mode": "Y"}}).status_code == 200
     assert commit(client, file, [apply(row)]).status_code == 409
     refreshed = preview(client, file)["rows"][0]
-    assert refreshed["values"]["fup_date"] == "28/08/2027"
+    assert refreshed["values"]["fup_date"] == "03/08/2027"
     assert commit(client, file, [apply(refreshed)]).status_code == 200
-    assert client.get("/api/v1/policies/000000001").json()["values"]["fup_date"] == "28/08/2027"
+    assert client.get("/api/v1/policies/000000001").json()["values"]["fup_date"] == "03/08/2027"
 
 
 @pytest.mark.integration
@@ -255,7 +256,7 @@ def test_old_import_preserves_fup_and_same_pdf_gets_a_current_preview(client, po
     new = commission_upload(client, data=data)
     assert new["status"] == "processed" and new["import_id"] != old["import_id"]
     assert preview(client, new)["parser_version"] == PARSER_VERSION
-    assert preview(client, new)["rows"][0]["values"]["fup_date"] == "28/09/2026"
+    assert preview(client, new)["rows"][0]["values"]["fup_date"] == "03/09/2026"
     retry = commission_upload(client, data=data)
     assert retry["status"] == "duplicate" and retry["import_id"] == new["import_id"]
 
@@ -313,3 +314,19 @@ def test_commission_after_fpr_advances_equal_due_by_payment_interval(client):
     saved = client.get("/api/v1/policies/000123456").json()
     assert saved["values"]["fup_date"] == "15/01/2027"
     assert saved["fc_code"] == created["fc_code"]
+
+
+@pytest.mark.parametrize(("due", "saved", "expected"), [
+    ("15/06/2026", "10/08/2026", "10/09/2026"),
+    ("15/06/2026", "01/09/2026", "01/09/2026"),
+    ("15/06/2026", "30/09/2026", "30/09/2026"),
+    ("15/11/2026", "31/12/2026", "28/02/2027"),
+    ("15/11/2023", "31/12/2023", "29/02/2024"),
+    ("15/10/2026", "10/12/2026", "10/01/2027"),
+])
+def test_month_year_comparison_preserves_day_and_clamps_month_end(due, saved, expected):
+    policy = Policy(**example(mode="Q", fup_date=saved))
+    result, _, _ = commission_values(
+        example(fup_date=due), {"selected_adjustment_date": due}, policy,
+    )
+    assert result["fup_date"] == expected

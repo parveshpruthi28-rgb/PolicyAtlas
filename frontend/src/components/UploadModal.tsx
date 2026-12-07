@@ -38,7 +38,7 @@ export default function UploadModal({ onClose, onReview, notify, documentType = 
     if (message) { setError(new Error(message)); return }
     setError(null); setFiles(next)
   }
-  return <Modal fixedActions title={excel ? 'Upload Excel policy list' : documentType === 'fpr' ? 'Upload FPR for existing policies' : documentType === 'policy_list' ? 'Update addresses from Policy List' : documentType === 'commission_bill' ? 'Upload commission bills' : 'Upload NB statements'} description={`${documentLabel(documentType)} ${excel ? 'XLSX files' : 'PDFs'} · Review the extracted details before saving.`} onClose={() => { if (!upload.isPending) onClose() }}>
+  return <Modal fixedActions title={excel ? 'Upload Excel policy list' : documentType === 'fpr' ? 'Update from FPR' : documentType === 'policy_list' ? 'Update addresses from Policy List' : documentType === 'commission_bill' ? 'Upload commission bills' : 'Upload NB statements'} description={`${documentLabel(documentType)} ${excel ? 'XLSX files' : 'PDFs'} · Review the extracted details before saving.`} onClose={() => { if (!upload.isPending) onClose() }}>
     <div className="modal-body">
       {documentType === 'commission_bill' && <section className="latest-commission" aria-label="Last imported commission bill">
         <FileText size={22} aria-hidden="true" /><div><h3>Last imported commission bill</h3>

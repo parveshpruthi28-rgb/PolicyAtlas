@@ -310,11 +310,11 @@ describe('Policy workspace', () => {
   it('uploads multiple PDFs and commits updates only after explicit review using actual row IDs', async () => {
     let form: FormData | undefined; let body: unknown
     custom = (url, init) => {
-      if (url.pathname.endsWith('/imports') && init.method === 'POST') { form = init.body as FormData; return jsonResponse({ files: [uploaded, { ...uploaded, id: 'file-2', original_filename: 'invalid.pdf', status: 'failed', import_id: null, error_message: 'Unsupported PDF table format' }] }) }
+      if (url.pathname.endsWith('/commission-imports') && init.method === 'POST') { form = init.body as FormData; return jsonResponse({ files: [uploaded, { ...uploaded, id: 'file-2', original_filename: 'invalid.pdf', status: 'failed', import_id: null, error_message: 'Unsupported PDF table format' }] }) }
       if (url.pathname.endsWith('/save')) { body = JSON.parse(init.body as string); return jsonResponse(completedSave({ inserted: 0, updated: 1, unchanged: 0, skipped: 0 })) }
     }
     const user = await openWorkspace()
-    await chooseMenuItem(user, 'Import options', 'NB Import')
+    await user.click(screen.getByRole('button', { name: 'Upload Commission Bill' }))
     await user.upload(screen.getByLabelText('Choose PDF files'), [new File(['%PDF-1'], 'one.pdf', { type: 'application/pdf' }), new File(['%PDF-2'], 'two.pdf', { type: 'application/pdf' })])
     await user.click(screen.getByRole('button', { name: 'Upload 2 PDFs' }))
     expect(await screen.findByText('Unsupported PDF table format')).toBeVisible()
@@ -405,12 +405,12 @@ describe('Policy workspace', () => {
   it('opens a fresh review for an already uploaded PDF when policies are missing', async () => {
     let saved: unknown
     custom = (url, init) => {
-      if (url.pathname.endsWith('/imports') && init.method === 'POST') return jsonResponse({ files: [{ ...uploaded, id: 'reupload', duplicate_of_id: 'original-file', import_id: 'reimport' }] })
+      if (url.pathname.endsWith('/commission-imports') && init.method === 'POST') return jsonResponse({ files: [{ ...uploaded, id: 'reupload', duplicate_of_id: 'original-file', import_id: 'reimport' }] })
       if (url.pathname.endsWith('/imports/reimport')) return jsonResponse({ id: 'reimport', uploaded_file: uploaded, status: 'preview', total_rows: 1, counts: { new: 1 }, rows: [{ ...row, proposed_action: 'new', current_version: null, changes: {}, requires_decision: false }], commit_result: null })
       if (url.pathname.endsWith('/imports/reimport/save')) { saved = JSON.parse(init.body as string); return jsonResponse(completedSave({ inserted: 1, updated: 0, unchanged: 0, skipped: 0 })) }
     }
     const user = await openWorkspace()
-    await chooseMenuItem(user, 'Import options', 'NB Import')
+    await user.click(screen.getByRole('button', { name: 'Upload Commission Bill' }))
     await user.upload(screen.getByLabelText('Choose PDF files'), new File(['%PDF'], 'statement.pdf', { type: 'application/pdf' }))
     await user.click(screen.getByRole('button', { name: 'Upload 1 PDF' }))
     expect(await screen.findByText(/A fresh review has been created/)).toBeVisible()

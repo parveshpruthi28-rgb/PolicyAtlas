@@ -49,7 +49,7 @@ export default function PolicyDepositModal({ onClose, notify }: { onClose: () =>
     submitted.current = null; deposit.reset(); void preview.refetch()
   }
   function close() { if (!inFlight.current) onClose() }
-  return <Modal title="Policy deposit" description="Find a policy, choose the installments paid, then review the final FUP before saving." onClose={close}>
+  return <Modal title="FUP update" description="Find a policy, choose the installments paid, then review the final FUP before saving." onClose={close}>
     <div className="modal-body">
       <div className="deposit-picker"><label className="field">Policy number<div className="search-input"><Search size={17} /><input role="combobox" aria-label="Search policy number" aria-autocomplete="list" aria-expanded={open} aria-controls={listId} aria-activedescendant={open && items[highlighted] ? `${listId}-${highlighted}` : undefined} value={search} maxLength={100} disabled={deposit.isPending} autoComplete="off" placeholder="Type all or part of a policy number" onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onChange={event => {
         setSearch(event.target.value); setSelected(''); setInstallments(1); setOpen(true); submitted.current = null; deposit.reset()

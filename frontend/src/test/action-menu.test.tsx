@@ -7,7 +7,7 @@ import ActionMenu from '../components/ActionMenu'
 function renderMenu() {
   const onSelect = vi.fn()
   render(<ActionMenu label="Actions" ariaLabel="Workspace actions" icon={MoreHorizontal} onSelect={onSelect} items={[
-    { action: 'first', label: 'Policy deposit', icon: FileText },
+    { action: 'first', label: 'FUP update', icon: FileText },
     { action: 'second', label: 'Transfer FC Code', icon: FileText },
     { action: 'delete', label: 'Delete Policies', icon: Trash2, separator: true, danger: true },
   ]} />)
@@ -21,7 +21,7 @@ it('supports keyboard navigation, selection, and closes before opening an action
   trigger.focus()
   await user.keyboard('{ArrowDown}')
   expect(trigger).toHaveAttribute('aria-expanded', 'true')
-  expect(screen.getByRole('menuitem', { name: 'Policy deposit' })).toHaveFocus()
+  expect(screen.getByRole('menuitem', { name: 'FUP update' })).toHaveFocus()
   await user.keyboard('{ArrowDown}{Enter}')
   expect(onSelect).toHaveBeenCalledExactlyOnceWith('second')
   expect(screen.queryByRole('menu')).not.toBeInTheDocument()
@@ -36,7 +36,7 @@ it('supports end navigation and Escape without invoking a deletion', async () =>
   expect(screen.getByRole('menuitem', { name: 'Delete Policies' })).toHaveFocus()
   expect(screen.getByRole('separator')).toBeVisible()
   await user.keyboard('{Home}')
-  expect(screen.getByRole('menuitem', { name: 'Policy deposit' })).toHaveFocus()
+  expect(screen.getByRole('menuitem', { name: 'FUP update' })).toHaveFocus()
   await user.keyboard('{End}{Escape}')
   expect(trigger).toHaveFocus()
   expect(trigger).toHaveAttribute('aria-expanded', 'false')

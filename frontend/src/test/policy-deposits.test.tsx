@@ -48,7 +48,7 @@ async function openDeposit() {
   await user.type(screen.getByLabelText('Local development token'), 'test-token')
   await user.click(screen.getByRole('button', { name: 'Sign in to workspace' }))
   await screen.findByRole('button', { name: '000123' })
-  await chooseMenuItem(user, 'Workspace actions', 'Policy deposit')
+  await chooseMenuItem(user, 'Workspace actions', 'FUP update')
   return user
 }
 
@@ -60,7 +60,7 @@ async function choosePolicy(user: ReturnType<typeof userEvent.setup>, keyboard =
   await screen.findByRole('region', { name: 'Review deposit' })
 }
 
-describe('Policy deposit', () => {
+describe('FUP update', () => {
   it('searches by number, reviews the proposed date and saves one installment', async () => {
     const user = await openDeposit()
     expect(screen.getByRole('button', { name: 'Mark as paid' })).toBeDisabled()

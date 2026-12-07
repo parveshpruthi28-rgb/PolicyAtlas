@@ -25,7 +25,7 @@ export default function FprAutofill({ policyNumber, disabled, onBusy, onLoaded }
       const preview = await request<ImportPreview>(`/api/v1/imports/${received.import_id}`, token)
       const row = preview.rows[0]
       if (preview.document_type !== 'fpr' || preview.status !== 'preview' || preview.total_rows !== 1 || !row || row.errors.length) throw new Error('This receipt is not ready for a new policy. Review its upload history.')
-      if (row.current_version !== null) throw new Error('This policy already exists. Use Upload FPR in workspace Actions to fill its missing details.')
+      if (row.current_version !== null) throw new Error('This policy already exists. Use Update from FPR in workspace Actions to fill its missing details.')
       if (policyNumber.trim() && policyNumber !== row.values.policy_number) throw new Error('The FPR policy number differs from this form. Your form values were kept.')
       onLoaded(received.import_id, row.values, row.warnings, row.source_details?.fpr?.next_premium_due ?? '')
     } finally { onBusy(false) }

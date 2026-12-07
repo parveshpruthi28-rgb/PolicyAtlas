@@ -54,10 +54,12 @@ update it under the existing NB rules.
   commission fields can still update.
 - **Existing policy, saved FUP equal to or later than DueDt plus the payment interval:**
   retain the saved FUP. Calculate the target date first, then compare actual
-  calendar dates against that target.
+  month/year against that target, ignoring the day.
   Other mapped commission fields can still update.
 - **Existing policy, saved FUP earlier than DueDt plus the payment interval or blank, Adj.Date present:**
   add the interval below to DueDt, using the policy's saved payment mode.
+  Set the target month/year while preserving the saved FUP day. If saved FUP is
+  blank, use the DueDt day. Clamp the day to the last valid day of the target month.
   Adj.Date is a gate, not the calculation base.
 - **Existing policy, nonblank invalid saved FUP:** retain FUP and show a warning
   to correct it manually, as with FPR updates.

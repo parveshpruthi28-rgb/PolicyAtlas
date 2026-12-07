@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArchiveRestore, Banknote, BriefcaseBusiness, CalendarClock, CalendarDays, Check, ChevronDown, FileSpreadsheet, FileStack, FileText, Files, FolderInput, FolderUp, LayoutList, LogOut, MapPin, MoreHorizontal, Plus, ReceiptText, RefreshCw, ShieldCheck, Trash2, UserRoundCheck, UsersRound, X } from 'lucide-react'
+import { ArchiveRestore, Banknote, BriefcaseBusiness, CalendarClock, CalendarDays, Check, ChevronDown, FileSpreadsheet, FileStack, Files, FolderInput, FolderUp, LayoutList, LogOut, MapPin, MoreHorizontal, Plus, ReceiptText, RefreshCw, ShieldCheck, Trash2, UserRoundCheck, UsersRound, X } from 'lucide-react'
 import { AuthGate, Brand, useAuth } from './auth'
 import { ApiError, request, timestamp } from './lib'
 import { agencyParams, OTHER_AGENCY_CODE } from './agency'
@@ -84,16 +84,15 @@ function Workspace() {
     }
   }
   const actionItems: ActionMenuItem[] = [
-    { action: 'policy-deposit', label: 'Policy deposit', icon: Banknote },
+    { action: 'policy-deposit', label: 'FUP update', icon: Banknote },
     { action: 'transfer-fcode', label: 'Transfer FC Code', icon: UsersRound },
     { action: 'choose-family-head', label: 'Choose Family Head', icon: UserRoundCheck },
     { action: 'update-addresses', label: 'Update addresses', icon: MapPin },
-    { action: 'upload-fpr', label: 'Upload FPR · fill missing details', icon: ReceiptText },
+    { action: 'upload-fpr', label: 'Update from FPR', icon: ReceiptText },
     { action: 'delete-files', label: 'Delete all uploaded files…', icon: Trash2, danger: true, separator: true },
     { action: 'delete-policies', label: 'Delete Policies', icon: Trash2, danger: true },
   ]
   const importItems: ActionMenuItem[] = [
-    { action: 'upload-nb', label: 'NB Import', icon: FileText },
     { action: 'upload-xlsx', label: 'Excel Policy Import', icon: FileSpreadsheet },
     ...(workspace?.role === 'owner' ? [{ action: 'register-backups', label: 'Policy Register Backup', icon: ArchiveRestore }] : []),
   ]
@@ -135,7 +134,7 @@ function Workspace() {
         {!!signoutError && <ErrorNotice error={signoutError} />}
         {accessError ? <div className="panel access-panel"><ErrorNotice error={overview.error} /><p>Sign in with an approved account. A local development token works only with a local development backend.</p><button className="button" onClick={() => void signOut().catch(setSignoutError)}>Return to sign in</button></div> : <>
           {overview.error && <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />}
-          {page === 'policies' ? <Policies key="register" agency={agency} creating={creating} onCreatingChange={setCreating} onUpload={() => setUploading('nb_statement')} notify={notify} /> : page === 'due' ? <DueList key={dueVisit} agency={agency} notify={notify} /> : page === 'business' ? <NewBusiness agency={agency} notify={notify} /> : page === 'lapsation' ? <Lapsation agency={agency} notify={notify} /> : page === 'families' ? <Families agency={agency} notify={notify} /> : <FileLibrary onReview={setReview} onUpload={() => setUploading('nb_statement')} notify={notify} />}
+          {page === 'policies' ? <Policies key="register" agency={agency} creating={creating} onCreatingChange={setCreating} onUpload={() => setUploading('commission_bill')} notify={notify} /> : page === 'due' ? <DueList key={dueVisit} agency={agency} notify={notify} /> : page === 'business' ? <NewBusiness agency={agency} notify={notify} /> : page === 'lapsation' ? <Lapsation agency={agency} notify={notify} /> : page === 'families' ? <Families agency={agency} notify={notify} /> : <FileLibrary onReview={setReview} onUpload={() => setUploading('commission_bill')} notify={notify} />}
         </>}
         <footer className="page-footer"><span><ShieldCheck size={14} />Your original policy values are preserved.</span><span>{overview.dataUpdatedAt ? `Updated ${timestamp(new Date(overview.dataUpdatedAt).toISOString())}` : 'PolicyAtlas · Your policy workspace'}</span></footer>
       </main>
