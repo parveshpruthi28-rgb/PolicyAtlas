@@ -32,3 +32,23 @@ erDiagram
 `DATABASE_URL` points to local PostgreSQL in development or Supabase PostgreSQL
 in production. Storage follows `FILE_STORAGE`; authentication follows `AUTH_MODE`.
 Production configuration validates these choices before the API starts.
+
+Normal protected requests read account approval, the user's own workspace and its
+membership role in one database SELECT. The result is reused only within that
+request, with no cross-request permission cache. Pending, rejected and disabled
+accounts remain blocked even if they still have membership or bootstrap allowlist
+entries. Workspace headers cannot select another user's register; viewer roles
+remain read-only. A missing membership follows the existing first-use provisioning
+path and fresh approval/membership checks, without restoring revoked membership
+in an existing workspace. Account/profile signup endpoints retain their separate
+unapproved-user flow. This optimization needs no database migration.
+
+The workspace cards use `GET /api/v1/overview` with optional `agent_code` or
+`without_agent_code`. It returns only `records` (unarchived count), `all` (including
+archives), `active` (unarchived Active business status), `due` (unarchived Active
+or Lapsed policies due this calendar month in Asia/Kolkata), and `files` (all upload
+history in the workspace, independent of agency). One narrow policy scan and one
+upload count replace three paginated list requests and their family-head lookups.
+The existing policy-status and invalid-date rules are reused; no policy values
+are changed. Status calculation still scans candidate dates in Python. Deploy
+the backend endpoint before the frontend that calls it; no migration is needed.

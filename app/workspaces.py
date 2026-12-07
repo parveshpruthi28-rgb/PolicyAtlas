@@ -2,33 +2,20 @@
 
 from dataclasses import dataclass
 from typing import Annotated
-from uuid import UUID, uuid5
+from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.auth import current_user
+from app.access import (
+    PERSONAL_WORKSPACE_NAMESPACE as PERSONAL_WORKSPACE_NAMESPACE,
+    legacy_register_owner,
+    personal_workspace_id,
+    read_access,
+)
+from app.auth import current_user, require_approved
 from app.models import DEFAULT_WORKSPACE_ID, Membership, UserProfile, Workspace, now
-
-PERSONAL_WORKSPACE_NAMESPACE = UUID("394f7ba3-4f11-41f3-9d7f-b5645d705342")
-
-
-def legacy_register_owner(settings):
-    if settings.auth_mode == "development":
-        return "local-developer"
-    if settings.legacy_register_owner_id:
-        return settings.legacy_register_owner_id
-    if len(settings.allowed_user_ids) == 1:
-        return settings.allowed_user_ids[0]
-    raise HTTPException(503, "Configure LEGACY_REGISTER_OWNER_ID before enabling workspaces")
-
-
-def personal_workspace_id(actor, settings):
-    # The designated owner keeps the existing register as their default workspace.
-    if actor == legacy_register_owner(settings):
-        return DEFAULT_WORKSPACE_ID
-    return str(uuid5(PERSONAL_WORKSPACE_NAMESPACE, actor))
 
 
 @dataclass(frozen=True)
@@ -101,27 +88,20 @@ def get_workspace(request: Request, actor: str = Depends(current_user)) -> Works
             raise HTTPException(422, "Invalid workspace ID") from None
         if selected != personal_id:
             raise HTTPException(403, "Only your own register is available")
-    def lookup():
-        with factory() as session:
-            return session.execute(
-                select(Workspace, Membership.role)
-                .join(Membership)
-                .where(Workspace.id == personal_id, Membership.user_id == actor)
-            ).first()
-
-    # Most requests only need a fresh membership read. Re-provisioning on every
-    # read took a write transaction and FOR UPDATE lock on the legacy workspace,
-    # serializing otherwise independent API calls across users and views.
-    row = lookup()
-    if row is None:
+    access = getattr(request.state, "policyatlas_access", None)
+    if access is None or access.actor != actor:
+        # Development auth skips the approval dependency's database lookup.
+        access = read_access(factory, settings, actor)
+    if access.workspace_id is None or access.role is None:
         ensure_personal_workspace(factory, settings, actor)
-        row = lookup()
-    if row is None:
+        access = read_access(factory, settings, actor)
+        require_approved(settings, actor, access.status)
+    if access.workspace_id is None or access.role is None:
         raise HTTPException(403, "You do not have access to your register")
-    workspace, role = row
+    role = access.role
     if request.method not in {"GET", "HEAD", "OPTIONS"} and role == "viewer":
         raise HTTPException(403, "This register is read-only for your account")
-    return WorkspaceAccess(workspace.id, workspace.name, role)
+    return WorkspaceAccess(access.workspace_id, access.workspace_name, role)
 
 
 WorkspaceDep = Annotated[WorkspaceAccess, Depends(get_workspace)]

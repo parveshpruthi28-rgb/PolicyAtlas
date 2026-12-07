@@ -23,6 +23,7 @@ beforeEach(() => {
     const url = new URL(input, 'http://localhost')
     if (url.pathname.endsWith('/save') && init.method !== 'POST') return response(null)
     if (url.pathname.endsWith('/account')) return response(activeAccount)
+    if (url.pathname.endsWith('/overview')) return response({ records: 1, all: 1, active: 1, due: 0, files: 1 })
     if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'private-workspace', name: 'Register', role: 'owner' }] })
     if (url.pathname.endsWith('/agent-codes')) return response({ items: [], has_unassigned: false })
     if (url.pathname.endsWith('/policies')) return response({ total: committed ? 1 : 0, items: committed ? [saved] : [] })

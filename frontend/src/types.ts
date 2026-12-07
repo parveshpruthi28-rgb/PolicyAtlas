@@ -109,3 +109,5 @@ export interface ImportSaveJob {
 }
 export interface DiscardResult { id: string; status: 'discarded'; skipped: number; discarded_at: string }
 export interface Change { id: string; action: string; changed_at: string; changed_by: string; before: (Values & { family_head_policy_number?: string | null; manual_status?: ManualStatus; fc_code?: string }) | null; after: (Values & { family_head_policy_number?: string | null; manual_status?: ManualStatus; fc_code?: string }) | null; source_filename?: string | null; source_document_type?: DocumentType | null }
+
+export type WorkspaceOverview = { records: number; all: number; active: number; due: number; files: number }

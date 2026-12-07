@@ -42,6 +42,7 @@ from app.import_jobs import ImportSaveWorker, get_save_job, start_save_job
 from app.lapsation import lapsation_policies, payment_modes
 from app.models import Import, Policy, PolicyChange, PolicyMetadata, UploadedFile, now
 from app.new_business import new_business_policies
+from app.overview import workspace_overview
 from app.policy_dates import parse_policy_date
 from app.policy_deposits import deposit_candidates, mark_policy_paid, preview_deposit
 from app.policy_form import family_members
@@ -471,6 +472,13 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
     )
     def clear_policies(body: DeleteAllPoliciesRequest, session: SessionDep, actor: UserDep):
         return delete_all_policies(session, body)
+
+    @application.get("/api/v1/overview", tags=["policies"],
+                     summary="Lightweight policy and upload counts for the workspace cards")
+    def overview(session: SessionDep, actor: UserDep,
+                 agent_code: str | None = Query(None, max_length=10000),
+                 without_agent_code: bool = False):
+        return workspace_overview(session, agent_code=agent_code, without_agent_code=without_agent_code)
 
     @application.get("/api/v1/agent-codes", tags=["policies"])
     def list_agent_codes(session: SessionDep, actor: UserDep):

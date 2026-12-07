@@ -4,9 +4,8 @@ from functools import lru_cache
 import jwt
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
 
-from app.models import UserProfile
+from app.access import read_access
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -57,11 +56,20 @@ def authenticated_user(
     return user_id
 
 
-def current_user(request: Request, user_id: str = Depends(authenticated_user)) -> str:
-    if request.app.state.settings.auth_mode == "development":
-        return user_id
-    with request.app.state.session_factory() as session:
-        status = session.scalar(select(UserProfile.status).where(UserProfile.id == user_id))
-    if status != "active" and not (status is None and user_id in request.app.state.settings.allowed_user_ids):
+def require_approved(settings, user_id: str, status: str | None) -> None:
+    if settings.auth_mode == "development":
+        return
+    if status != "active" and not (status is None and user_id in settings.allowed_user_ids):
         raise HTTPException(403, "This account is not approved for PolicyAtlas")
+
+
+def current_user(request: Request, user_id: str = Depends(authenticated_user)) -> str:
+    settings = request.app.state.settings
+    if settings.auth_mode == "development":
+        return user_id
+    access = read_access(request.app.state.session_factory, settings, user_id)
+    require_approved(settings, user_id, access.status)
+    # FastAPI reuses this dependency within the request. Never retain permissions
+    # across requests: account disabling and membership removal stay immediate.
+    request.state.policyatlas_access = access
     return user_id

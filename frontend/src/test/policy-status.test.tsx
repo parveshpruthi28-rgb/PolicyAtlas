@@ -20,6 +20,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (input: string, init: RequestInit = {}) => {
     const url = new URL(input, 'http://localhost')
     if (url.pathname.endsWith('/account')) return response(activeAccount)
+    if (url.pathname.endsWith('/overview')) return response({ records: 1, all: 1, active: 1, due: 0, files: 1 })
     if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
     if (url.pathname.endsWith('/agent-codes') || url.pathname.endsWith('/payment-modes')) return response({ items: [] })
     if (url.pathname.endsWith('/uploaded-files')) return response({ total: 0, items: [] })

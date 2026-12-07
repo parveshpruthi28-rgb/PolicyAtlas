@@ -20,6 +20,7 @@ beforeEach(() => {
   fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
     const path = new URL(input, 'http://localhost').pathname
     if (path.endsWith('/account')) return response(activeAccount)
+    if (new URL(path, 'http://localhost').pathname.endsWith('/overview')) return response({ records: 1, all: 1, active: 1, due: 0, files: 1 })
     if (path.endsWith('/workspaces')) return response({ items: [{ id: 'own-register', name: 'My register', role: 'owner' }] })
     if (path.endsWith('/agent-codes')) return response({ items: [], has_unassigned: false })
     if (path.endsWith('/policies') || path.endsWith('/uploaded-files')) return response({ total: 0, items: [] })
@@ -64,7 +65,7 @@ it('requires preview and confirmation, restores the same ZIP, and refreshes the 
   expect(restoreBody!.get('file')).toBe(previewBody!.get('file'))
   const request = fetchMock.mock.calls.find(([path]) => path.endsWith('/register-backups/restore'))!
   expect((request[1].headers as Headers).get('X-Workspace-ID')).toBe('own-register')
-  await waitFor(() => expect(fetchMock.mock.calls.filter(([path]) => path.includes('/policies?')).length).toBeGreaterThan(2))
+  await waitFor(() => expect(fetchMock.mock.calls.filter(([path]) => path.includes('/overview?')).length).toBeGreaterThan(1))
 })
 
 it('keeps the last successful backup visible while a scheduled backup is still running', async () => {

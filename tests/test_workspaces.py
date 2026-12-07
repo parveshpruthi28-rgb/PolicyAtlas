@@ -272,7 +272,7 @@ def test_existing_workspace_reads_do_not_write_or_lock(client, accounts, postgre
         event.remove(postgres_engine, "before_cursor_execute", capture)
     assert response.status_code == 200
     # Check approval and membership on every request without taking write locks.
-    assert len(statements) == 2, statements
+    assert len(statements) == 1, statements
     assert all(statement.startswith("SELECT") and "FOR UPDATE" not in statement for statement in statements)
 
 
@@ -292,3 +292,35 @@ def test_fast_workspace_lookup_still_checks_current_permissions(client, accounts
     assert client.get("/api/v1/workspaces", headers=accounts(actor)).status_code == 403
     with Session(postgres_engine) as session:
         assert session.get(Membership, (personal, actor)) is None
+
+
+@pytest.mark.parametrize("status", ["pending", "rejected", "disabled"])
+def test_combined_lookup_blocks_unapproved_user_even_with_existing_membership(client, accounts, postgres_engine, status):
+    from app.models import UserProfile
+
+    personal = workspace(client, accounts, "bob")
+    with Session(postgres_engine) as session:
+        profile = session.get(UserProfile, "bob")
+        profile.status = status
+        session.commit()
+    statements = []
+
+    def capture(connection, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(postgres_engine, "before_cursor_execute", capture)
+    try:
+        response = client.get("/api/v1/workspaces", headers=accounts("bob"))
+    finally:
+        event.remove(postgres_engine, "before_cursor_execute", capture)
+    assert response.status_code == 403
+    assert response.json()["detail"] == "This account is not approved for PolicyAtlas"
+    assert len(statements) == 1
+    assert statements[0].startswith("SELECT") and "FOR UPDATE" not in statements[0]
+    with Session(postgres_engine) as session:
+        assert session.get(UserProfile, "bob").status == status
+        assert session.get(Membership, (personal, "bob")).role == "owner"
+        session.get(UserProfile, "bob").status = "active"
+        session.commit()
+    # The next request immediately sees reapproval, without waiting for a cache.
+    assert client.get("/api/v1/workspaces", headers=accounts("bob")).status_code == 200

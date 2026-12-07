@@ -4,7 +4,7 @@ import { ArchiveRestore, Banknote, BriefcaseBusiness, CalendarClock, CalendarDay
 import { AuthGate, Brand, useAuth } from './auth'
 import { ApiError, request, timestamp } from './lib'
 import { agencyParams, OTHER_AGENCY_CODE } from './agency'
-import type { DocumentType, Page, Policy, UploadedFile } from './types'
+import type { DocumentType, WorkspaceOverview } from './types'
 import { ErrorNotice } from './components/ui'
 import Policies from './components/Policies'
 import FileLibrary from './components/FileLibrary'
@@ -58,14 +58,9 @@ function Workspace() {
   const notify = (message: string) => setToast(message)
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 6500); return () => clearTimeout(timer) }, [toast])
   const agencyQuery = agencyParams(agency).toString()
-  const overview = useQuery({ queryKey: ['overview', agency], queryFn: async ({ signal }) => {
-    const [records, all, files] = await Promise.all([
-      request<Page<Policy> & { active_total: number; due_this_month: number }>(`/api/v1/policies?limit=1&count_active=true&${agencyQuery}`, token, { signal }),
-      request<Page<Policy>>(`/api/v1/policies?limit=1&include_archived=true&${agencyQuery}`, token, { signal }),
-      request<Page<UploadedFile>>('/api/v1/uploaded-files?limit=1', token, { signal }),
-    ])
-    return { records: records.total, active: records.active_total, due: records.due_this_month, all: all.total, files: files.total }
-  } })
+  const overview = useQuery({ queryKey: ['overview', agency], queryFn: ({ signal }) =>
+    request<WorkspaceOverview>(`/api/v1/overview?${agencyQuery}`, token, { signal }),
+  })
   const accessError = overview.error instanceof ApiError && [401, 403].includes(overview.error.status)
   const workspaceName = workspace?.name.trim() || 'My workspace'
   const name = account?.full_name || (email.includes('@') ? email.split('@')[0] : email)

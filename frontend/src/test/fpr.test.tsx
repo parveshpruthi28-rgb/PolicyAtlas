@@ -22,6 +22,7 @@ beforeEach(() => {
     const url = new URL(input, 'http://localhost')
     if (url.pathname.endsWith('/save') && init.method !== 'POST') return response(null)
     if (url.pathname.endsWith('/account')) return response(activeAccount)
+    if (url.pathname.endsWith('/overview')) return response({ records: 1, all: 1, active: 1, due: 0, files: 1 })
     if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'ws', name: 'My workspace', role: 'owner' }] })
     if (url.pathname.endsWith('/agent-codes') || url.pathname.endsWith('/payment-modes')) return response({ items: [] })
     if (url.pathname.endsWith('/fpr-imports')) return response({ files: [{ id: 'file', original_filename: 'receipt.pdf', document_type: 'fpr', status: uploadFails ? 'failed' : 'processed', error_message: uploadFails ? 'Unsupported FPR layout' : null, import_id: uploadFails ? null : 'fpr-test' }] })

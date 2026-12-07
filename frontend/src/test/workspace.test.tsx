@@ -30,6 +30,7 @@ beforeEach(() => {
     if (url.pathname.endsWith('/account')) return jsonResponse(activeAccount)
     if (url.pathname.endsWith('/workspaces')) return jsonResponse({ items: [{ id: 'workspace-a', name: 'My workspace', role: 'owner' }] })
     if (url.pathname.endsWith('/payment-modes')) return jsonResponse({ items: ['YLY'] })
+    if (url.pathname.endsWith('/overview')) return jsonResponse({ records: 1, all: 1, active: 1, due: 0, files: 1 })
     if (url.pathname.endsWith('/agent-codes')) return jsonResponse({ items: ['0007', 'B02'], has_unassigned: true })
     if (url.pathname.endsWith('/policies') && !init.method) return jsonResponse({ total: 1, active_total: 1, due_this_month: 0, items: [record] })
     if (url.pathname.endsWith('/policies/000123')) return jsonResponse(record)
@@ -119,8 +120,18 @@ describe('Policy workspace', () => {
       return p.get('mode') === 'YLY' && p.get('fup_date') === '01/02/2027' && p.get('limit') === '50' && p.get('offset') === '0'
     })).toBe(true))
   })
+  it('loads overview cards with one summary request and no list requests for counts', async () => {
+    await openWorkspace()
+    await waitFor(() => expect(within(screen.getByText('Active records').closest('article')!).getByText('1')).toBeVisible())
+    const urls = fetchMock.mock.calls.map(([url]) => new URL(url, 'http://localhost'))
+    expect(urls.filter(url => url.pathname.endsWith('/overview'))).toHaveLength(1)
+    expect(urls.some(url => url.searchParams.has('count_active'))).toBe(false)
+    expect(urls.some(url => url.pathname.endsWith('/policies') && url.searchParams.get('limit') === '1')).toBe(false)
+    expect(urls.some(url => url.pathname.endsWith('/uploaded-files'))).toBe(false)
+  })
   it('shares the agency selection across policy search, family totals, and overview while leaving files unfiltered', async () => {
     custom = url => {
+      if (url.pathname.endsWith('/overview')) return jsonResponse({ records: 30, all: 35, active: url.searchParams.has('without_agent_code') ? 0 : url.searchParams.has('agent_code') ? 2 : 7, due: url.searchParams.has('without_agent_code') ? 0 : url.searchParams.has('agent_code') ? 1 : 4, files: 1 })
       if (url.pathname.endsWith('/policies')) return jsonResponse({ total: url.searchParams.get('include_archived') === 'true' ? 35 : 30, active_total: url.searchParams.has('without_agent_code') ? 0 : url.searchParams.has('agent_code') ? 2 : 7, due_this_month: url.searchParams.has('without_agent_code') ? 0 : url.searchParams.has('agent_code') ? 1 : 4, items: [record] })
       if (url.pathname.endsWith('/due-list')) return jsonResponse({ total: 4, items: [record] })
       if (url.pathname.endsWith('/families')) return jsonResponse({ total: 12, items: [{ id: 'family:F001', fc_code: 'F001', policy_count: 1, matching_policy_count: 1, total_premium: url.searchParams.has('without_agent_code') ? '45.00' : '123.00', premium_unavailable_count: 0, policies: [{ ...record, matches_search: true, matched_fields: ['policy_holder'] }] }] })
@@ -147,7 +158,7 @@ describe('Policy workspace', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => {
       const u = new URL(url, 'http://localhost'); return u.pathname.endsWith('/policies') && u.searchParams.get('agent_code') === '0007' && u.searchParams.get('offset') === '0' && u.searchParams.get('search') === 'Asha' && u.searchParams.get('mode') === 'YLY'
     })).toBe(true))
-    expect(fetchMock.mock.calls.some(([url]) => { const u = new URL(url, 'http://localhost'); return u.searchParams.get('agent_code') === '0007' && u.searchParams.get('include_archived') === 'true' && u.searchParams.get('limit') === '1' })).toBe(true)
+    expect(fetchMock.mock.calls.some(([url]) => { const u = new URL(url, 'http://localhost'); return u.pathname.endsWith('/overview') && u.searchParams.get('agent_code') === '0007' })).toBe(true)
     await user.click(screen.getByRole('button', { name: 'Family View' }))
     expect(await screen.findByText('123.00')).toBeVisible()
     await user.type(screen.getByLabelText('Search families'), 'Asha')

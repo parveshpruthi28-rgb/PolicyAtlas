@@ -25,6 +25,7 @@ beforeEach(() => {
   fetchMock = vi.fn(async (input: string, init: RequestInit = {}) => {
     const url = new URL(input, 'http://localhost')
     if (url.pathname.endsWith('/account')) return response(activeAccount)
+    if (url.pathname.endsWith('/overview')) return response({ records: 1, all: 1, active: 1, due: 0, files: 1 })
     if (url.pathname.endsWith('/workspaces')) return response({ items: [{ id: 'my-workspace', name: 'My private register', role }] })
     if (init.method === 'DELETE') return deleteResponse(url)
     if (url.pathname.endsWith('/agent-codes')) return response({ items: ['0007'], has_unassigned: false })
