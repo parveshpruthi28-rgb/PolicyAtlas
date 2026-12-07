@@ -1,5 +1,5 @@
 export const policyDateFields = new Set(['date_of_birth', 'commencement_date', 'fup_date', 'maturity_date'])
-export const commonPaymentModes = ['M', 'Q', 'H', 'Y', 'MLY', 'QLY', 'HLY', 'YLY', 'SINGLE']
+export const commonPaymentModes = ['M', 'Q', 'H', 'Y', 'SINGLE']
 export const paymentModeNames: Record<string, string> = { M: 'Monthly', MLY: 'Monthly', Q: 'Quarterly', QLY: 'Quarterly', H: 'Half-yearly', HLY: 'Half-yearly', Y: 'Yearly', YLY: 'Yearly', SINGLE: 'Single premium' }
 export const memberAutofillFields = ['policy_holder', 'date_of_birth', 'mobile', 'address', 'email'] as const
 

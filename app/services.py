@@ -1,3 +1,5 @@
+from app.payment_modes import canonical_mode
+
 import hashlib
 from collections import Counter
 from collections.abc import Callable
@@ -443,6 +445,8 @@ def import_preview(session: Session, import_id: str, *, offset: int = 0, limit: 
         policy, metadata = existing.get(row.policy_number, (None, None))
         values = row.values
         messages = list(row.warnings)
+        if values.get("mode") and not canonical_mode(values["mode"]):
+            messages.append(f"Unrecognized payment mode {values['mode']!r}; left blank for review.")
         details = row.source_details or {}
         preserved = {}
         if draft.document_type == "fpr":

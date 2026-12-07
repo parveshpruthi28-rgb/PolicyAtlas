@@ -1,5 +1,7 @@
 """Layout-specific extractor for the N. B. Statement, without value coercion."""
 
+from app.payment_modes import canonical_mode
+
 import io
 import re
 from collections import Counter
@@ -215,6 +217,11 @@ def _extract(data: bytes, *, max_pages: int, max_rows: int) -> Extraction:
         if not totals[field].is_finite() or totals[field] != controls[field]:
             raise ExtractionError(f"Extracted {field} does not match the report total")
     warnings = [value_warnings(row) for row in rows]
+    for row, messages in zip(rows, warnings, strict=True):
+        raw_mode = row["mode"]
+        row["mode"] = canonical_mode(raw_mode)
+        if raw_mode and not row["mode"]:
+            messages.append(f"Unrecognized payment mode {raw_mode!r}; left blank for review.")
     counts = Counter(row["policy_number"] for row in rows)
     for row, messages in zip(rows, warnings, strict=True):
         if counts[row["policy_number"]] > 1:

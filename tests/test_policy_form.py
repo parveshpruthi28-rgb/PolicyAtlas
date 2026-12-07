@@ -43,8 +43,8 @@ def test_identical_members_are_deduplicated_but_conflicting_contacts_remain_choi
 
 def test_dropdown_sources_are_scoped_to_private_registers(client, accounts):
     alice = workspace(client, accounts, "alice")
-    for actor, name, mode, agency in [("alice", "Alice Private", "CUSTOM", "001"),
-                                       ("bob", "Bob Private", "MLY", "Others")]:
+    for actor, name, mode, agency in [("alice", "Alice Private", "Q", "001"),
+                                       ("bob", "Bob Private", "M", "Others")]:
         result = client.post("/api/v1/policies", headers=accounts(actor), json={
             "policy_number": "SAME", "f_code": "Imported", "policy_holder": name, "mode": mode, "agent_code": agency,
         })
@@ -58,11 +58,11 @@ def test_dropdown_sources_are_scoped_to_private_registers(client, accounts):
         assert client.get(path, headers={"Authorization": ""}).status_code == 401
 
 
-def test_mode_choices_keep_original_strings_and_archived_modes(client):
+def test_mode_choices_are_canonical_and_exclude_unknown_values(client):
     for number, mode in [("A", "M"), ("B", "M"), ("C", " MLY "), ("D", "CUSTOM"), ("E", " \t")]:
         create(client, number, mode=mode)
     client.delete("/api/v1/policies/D?expected_version=1")
-    assert client.get("/api/v1/payment-modes").json()["items"] == [" MLY ", "CUSTOM", "M"]
+    assert client.get("/api/v1/payment-modes").json()["items"] == ["M"]
 
 
 @pytest.mark.parametrize("params", [{}, {"fc_code": "FC00001", "limit": 0}, {"fc_code": "FC00001", "limit": 201},

@@ -1,5 +1,7 @@
 """Read the single-page LIC First Premium Receipt table layout."""
 
+from app.payment_modes import canonical_mode
+
 import io
 import re
 from datetime import date
@@ -211,15 +213,7 @@ def extract_fpr(data: bytes, *, max_pages=100, max_rows=5000) -> Extraction:
                 if source and not parsed:
                     warnings.append(f"{field}: source {source!r} is incomplete or invalid; enter a full date manually.")
             mode = raw.get("mode", "")
-            known = {"M", "MLY", "Q", "QLY", "H", "HLY", "Y", "YLY", "SINGLE"}
-            # Receipts can print full names instead of register abbreviations.
-            # Match complete labels only: e.g. "Bi Monthly" stays ambiguous.
-            mode_name = re.sub(r"[\s.-]+", "", mode).casefold()
-            names = {"monthly": "M", "quarterly": "Q", "halfyearly": "H",
-                     "semiannual": "H", "semiannually": "H", "semiyearly": "H",
-                     "yearly": "Y", "annual": "Y", "annually": "Y",
-                     "singlepremium": "SINGLE"}
-            values["mode"] = mode.upper() if mode.upper() in known else names.get(mode_name, "")
+            values["mode"] = canonical_mode(mode)
             if mode in {"1", "3", "6", "12"}:
                 start = parse_policy_date(values["commencement_date"])
                 due = parse_policy_date(values["fup_date"])
@@ -243,6 +237,7 @@ def extract_fpr(data: bytes, *, max_pages=100, max_rows=5000) -> Extraction:
 
 def fpr_values(values: dict, policy) -> dict:
     """Fill missing details and advance FUP only to a valid later date."""
+    values = {**values, "mode": canonical_mode(values["mode"])}
     if policy is None:
         return dict(values)
     result = {}

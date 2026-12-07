@@ -70,20 +70,20 @@ describe('Add Policy form', () => {
     expect(submitted).toBeUndefined()
   })
 
-  it('offers saved and common payment modes and every agency including Others', async () => {
+  it('offers only canonical payment modes and every agency including Others', async () => {
     const { user, form } = await openForm()
     expect(form.getByLabelText('FC Code')).toHaveValue('')
     expect(form.getByLabelText('FC Code')).not.toHaveAttribute('readonly')
     const modes = form.getByRole('combobox', { name: 'Payment mode' })
     const agents = form.getByRole('combobox', { name: 'Agent code' })
-    await waitFor(() => expect(within(modes).getByRole('option', { name: 'CUSTOM' })).toBeInTheDocument())
+    expect([...modes.querySelectorAll('option')].map(option => option.value)).toEqual(['', 'M', 'Q', 'H', 'Y', 'SINGLE'])
     expect([...agents.querySelectorAll('option')].map(option => option.value)).toEqual(['', 'Others', '0007', 'B02'])
     expect(within(agents).getAllByRole('option', { name: 'Others' })).toHaveLength(1)
-    await user.selectOptions(modes, 'CUSTOM')
+    await user.selectOptions(modes, 'Q')
     await user.selectOptions(agents, '0007')
     await user.type(form.getByLabelText('Policy number'), '000987')
     await user.click(form.getByRole('button', { name: 'Create policy' }))
-    await waitFor(() => expect(submitted).toMatchObject({ policy_number: '000987', mode: 'CUSTOM', agent_code: '0007', f_code: '' }))
+    await waitFor(() => expect(submitted).toMatchObject({ policy_number: '000987', mode: 'Q', agent_code: '0007', f_code: '' }))
     expect(submitted).not.toHaveProperty('fc_code')
   })
 

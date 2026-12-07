@@ -53,7 +53,7 @@ def test_full_dates_mobile_and_ambiguous_mode_handling():
     ("Halfyearly", "H"), ("Semi-Annual", "H"), ("Semi Annually", "H"),
     ("Yearly", "Y"), ("Annual", "Y"), ("Annually", "Y"),
     ("Single Premium", "SINGLE"), ("Single", "SINGLE"),
-    ("MLY", "MLY"), ("QLY", "QLY"), ("HLY", "HLY"), ("YLY", "YLY"),
+    ("MLY", "M"), ("QLY", "Q"), ("HLY", "H"), ("YLY", "Y"),
 ])
 def test_full_payment_mode_names_are_recognized(source, expected):
     result = extract_fpr(make_fpr(mode=source))

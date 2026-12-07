@@ -1,4 +1,6 @@
 """Read a bounded XLSX Policy List export without executing spreadsheet content."""
+from app.payment_modes import canonical_mode
+
 import io
 import re
 from datetime import date, timedelta
@@ -36,9 +38,7 @@ HEADERS = {
 }
 ADDRESS_PARTS = ("address_line1", "address_line2", "address_line3", "address_pin")
 DATES = {"date_of_birth", "commencement_date", "fup_date", "maturity_date"}
-MODES = {"M": "M", "MLY": "MLY", "MONTHLY": "M", "Q": "Q", "QLY": "QLY", "QUARTERLY": "Q",
-         "H": "H", "HLY": "HLY", "HALFYEARLY": "H", "Y": "Y", "YLY": "YLY", "YEARLY": "Y",
-         "ANNUAL": "Y", "S": "SINGLE", "SINGLE": "SINGLE", "SINGLEPREMIUM": "SINGLE"}
+
 
 
 def normalized(value):
@@ -179,7 +179,7 @@ def extract_xlsx(data: bytes, *, max_pages=100, max_rows=MAX_POLICY_ROWS) -> Ext
                             notes.append(f"{field}: invalid date at {col}{row.attrib['r']}; left blank for review. Saved values will be kept.")
                     if field == 'mode' and value:
                         mode = re.sub(r'[\s.-]+', '', value.upper())
-                        value = MODES.get(mode, '')
+                        value = canonical_mode(mode)
                         if not value:
                             notes.append(f"Unsupported payment mode at {col}{row.attrib['r']}; left blank for review.")
                     if field in ADDRESS_PARTS:

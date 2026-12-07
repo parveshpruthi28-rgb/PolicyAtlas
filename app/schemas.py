@@ -11,6 +11,8 @@ from pydantic import (
     model_validator,
 )
 
+from app.payment_modes import canonical_mode
+
 TextValue = Annotated[str, StringConstraints(strict=True, max_length=10000)]
 PolicyNumber = Annotated[
     str, StringConstraints(strict=True, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
@@ -42,6 +44,11 @@ class PolicyValues(BaseModel):
     mobile: TextValue = ""
     source_page: TextValue = ""
 
+    @field_validator("mode")
+    @classmethod
+    def normalize_mode(cls, value):
+        return canonical_mode(value)
+
 
 POLICY_FIELDS = tuple(PolicyValues.model_fields)
 ManualStatus = Literal["surrender", "death_claim"] | None
@@ -66,6 +73,8 @@ class PolicyPatch(BaseModel):
 
     @model_validator(mode="after")
     def require_change(self):
+        if "mode" in self.values:
+            self.values["mode"] = canonical_mode(self.values["mode"])
         if not self.values and "manual_status" not in self.model_fields_set:
             raise ValueError("Provide policy values or a manual status change")
         return self

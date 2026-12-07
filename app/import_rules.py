@@ -2,6 +2,7 @@
 
 from app.commission_parser import COMMISSION_FIELDS
 from app.fpr_parser import FPR_FIELDS
+from app.payment_modes import canonical_mode
 from app.models import Policy, PolicyMetadata
 from app.schemas import POLICY_FIELDS
 
@@ -20,6 +21,7 @@ def has_commission_source(metadata: PolicyMetadata | None) -> bool:
 
 def nb_values(values: dict, policy: Policy | None, metadata: PolicyMetadata | None) -> tuple[dict, dict]:
     incoming = dict(values)
+    incoming["mode"] = canonical_mode(incoming["mode"])
     preserved = {}
     if policy is not None and has_commission_source(metadata):
         for field in POLICY_FIELDS:
