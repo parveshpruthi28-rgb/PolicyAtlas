@@ -39,6 +39,7 @@ from app.family_heads import attach_family_heads, choose_family_head
 from app.file_locks import lock_file_operations
 from app.file_maintenance import delete_all_files
 from app.import_jobs import ImportSaveWorker, get_save_job, start_save_job
+from app.late_fees import calculate_late_fees
 from app.lapsation import lapsation_policies, payment_modes
 from app.models import Import, Policy, PolicyChange, PolicyMetadata, UploadedFile, now
 from app.new_business import new_business_policies
@@ -61,6 +62,7 @@ from app.schemas import (
     FCCodeTransferResult,
     FCodeTransferRequest,
     FCodeTransferResult,
+    LateFeeRequest,
     PolicyCreate,
     PolicyDepositRequest,
     PolicyPatch,
@@ -772,6 +774,14 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
     )
     def transfer_fc_family(body: FCCodeTransferRequest, session: SessionDep, actor: UserDep):
         return transfer_fc_code(session, body, actor)
+
+    @application.post("/api/v1/late-fees/calculate", tags=["policies"],
+                      summary="Estimate late fees without changing policy records")
+    def late_fee_calculation(body: LateFeeRequest, actor: UserDep):
+        try:
+            return calculate_late_fees(**body.model_dump())
+        except (ValueError, OverflowError) as exc:
+            raise HTTPException(422, str(exc)) from None
 
     @application.get("/api/v1/policy-deposits/candidates", tags=["policies"])
     def policy_deposit_candidates(

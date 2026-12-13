@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArchiveRestore, Banknote, BriefcaseBusiness, CalendarClock, CalendarDays, Check, ChevronDown, FileSpreadsheet, FileStack, Files, FolderInput, FolderUp, LayoutList, LogOut, MapPin, MoreHorizontal, Plus, ReceiptText, RefreshCw, ShieldCheck, Trash2, UserRoundCheck, UsersRound, X } from 'lucide-react'
+import { ArchiveRestore, Banknote, Calculator, BriefcaseBusiness, CalendarClock, CalendarDays, Check, ChevronDown, FileSpreadsheet, FileStack, Files, FolderInput, FolderUp, LayoutList, LogOut, MapPin, MoreHorizontal, Plus, ReceiptText, RefreshCw, ShieldCheck, Trash2, UserRoundCheck, UsersRound, X } from 'lucide-react'
 import { AuthGate, Brand, useAuth } from './auth'
 import { ApiError, request, timestamp } from './lib'
 import { agencyParams, OTHER_AGENCY_CODE } from './agency'
@@ -14,6 +14,7 @@ import Families from './components/Families'
 import TransferFCCodeModal from './components/TransferFCCodeModal'
 import ChooseFamilyHeadModal from './components/ChooseFamilyHeadModal'
 import PolicyDepositModal from './components/PolicyDepositModal'
+import LateFeeModal from './components/LateFeeModal'
 import DueList from './components/DueList'
 import NewBusiness from './components/NewBusiness'
 import Lapsation from './components/Lapsation'
@@ -47,6 +48,7 @@ function Workspace() {
   const [transferring, setTransferring] = useState(false)
   const [choosingHead, setChoosingHead] = useState(false)
   const [depositing, setDepositing] = useState(false)
+  const [lateFeesOpen, setLateFeesOpen] = useState(false)
   const [backingUp, setBackingUp] = useState(false)
   const [approvalsOpen, setApprovalsOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
@@ -73,6 +75,7 @@ function Workspace() {
       case 'delete-files': setDeleting('files'); break
       case 'choose-family-head': setChoosingHead(true); break
       case 'policy-deposit': setDepositing(true); break
+      case 'late-fees': setLateFeesOpen(true); break
       case 'transfer-fcode': setTransferring(true); break
       case 'upload-fpr': setUploading('fpr'); break
       case 'update-addresses': setUploading('policy_list'); break
@@ -80,6 +83,7 @@ function Workspace() {
   }
   const actionItems: ActionMenuItem[] = [
     { action: 'policy-deposit', label: 'FUP update', icon: Banknote },
+    { action: 'late-fees', label: 'Late fee calculator', icon: Calculator },
     { action: 'transfer-fcode', label: 'Transfer FC Code', icon: UsersRound },
     { action: 'choose-family-head', label: 'Choose Family Head', icon: UserRoundCheck },
     { action: 'update-addresses', label: 'Update addresses', icon: MapPin },
@@ -138,6 +142,7 @@ function Workspace() {
     {review && <ReviewModal id={review} onClose={() => setReview(null)} notify={notify} />}
     {choosingHead && <ChooseFamilyHeadModal onClose={() => setChoosingHead(false)} notify={notify} />}
     {transferring && <TransferFCCodeModal onClose={() => setTransferring(false)} notify={notify} />}
+    {lateFeesOpen && <LateFeeModal onClose={() => setLateFeesOpen(false)} />}
     {depositing && <PolicyDepositModal onClose={() => setDepositing(false)} notify={notify} />}
     {backingUp && <RegisterBackupModal onClose={() => setBackingUp(false)} notify={notify} />}
     {approvalsOpen && <UserApprovalsModal onClose={() => setApprovalsOpen(false)} />}

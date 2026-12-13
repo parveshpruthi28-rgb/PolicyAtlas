@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -235,3 +236,12 @@ class FCCodeTransferResult(BaseModel):
     updated: int
     unchanged: int
     policies: list[FCCodeTransferItem]
+
+
+class LateFeeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    premium: Decimal = Field(gt=0, le=Decimal('1000000000'), max_digits=12, decimal_places=2)
+    mode: Literal['M', 'Q', 'H', 'Y']
+    fup_date: date
+    calculation_date: date
+    annual_rate: Decimal = Field(default=Decimal('9.5'), ge=0, le=100, max_digits=7, decimal_places=4)

@@ -676,3 +676,14 @@ describe('Upload boundaries', () => {
     expect(validateFiles(Array.from({ length: 11 }, () => ten))).toMatch(/at most 10/)
   })
 })
+
+
+it('opens the read-only late fee calculator from workspace Actions', async () => {
+  const user = await openWorkspace()
+  await chooseMenuItem(user, 'Workspace actions', 'Late fee calculator')
+  const dialog = await screen.findByRole('dialog', { name: 'Late fee calculator' })
+  expect(within(dialog).getByLabelText('Late fee payment mode')).toBeVisible()
+  expect(within(dialog).queryByRole('button', { name: /Save|Mark as paid/ })).not.toBeInTheDocument()
+  await user.click(within(dialog).getByRole('button', { name: /^Close$/ }))
+  expect(screen.queryByRole('dialog', { name: 'Late fee calculator' })).not.toBeInTheDocument()
+})

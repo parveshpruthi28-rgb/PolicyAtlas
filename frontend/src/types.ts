@@ -111,3 +111,11 @@ export interface DiscardResult { id: string; status: 'discarded'; skipped: numbe
 export interface Change { id: string; action: string; changed_at: string; changed_by: string; before: (Values & { family_head_policy_number?: string | null; manual_status?: ManualStatus; fc_code?: string }) | null; after: (Values & { family_head_policy_number?: string | null; manual_status?: ManualStatus; fc_code?: string }) | null; source_filename?: string | null; source_document_type?: DocumentType | null }
 
 export type WorkspaceOverview = { records: number; all: number; active: number; due: number; files: number }
+
+export interface LateFeeResult {
+  premium: string; mode: 'M' | 'Q' | 'H' | 'Y'; annual_rate: string
+  fup_date: string; calculation_date: string; grace_end: string; installment_count: number
+  premium_total: string; late_fee: string; unrounded_total: string; total_payable: string
+  rounding_adjustment: string; model: string
+  installments: { installment: number; due_date: string; included_from: string; interest_starts: string; interest_months: number; premium: string; late_fee: string; amount: string }[]
+}
