@@ -1,15 +1,21 @@
-"""Read-only late-fee estimates using the supplied installment/month-end model."""
-from bisect import bisect_right
+"""Read-only late-fee estimates using installment-specific charge dates."""
 from calendar import monthrange
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP, localcontext
+from fractions import Fraction
 
 MODE_MONTHS = {'M': 1, 'Q': 3, 'H': 6, 'Y': 12}
 CENT = Decimal('.01')
 
 
 def money(value):
-    return value.quantize(CENT, rounding=ROUND_HALF_UP)
+    exact = Fraction(value)
+    numerator, denominator = exact.numerator, exact.denominator
+    sign = -1 if numerator < 0 else 1
+    cents, remainder = divmod(abs(numerator) * 100, denominator)
+    if remainder * 2 >= denominator:
+        cents += 1
+    return Decimal(sign * cents).scaleb(-2)
 
 
 def add_months(original: date, months: int) -> date:
@@ -20,18 +26,15 @@ def add_months(original: date, months: int) -> date:
     return date(year, month, min(original.day, monthrange(year, month)[1]))
 
 
-def cutoff(year: int, month: int) -> date:
-    # A missing February 29 rolls forward to March 1, matching the example.
-    return date(year, month, 1) + timedelta(days=28)
-
-
 def installment_interest(premium: Decimal, annual_rate: Decimal, months: int) -> Decimal:
     with localcontext() as context:
         context.prec = 80
         balance = premium
         for _ in range(months // 6):
-            balance += money(balance * annual_rate / 200)
-        return money(balance - premium + balance * annual_rate / 1200 * (months % 6))
+            balance += money(Fraction(balance) * Fraction(annual_rate) / 200)
+        remaining_interest = (Fraction(balance) * Fraction(annual_rate)
+                              * (months % 6) / 1200)
+        return money(Fraction(balance - premium) + remaining_interest)
 
 
 def calculate_late_fees(*, premium: Decimal, mode: str, fup_date: date,
@@ -45,23 +48,28 @@ def calculate_late_fees(*, premium: Decimal, mode: str, fup_date: date,
         raise ValueError('Choose a calculation period of 100 years or less.')
     grace_end = add_months(fup_date, 1)
     first_charge = grace_end + timedelta(days=1)
-    events = []
-    for offset in range(months + 1):
-        month = add_months(fup_date.replace(day=1), offset)
-        events.append(cutoff(month.year, month.month))
-    event_count = bisect_right(events, calculation_date)
     rows = []
     for index in range(months // MODE_MONTHS[mode] + 1):
         due = add_months(fup_date, index * MODE_MONTHS[mode])
         included = due if index == 0 else due + timedelta(days=1)
         if included > calculation_date:
             continue
-        # Initial FUP gets a full calendar-month grace period. Later arrears
-        # start interest the day after their due month's cutoff (29th/30th).
-        starts = first_charge if index == 0 else max(included, cutoff(due.year, due.month) + timedelta(days=1))
+        # The first installment gets one calendar month of grace. Its first
+        # charge is the next day; later charge steps are 14 days after each
+        # monthly anniversary of FUP. Later installments join the payable
+        # amount the day after their due date and get their first fee 15 days
+        # after that due date, then follow the same monthly-anniversary rule.
+        starts = first_charge if index == 0 else due + timedelta(days=15)
         charged_months = 0
-        if calculation_date > grace_end and calculation_date >= starts:
-            charged_months = 1 + event_count - bisect_right(events, starts)
+        if calculation_date >= starts:
+            charged_months = 1
+            recurring_index = 1
+            while True:
+                recurring_charge = add_months(due, recurring_index) + timedelta(days=14)
+                if recurring_charge > calculation_date:
+                    break
+                charged_months += 1
+                recurring_index += 1
         interest = installment_interest(premium, annual_rate, charged_months)
         with localcontext() as context:
             context.prec = 80
@@ -83,4 +91,4 @@ def calculate_late_fees(*, premium: Decimal, mode: str, fup_date: date,
                 'premium_total': f'{premiums:.2f}', 'late_fee': f'{fees:.2f}',
                 'unrounded_total': f'{unrounded:.2f}', 'total_payable': f'{payable:.2f}',
                 'rounding_adjustment': f'{payable - unrounded:.2f}', 'installments': rows,
-                'model': 'month-end-half-yearly-v1'}
+                'model': 'installment-days-half-yearly-v2'}

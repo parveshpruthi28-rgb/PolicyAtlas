@@ -44,6 +44,33 @@ def test_matches_every_supplied_quarterly_example(as_of, fee, payable):
     assert sum(Decimal(row['premium']) for row in result['installments']) == Decimal(result['premium_total'])
 
 
+@pytest.mark.parametrize('as_of,fee,payable', [
+ ('2026-05-28','0.00','2780.00'), ('2026-06-28','0.00','2780.00'),
+ ('2026-06-29','22.01','2802.00'), ('2026-07-11','22.01','2802.00'),
+ ('2026-07-12','44.02','2824.00'), ('2026-08-11','66.03','2846.00'),
+ ('2026-08-28','66.03','2846.00'), ('2026-08-29','66.03','5626.00'),
+ ('2026-09-10','66.03','5626.00'), ('2026-09-11','88.03','5648.00'),
+ ('2026-09-12','110.04','5670.00'), ('2026-09-28','110.04','5670.00'),
+ ('2026-10-11','110.04','5670.00'), ('2026-10-12','154.06','5714.00'),
+ ('2026-11-11','198.08','5758.00'), ('2026-11-28','198.08','5758.00'),
+ ('2026-11-29','198.08','8538.00'), ('2026-12-12','243.13','8583.00'),
+ ('2026-12-13','265.14','8605.00'), ('2027-01-11','332.22','8672.00'),
+])
+def test_matches_second_quarterly_policy_checkpoints(as_of, fee, payable):
+    result = calculate(as_of, fup='2026-05-28', premium='2780')
+    assert Decimal(result['late_fee']) == Decimal(fee)
+    assert Decimal(result['total_payable']) == Decimal(payable)
+
+
+def test_later_installments_have_independent_first_fee_dates():
+    result = calculate('2026-09-12', fup='2026-05-28', premium='2780')
+    assert [(row['included_from'], row['interest_starts'], row['interest_months'])
+            for row in result['installments']] == [
+        ('2026-05-28', '2026-06-29', 4),
+        ('2026-08-29', '2026-09-12', 1),
+    ]
+
+
 @pytest.mark.parametrize('mode', ['M','Q','H','Y'])
 def test_all_modes_have_one_calendar_month_grace(mode):
     assert calculate('2026-07-15', mode=mode)['late_fee'] == '0.00'
@@ -89,8 +116,9 @@ def test_month_end_grace_and_cutoff_coincidence_do_not_double_charge(fup, grace,
 def test_monthly_february_rollover_rule_is_explicit_and_calendar_anchored():
     result = calculate('2027-03-02', mode='M', fup='2027-01-31')
     assert [row['due_date'] for row in result['installments']] == ['2027-01-31','2027-02-28']
-    assert result['installments'][1]['interest_starts'] == '2027-03-02'
-    assert result['installments'][1]['interest_months'] == 1
+    assert result['installments'][1]['interest_starts'] == '2027-03-15'
+    assert result['installments'][1]['interest_months'] == 0
+    assert calculate('2027-03-15', mode='M', fup='2027-01-31')['installments'][1]['interest_months'] == 1
     assert calculate('2027-03-31', mode='M', fup='2027-01-31')['installment_count'] == 2
     assert calculate('2027-04-01', mode='M', fup='2027-01-31')['installment_count'] == 3
 

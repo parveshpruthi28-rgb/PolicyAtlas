@@ -14,32 +14,58 @@ backend before the frontend using the new endpoint.
 
 ## Calculation model
 
-- All four modes use one calendar month of initial grace, as requested. Grace
-  includes its final day; the first interest charge is on the following day.
-- The initial installment is included on FUP itself. Subsequent installments are
-  included the day after their scheduled due date. Intervals are 1/3/6/12 months.
-- Scheduled dates retain the original FUP day, clamped to the due month's end;
-  February clamping does not permanently change subsequent scheduled days.
-- Existing charged installments gain another interest month at each 29th cutoff.
-  A new installment first attracts interest the day after its due month's cutoff.
-  All interest remains suppressed until the original FUP grace period ends.
-- A missing February 29 rolls to 1 March, matching the supplied quarterly example.
-  The corresponding new-installment first charge is 2 March. This monthly
-  February extension and other month-end cases are explicit model assumptions
-  shown in the UI, not insurer-verified rules.
-- A first charge coinciding with a cutoff counts as one month, not two.
-- Each installment compounds separately every six charged months. Capitalize
+- M/Q/H/Y schedule installments every 1/3/6/12 calendar months. Due dates retain
+  the original FUP day and clamp to the due month's end without shifting later
+  due dates.
+- The FUP installment is included on FUP. It gets one calendar month of grace,
+  inclusive, and its first fee step is the next day.
+- Later installments are included the day after their due date. Their first fee
+  step occurs 15 days after the due date (14 days after inclusion).
+- After the first step, each installment gets another step on the date 14 days
+  after each monthly anniversary of its own due date. For example, a 28 May FUP
+  has an initial step on 29 June, then steps on 12 July, 11 August and 11
+  September. A 28 August installment joins on 29 August and starts its fee on
+  12 September.
+- Each fee step represents one monthly rate period, even when the first two
+  steps are only about two weeks apart. The data supplied shows step-trigger
+  dates; it does not establish smooth daily accrual between those dates.
+- Each installment compounds separately every six fee steps. Capitalize
   premium × annual_rate / 200, rounded to paise, at each completed six-month block.
   For the remaining months, charge current balance × annual_rate / 1200 × months.
   Round each installment's accumulated interest to paise, then sum those fees.
 - Add outstanding premiums, then round final payable to the nearest rupee using
   ROUND_HALF_UP. The API also returns the amount before rounding and adjustment.
 
-This model reproduces all 32 supplied quarterly examples for a 15 June 2026 FUP,
-₹7,312 premium and 9.5% rate, through 30 June 2027 (₹2,061.93 fee / ₹38,622 payable).
-Monthly mode's one-month grace is intentional; it is not a generic statement of
-insurance-product grace periods. The selected rate and this derived model are
-used for an estimate, not an authoritative insurer quote.
+### Reference output: ₹2,780 premium, 28 May 2026 FUP, quarterly, 9.5%
+
+The table shows the supplied checkpoints for different calculation dates. Premiums
+are the total outstanding premiums; payable is rounded to the nearest rupee.
+
+| Calculation date | Outstanding premiums | Late fee | Rounded payable |
+| --- | ---: | ---: | ---: |
+| 28 May 2026 | ₹2,780.00 | ₹0.00 | ₹2,780.00 |
+| 28 June 2026 | ₹2,780.00 | ₹0.00 | ₹2,780.00 |
+| 29 June 2026 | ₹2,780.00 | ₹22.01 | ₹2,802.00 |
+| 11 July 2026 | ₹2,780.00 | ₹22.01 | ₹2,802.00 |
+| 12 July 2026 | ₹2,780.00 | ₹44.02 | ₹2,824.00 |
+| 11 August 2026 | ₹2,780.00 | ₹66.03 | ₹2,846.00 |
+| 28 August 2026 | ₹2,780.00 | ₹66.03 | ₹2,846.00 |
+| 29 August 2026 | ₹5,560.00 | ₹66.03 | ₹5,626.00 |
+| 10 September 2026 | ₹5,560.00 | ₹66.03 | ₹5,626.00 |
+| 11 September 2026 | ₹5,560.00 | ₹88.03 | ₹5,648.00 |
+| 12 September 2026 | ₹5,560.00 | ₹110.04 | ₹5,670.00 |
+| 28 September 2026 | ₹5,560.00 | ₹110.04 | ₹5,670.00 |
+| 11 October 2026 | ₹5,560.00 | ₹110.04 | ₹5,670.00 |
+| 12 October 2026 | ₹5,560.00 | ₹154.06 | ₹5,714.00 |
+| 11 November 2026 | ₹5,560.00 | ₹198.08 | ₹5,758.00 |
+| 28 November 2026 | ₹5,560.00 | ₹198.08 | ₹5,758.00 |
+| 29 November 2026 | ₹8,340.00 | ₹198.08 | ₹8,538.00 |
+| 12 December 2026 | ₹8,340.00 | ₹243.13 | ₹8,583.00 |
+| 13 December 2026 | ₹8,340.00 | ₹265.14 | ₹8,605.00 |
+| 11 January 2027 | ₹8,340.00 | ₹332.22 | ₹8,672.00 |
+
+The selected rate and derived schedule are estimates, not an authoritative
+insurer quote.
 
 Premiums must be positive, at most ₹1,000,000,000 with at most two decimal places.
 Rates allow 0–100% and four decimal places; the calculation period is at most 1,200
