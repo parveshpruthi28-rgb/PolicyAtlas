@@ -39,8 +39,8 @@ from app.family_heads import attach_family_heads, choose_family_head
 from app.file_locks import lock_file_operations
 from app.file_maintenance import delete_all_files
 from app.import_jobs import ImportSaveWorker, get_save_job, start_save_job
-from app.late_fees import calculate_late_fees
 from app.lapsation import lapsation_policies, payment_modes
+from app.late_fees import calculate_late_fees
 from app.models import Import, Policy, PolicyChange, PolicyMetadata, UploadedFile, now
 from app.new_business import new_business_policies
 from app.overview import workspace_overview
@@ -49,6 +49,7 @@ from app.policy_deposits import deposit_candidates, mark_policy_paid, preview_de
 from app.policy_form import family_members
 from app.policy_register_backup import register_policy_backup_routes
 from app.policy_search import register_search
+from app.renewal_lists import register_renewal_list_routes
 from app.schemas import (
     ChooseFamilyHeadRequest,
     CommitRequest,
@@ -204,6 +205,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
     register_workspace_routes(application)
     register_backup_routes(application)
     register_policy_backup_routes(application)
+    register_renewal_list_routes(application)
 
     @application.get("/health", tags=["health"])
     def health():

@@ -38,7 +38,8 @@ COLUMNS = {
     name: [c for c in model.__table__.columns if c.name not in {"workspace_id", "last_import_id"}]
     for name, model in MODELS.items()
 }
-EXCLUDED = ["Uploaded files", "Import history", "Change history", "User accounts and memberships"]
+EXCLUDED = ["Uploaded files", "Import history", "Change history", "Saved renewal lists",
+            "User accounts and memberships"]
 
 
 def aware_date(value):

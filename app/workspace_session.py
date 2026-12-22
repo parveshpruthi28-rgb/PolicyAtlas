@@ -16,11 +16,13 @@ from app.models import (
     PolicyChange,
     PolicyMetadata,
     RegisterBackupState,
+    RenewalList,
+    RenewalListEntry,
     UploadedFile,
     WorkspaceOwned,
 )
 
-OWNED_MODELS = (Policy, PolicyMetadata, PolicyChange, UploadedFile, Import, ImportRow, ImportSaveJob, FamilyHead, RegisterBackupState)
+OWNED_MODELS = (Policy, PolicyMetadata, PolicyChange, UploadedFile, Import, ImportRow, ImportSaveJob, FamilyHead, RegisterBackupState, RenewalList, RenewalListEntry)
 
 
 class WorkspaceSession(Session):

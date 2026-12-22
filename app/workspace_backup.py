@@ -172,6 +172,16 @@ def read_workspace_backup(path, key):
                 raise BackupError("Uncompressed scoped backup exceeds the supported size limit")
             manifest = json.loads(archive.read("manifest.json"))
             names = set(TABLES)
+            if not any(
+                str(version).isdecimal() and int(version) >= 17
+                for version in manifest.get("migration_heads", [])
+            ):
+                names.discard("renewal_lists")
+            if not any(
+                str(version).isdecimal() and int(version) >= 18
+                for version in manifest.get("migration_heads", [])
+            ):
+                names.discard("renewal_list_entries")
             if manifest.get("migration_heads") in [[f"{n:04d}"] for n in range(4, 14)]:
                 names.discard("import_save_jobs")
             if manifest.get("migration_heads") in [[f"{n:04d}"] for n in range(4, 11)]:

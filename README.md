@@ -2,6 +2,7 @@
 
 The React + TypeScript UI is in [`frontend/`](frontend/). It includes policy search,
 filters, editing, archive/restore, PDF import review, and uploaded-file history.
+The Due List can save named [renewal lists](docs/renewal-lists.md) for later review.
 See [frontend setup and Render deployment](docs/frontend.md) to run the UI or host it.
 Monthly commission bills have a separate upload flow; see
 [commission mapping, review rules, and migration](docs/commission-imports.md).

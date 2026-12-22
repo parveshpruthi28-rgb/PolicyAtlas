@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef, type VisibilityState } from '@tanstack/react-table'
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Columns3, Download, FileSearch, FolderUp, Search, SlidersHorizontal, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Columns3, Download, FileSearch, FolderUp, ListPlus, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useAuth } from '../auth'
 import { request } from '../lib'
 import { familyRoleLabel, displayFields, fields, type DueFamily, type Field, type Page, type Policy } from '../types'
@@ -14,6 +14,7 @@ import type { DueRange } from '../dueDates'
 import { lapseRangeLabel, type LapsationSelection } from '../lapsationPeriod'
 import { familyDueColumns, familyDueFields, policyDueColumns, policyDueFields } from '../dueViews'
 import DueFamilyTable from './DueFamilyTable'
+import CreateRenewalListModal from './CreateRenewalListModal'
 
 const initialColumns = new Set(['policy_number', 'policy_holder', 'plan', 'fup_date', 'total_premium', 'mode', 'mobile'])
 const registerOrder = ['policy_number', 'policy_holder', 'date_of_birth', 'commencement_date', 'term_ppt', 'fup_date', 'sum_assured', 'mode', 'total_premium'] as const
@@ -24,8 +25,9 @@ const registerFields: (readonly [Field | 'term_ppt', string])[] = [
   ['address', 'Address'], ['mobile', 'Mobile'],
 ]
 type Sort = 'policy_number' | 'policy_holder' | 'fup_date' | 'commencement_date'
-function PolicyList({ agency, creating, onCreatingChange, onUpload, notify, dueRange, businessYear, lapsation, periodControls, unavailableFup, initialMode, initialArchived, onReviewFup }: {
+function PolicyList({ agency, canWrite, creating, onCreatingChange, onUpload, notify, dueRange, businessYear, lapsation, periodControls, unavailableFup, initialMode, initialArchived, onReviewFup }: {
   agency: string
+  canWrite?: boolean
   unavailableFup?: boolean; initialMode?: string; initialArchived?: boolean
   onReviewFup?: (mode: string, archived: boolean) => void
   creating: boolean; onCreatingChange: (value: boolean) => void; onUpload: () => void; notify: (value: string) => void
@@ -53,6 +55,7 @@ function PolicyList({ agency, creating, onCreatingChange, onUpload, notify, dueR
   const [selected, setSelected] = useState<Policy | null>(null)
   const [downloading, setDownloading] = useState(false)
   const [downloadError, setDownloadError] = useState<unknown>(null)
+  const [createRenewalList, setCreateRenewalList] = useState(false)
   const [visibility, setVisibility] = useState<VisibilityState>(() => ({ ...Object.fromEntries(fields.map(([key]) => [key,
     !dateView ? registerColumns.has(key) : business ? key === 'commencement_date' || initialColumns.has(key) && key !== 'fup_date' : dueRange ? policyDueColumns.includes(key) : initialColumns.has(key),
   ])), term_ppt: !dateView, family_role: false }))
@@ -129,7 +132,7 @@ function PolicyList({ agency, creating, onCreatingChange, onUpload, notify, dueR
     </div></div>}
     {hasPaymentModes && paymentModes.error && <ErrorNotice error={paymentModes.error} retry={() => void paymentModes.refetch()} />}
     <div className="table-toolbar"><div className="search-input"><Search size={18} /><input aria-label="Search policies" maxLength={200} placeholder={dateView ? "Search name, policy number, mobile, or FC Code…" : "Name, number, mobile, FC Code, imported F Code, or status…"} value={search} onChange={e => setSearch(e.target.value)} />{search && <button className="icon-button" aria-label="Clear search" onClick={() => setSearch('')}><X size={15} /></button>}</div>
-      <div className="toolbar-actions">{dueRange && <button className="button button-small" title="Download all matching policies using the visible columns" disabled={downloading || active.isFetching || !!active.error || !active.data?.total || search !== query} onClick={() => void downloadPdf()}><Download size={15} />{downloading ? 'Preparing PDF…' : 'Download PDF (.pdf)'}</button>}<button className={`button button-small ${filtersOpen || mode || date || commissionSource ? 'is-active' : ''}`} aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal size={15} />Filters{(mode || date || commissionSource) && <span className="filter-dot" />}</button>
+      <div className="toolbar-actions">{dueRange && canWrite && <button className="button button-small" title="Save every policy matching the current Due List filters" disabled={active.isFetching || !!active.error || !(familyView ? families.data?.policy_total : policies.data?.total) || search !== query} onClick={() => setCreateRenewalList(true)}><ListPlus size={15} />Create renewal list</button>}{dueRange && <button className="button button-small" title="Download all matching policies using the visible columns" disabled={downloading || active.isFetching || !!active.error || !active.data?.total || search !== query} onClick={() => void downloadPdf()}><Download size={15} />{downloading ? 'Preparing PDF…' : 'Download PDF (.pdf)'}</button>}<button className={`button button-small ${filtersOpen || mode || date || commissionSource ? 'is-active' : ''}`} aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal size={15} />Filters{(mode || date || commissionSource) && <span className="filter-dot" />}</button>
         <div className="columns-container"><button className="button button-small" aria-expanded={columnsOpen} onClick={() => setColumnsOpen(!columnsOpen)}><Columns3 size={15} />Columns</button>{columnsOpen && <div className="columns-menu"><div><strong>Visible columns</strong><button className="icon-button" aria-label="Close column options" onClick={() => setColumnsOpen(false)}><X size={15} /></button></div>{!dateView && <label><input type="checkbox" checked={visibility.family_role !== false} onChange={e => table.getColumn('family_role')?.toggleVisibility(e.target.checked)} />Family role</label>}{activeFields.map(([key, label]) => <label key={key}><input type="checkbox" checked={activeVisibility[key] !== false} disabled={key === 'policy_number'} onChange={e => familyView ? setFamilyVisibility(previous => ({ ...previous, [key]: e.target.checked })) : setVisibility(previous => ({ ...previous, [key]: e.target.checked }))} />{label}</label>)}</div>}</div></div>
     </div>
     {filtersOpen && <div className="filter-bar">{!hasPaymentModes && <label className="field">Payment mode · exact text<input aria-label="Payment mode filter" list="payment-modes" placeholder="All payment modes" value={mode} onChange={e => { setMode(e.target.value); setOffset(0) }} /><datalist id="payment-modes">{['M', 'Q', 'H', 'Y', 'SINGLE'].map(value => <option key={value} value={value} />)}</datalist></label>}{!dateView && <label className="field">FUP date · exact text<input aria-label="FUP date filter" placeholder="e.g. 28/10/2026" value={date} onChange={e => { setDate(e.target.value); setOffset(0) }} /></label>}<label className="field">Commission source<select aria-label="Commission source filter" value={commissionSource} onChange={e => { setCommissionSource(e.target.value); setOffset(0) }}><option value="">All policies</option><option value="any">Created or updated by commission</option><option value="created">Created by commission</option><option value="updated">Updated by commission</option></select></label><button className="text-button" onClick={clearFilters}>Clear filters</button><span className="filter-hint">Use the original text from your PDF.</span></div>}
@@ -152,6 +155,7 @@ function PolicyList({ agency, creating, onCreatingChange, onUpload, notify, dueR
     </div>}
     <div className="table-bottom"><label className="page-size">{familyView ? 'Families per page' : 'Rows per page'}<select aria-label={familyView ? 'Families per page' : 'Rows per page'} value={limit} onChange={e => { setLimit(Number(e.target.value)); setOffset(0) }}>{[10, 25, 50, 100].map(n => <option key={n} value={n}>{n}</option>)}</select></label><Pagination offset={offset} limit={limit} total={active.data?.total ?? 0} onChange={setOffset} /></div>
     {(selected || creating) && <PolicyModal policy={creating ? null : selected} initialAgentCode={agency.startsWith('code:') ? agency.slice(5) : ''} onClose={() => { setSelected(null); onCreatingChange(false) }} notify={notify} />}
+    {createRenewalList && dueRange && <CreateRenewalListModal dateFrom={dueRange.from} dateTo={dueRange.to} filters={params} policyCount={familyView ? families.data?.policy_total ?? 0 : policies.data?.total ?? 0} onClose={() => setCreateRenewalList(false)} notify={notify} />}
   </section>
 }
 
@@ -160,7 +164,7 @@ export default function Policies(props: ComponentProps<typeof PolicyList>) {
   const [review, setReview] = useState<{ mode: string; archived: boolean } | null>(null)
   if (review) return <>
     <button className="button button-small" onClick={() => setReview(null)}>Back to {props.lapsation ? 'policy lapsation' : 'due list'}</button>
-    <PolicyList key="fup-review" agency={props.agency} creating={false} onCreatingChange={props.onCreatingChange}
+    <PolicyList key="fup-review" agency={props.agency} canWrite={props.canWrite} creating={false} onCreatingChange={props.onCreatingChange}
       onUpload={props.onUpload} notify={props.notify} unavailableFup initialMode={review.mode} initialArchived={review.archived} />
   </>
   return <PolicyList {...props} onReviewFup={(mode, archived) => setReview({ mode, archived })} />

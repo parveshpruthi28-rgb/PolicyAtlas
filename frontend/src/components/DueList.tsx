@@ -3,7 +3,7 @@ import { CalendarDays } from 'lucide-react'
 import { maximumEndDate, monthRange, periodLabel, rangeError, type DueRange } from '../dueDates'
 import Policies from './Policies'
 
-export default function DueList({ agency, notify }: { agency: string; notify: (message: string) => void }) {
+export default function DueList({ agency, canWrite, notify }: { agency: string; canWrite: boolean; notify: (message: string) => void }) {
   const [range, setRange] = useState<DueRange>(() => monthRange())
   const [draft, setDraft] = useState(range)
   const [preset, setPreset] = useState<'current' | 'last' | 'custom'>('current')
@@ -34,5 +34,5 @@ export default function DueList({ agency, notify }: { agency: string; notify: (m
     </form>}
   </div>
 
-  return <Policies agency={agency} creating={false} onCreatingChange={() => {}} onUpload={() => {}} notify={notify} dueRange={range} periodControls={controls} />
+  return <Policies agency={agency} canWrite={canWrite} creating={false} onCreatingChange={() => {}} onUpload={() => {}} notify={notify} dueRange={range} periodControls={controls} />
 }

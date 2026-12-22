@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArchiveRestore, Banknote, Calculator, BriefcaseBusiness, CalendarClock, CalendarDays, Check, ChevronDown, FileSpreadsheet, FileStack, Files, FolderInput, FolderUp, LayoutList, LogOut, MapPin, MoreHorizontal, Plus, ReceiptText, RefreshCw, ShieldCheck, Trash2, UserRoundCheck, UsersRound, X } from 'lucide-react'
+import { ArchiveRestore, Banknote, Calculator, BriefcaseBusiness, CalendarClock, CalendarDays, Check, ChevronDown, FileSpreadsheet, FileStack, Files, FolderInput, FolderUp, LayoutList, ListChecks, LogOut, MapPin, MoreHorizontal, Plus, ReceiptText, RefreshCw, ShieldCheck, Trash2, UserRoundCheck, UsersRound, X } from 'lucide-react'
 import { AuthGate, Brand, useAuth } from './auth'
 import { ApiError, request, timestamp } from './lib'
 import { agencyParams, OTHER_AGENCY_CODE } from './agency'
@@ -18,6 +18,7 @@ import LateFeeModal from './components/LateFeeModal'
 import DueList from './components/DueList'
 import NewBusiness from './components/NewBusiness'
 import Lapsation from './components/Lapsation'
+import RenewalLists from './components/RenewalLists'
 import DeleteDataModal, { type DeleteDataKind } from './components/DeleteDataModal'
 import RegisterBackupModal from './components/RegisterBackupModal'
 import ActionMenu, { type ActionMenuItem } from './components/ActionMenu'
@@ -28,6 +29,7 @@ import UserApprovalsModal from './components/UserApprovalsModal'
 const pageDetails = {
   policies: { label: 'Policies', title: 'Your policy workspace', description: 'Every policy in place. Every detail within reach.' },
   due: { label: 'Due List', title: 'Your upcoming dues', description: 'See which policies have FUP dates in the period you choose.' },
+  renewals: { label: 'Renewal Lists', title: 'Your renewal lists', description: 'Save and reopen named lists of policies from the Due List.' },
   business: { label: 'New Business', title: 'Your new business', description: 'See the policies that commenced in your selected financial year.' },
   lapsation: { label: 'Policy Lapsation', title: 'Your lapsed policies', description: 'Find policies by a past FUP month, or that month and earlier.' },
   families: { label: 'Family View', title: 'The whole family, together', description: 'One search brings every policy in the family into view.' },
@@ -99,6 +101,7 @@ function Workspace() {
     <aside className="sidebar"><Brand /><div className="workspace-label"><span className="workspace-avatar" aria-hidden="true">{workspaceName.slice(0, 1).toUpperCase()}</span><strong title={workspaceName}>{workspaceName}</strong></div>
       <div className="nav-caption">WORKSPACE</div><nav aria-label="Main navigation"><button className={`nav-item ${page === 'policies' ? 'selected' : ''}`} onClick={() => setPage('policies')}><LayoutList size={19} />Policies<span className="nav-count">{overview.data?.records ?? '—'}</span></button>
         <button className={`nav-item ${page === 'due' ? 'selected' : ''}`} onClick={() => setPage('due')}><CalendarDays size={19} />Due List</button>
+        <button className={`nav-item ${page === 'renewals' ? 'selected' : ''}`} onClick={() => setPage('renewals')}><ListChecks size={19} />Renewal Lists</button>
         <button className={`nav-item ${page === 'business' ? 'selected' : ''}`} onClick={() => setPage('business')}><BriefcaseBusiness size={19} />New Business</button>
         <button className={`nav-item ${page === 'lapsation' ? 'selected' : ''}`} onClick={() => setPage('lapsation')}><CalendarClock size={19} />Policy Lapsation</button>
         <button className={`nav-item ${page === 'families' ? 'selected' : ''}`} onClick={() => setPage('families')}><UsersRound size={19} />Family View</button>
@@ -133,7 +136,7 @@ function Workspace() {
         {!!signoutError && <ErrorNotice error={signoutError} />}
         {accessError ? <div className="panel access-panel"><ErrorNotice error={overview.error} /><p>Sign in with an approved account. A local development token works only with a local development backend.</p><button className="button" onClick={() => void signOut().catch(setSignoutError)}>Return to sign in</button></div> : <>
           {overview.error && <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />}
-          {page === 'policies' ? <Policies key="register" agency={agency} creating={creating} onCreatingChange={setCreating} onUpload={() => setUploading('commission_bill')} notify={notify} /> : page === 'due' ? <DueList key={dueVisit} agency={agency} notify={notify} /> : page === 'business' ? <NewBusiness agency={agency} notify={notify} /> : page === 'lapsation' ? <Lapsation agency={agency} notify={notify} /> : page === 'families' ? <Families agency={agency} notify={notify} /> : <FileLibrary onReview={setReview} onUpload={() => setUploading('commission_bill')} notify={notify} />}
+          {page === 'policies' ? <Policies key="register" agency={agency} creating={creating} onCreatingChange={setCreating} onUpload={() => setUploading('commission_bill')} notify={notify} /> : page === 'due' ? <DueList key={dueVisit} agency={agency} canWrite={canWrite} notify={notify} /> : page === 'renewals' ? <RenewalLists canWrite={canWrite} /> : page === 'business' ? <NewBusiness agency={agency} notify={notify} /> : page === 'lapsation' ? <Lapsation agency={agency} notify={notify} /> : page === 'families' ? <Families agency={agency} notify={notify} /> : <FileLibrary onReview={setReview} onUpload={() => setUploading('commission_bill')} notify={notify} />}
         </>}
         <footer className="page-footer"><span><ShieldCheck size={14} />Your original policy values are preserved.</span><span>{overview.dataUpdatedAt ? `Updated ${timestamp(new Date(overview.dataUpdatedAt).toISOString())}` : 'PolicyAtlas · Your policy workspace'}</span></footer>
       </main>

@@ -97,6 +97,62 @@ class RegisterBackupState(WorkspaceOwned, Base):
     drive_file_id: Mapped[str | None] = mapped_column(Text)
 
 
+class RenewalList(WorkspaceOwned, Base):
+    __tablename__ = "renewal_lists"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "name", name="uq_renewal_list_name"),
+        CheckConstraint("length(name) BETWEEN 1 AND 80", name="ck_renewal_list_name_length"),
+        CheckConstraint("jsonb_typeof(policy_numbers) = 'array'", name="ck_renewal_list_policy_numbers"),
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), primary_key=True,
+        default=DEFAULT_WORKSPACE_ID, server_default=DEFAULT_WORKSPACE_ID,
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(Text)
+    date_from: Mapped[date] = mapped_column(Date)
+    date_to: Mapped[date] = mapped_column(Date)
+    filters: Mapped[dict] = mapped_column(JSON().with_variant(JSONB, "postgresql"), default=dict)
+    policy_numbers: Mapped[list] = mapped_column(JSON().with_variant(JSONB, "postgresql"), default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    created_by: Mapped[str] = mapped_column(Text)
+
+
+class RenewalListEntry(WorkspaceOwned, Base):
+    __tablename__ = "renewal_list_entries"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "list_id"], ["renewal_lists.workspace_id", "renewal_lists.id"],
+            name="fk_renewal_list_entry_list", ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "status IN ('not_contacted', 'reached', 'will_pay', 'payment_reported', "
+            "'renewal_confirmed', 'needs_revival_help', 'closed')",
+            name="ck_renewal_list_entry_status",
+        ),
+        CheckConstraint(
+            "contact_channel IS NULL OR contact_channel IN "
+            "('call', 'whatsapp', 'sms', 'email', 'in_person', 'other')",
+            name="ck_renewal_list_entry_channel",
+        ),
+        CheckConstraint("length(note) <= 500", name="ck_renewal_list_entry_note_length"),
+        Index("ix_renewal_list_entries_next_follow_up", "workspace_id", "next_follow_up_date"),
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), primary_key=True,
+        default=DEFAULT_WORKSPACE_ID, server_default=DEFAULT_WORKSPACE_ID,
+    )
+    list_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    policy_number: Mapped[str] = mapped_column(Text, primary_key=True)
+    status: Mapped[str] = mapped_column(Text, default="not_contacted", server_default="not_contacted")
+    contact_date: Mapped[date | None] = mapped_column(Date)
+    contact_channel: Mapped[str | None] = mapped_column(Text)
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    next_follow_up_date: Mapped[date | None] = mapped_column(Date)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_by: Mapped[str] = mapped_column(Text)
+
+
 class Policy(WorkspaceOwned, Base):
     __tablename__ = "policies"
     workspace_id: Mapped[str] = mapped_column(

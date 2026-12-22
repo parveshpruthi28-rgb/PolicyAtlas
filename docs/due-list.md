@@ -58,6 +58,13 @@ page. Draft dates apply only after **Apply range**. The download is disabled for
 empty results or while filters are loading. Errors allow retry without saving a
 partial file.
 
+Choose **Create renewal list** to save all policies matching the applied date
+range and filters across every page under a unique name. Family view saves the
+matching policies individually. Reopen the saved list to track each policy's
+renewal status, last contact and next follow-up. Reopen and delete saved lists
+from **Renewal Lists** in the workspace navigation; list updates do not change
+policy data or send reminders. See [Saved renewal lists](renewal-lists.md).
+
 Policy PDFs use **A4 portrait**. Family PDFs use **A3 portrait** for the default
 columns and automatically expand to A3 landscape or A2 landscape for wider
 selections. Every selected family column stays in the same table: each policy
