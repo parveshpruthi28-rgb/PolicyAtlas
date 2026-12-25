@@ -1,11 +1,25 @@
 """Read-only late-fee estimates using installment-specific charge dates."""
+import re
 from calendar import monthrange
 from datetime import date, timedelta
-from decimal import ROUND_HALF_UP, Decimal, localcontext
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from fractions import Fraction
+
+from app.policy_dates import parse_policy_date
 
 MODE_MONTHS = {'M': 1, 'Q': 3, 'H': 6, 'Y': 12}
 CENT = Decimal('.01')
+DEFAULT_ANNUAL_RATE = Decimal('9.5')
+_PREMIUM_TEXT = re.compile(
+    r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})*,[0-9]{3})(?:\.[0-9]+)?"
+)
+_MODE_ALIASES = {
+    'M': 'M', 'MLY': 'M', 'MONTHLY': 'M',
+    'Q': 'Q', 'QLY': 'Q', 'QUARTERLY': 'Q',
+    'H': 'H', 'HLY': 'H', 'HALFYEARLY': 'H', 'HALFANNUAL': 'H',
+    'SEMIANNUAL': 'H', 'SEMIANNUALLY': 'H',
+    'Y': 'Y', 'YLY': 'Y', 'YEARLY': 'Y', 'ANNUAL': 'Y', 'ANNUALLY': 'Y',
+}
 
 
 def money(value):
@@ -104,3 +118,33 @@ def calculate_late_fees(*, premium: Decimal, mode: str, fup_date: date,
                 'valid_until_date': valid_until.isoformat() if valid_until else None,
                 'installments': rows,
                 'model': 'installment-days-half-yearly-v2'}
+
+
+def attach_late_fee_estimates(policies: list[dict], *, today: date) -> None:
+    """Attach today's read-only default-rate estimate where saved inputs are usable."""
+    for policy in policies:
+        values = policy['values']
+        raw_premium = values.get('total_premium', '').strip()
+        raw_mode = values.get('mode', '').strip().upper()
+        raw_fup = values.get('fup_date', '')
+        mode = _MODE_ALIASES.get(re.sub(r'[\s_-]+', '', raw_mode))
+        fup_date = parse_policy_date(raw_fup)
+        estimate = None
+        if _PREMIUM_TEXT.fullmatch(raw_premium) and mode and fup_date:
+            try:
+                premium = Decimal(raw_premium.replace(',', ''))
+                if (premium.is_finite() and Decimal(0) < premium <= Decimal('1000000000')
+                        and premium.quantize(CENT) == premium):
+                    result = calculate_late_fees(
+                        premium=premium, mode=mode, fup_date=fup_date,
+                        calculation_date=max(today, fup_date),
+                        annual_rate=DEFAULT_ANNUAL_RATE,
+                    )
+                    estimate = {
+                        'amount': result['late_fee'],
+                        'as_of_date': today.isoformat(),
+                        'valid_until_date': result['valid_until_date'],
+                    }
+            except (InvalidOperation, OverflowError, ValueError):
+                estimate = None
+        policy['late_fee_today'] = estimate

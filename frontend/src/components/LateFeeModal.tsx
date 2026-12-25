@@ -3,9 +3,12 @@ import { useMutation } from '@tanstack/react-query'
 import { Calculator, Search } from 'lucide-react'
 import { useAuth } from '../auth'
 import { json, request } from '../lib'
+import { rupees } from '../money'
 import { calendarDate } from '../policyForm'
 import type { LateFeeResult, Policy } from '../types'
 import { ErrorNotice, Modal } from './ui'
+
+export { rupees } from '../money'
 
 type Mode = '' | 'M' | 'Q' | 'H' | 'Y'
 const modes: [Mode, string][] = [['M', 'Monthly'], ['Q', 'Quarterly'], ['H', 'Half-yearly'], ['Y', 'Yearly']]
@@ -14,12 +17,6 @@ function today() {
   return ['year', 'month', 'day'].map(key => parts.find(part => part.type === key)!.value).join('-')
 }
 const displayDate = (value: string) => value.split('-').reverse().join('/')
-export function rupees(value: string) {
-  const negative = value.startsWith('-')
-  const [whole, fraction = ''] = value.replace(/^-/, '').split('.')
-  return `${negative ? '−' : ''}₹${BigInt(whole || '0').toLocaleString('en-IN')}.${fraction.padEnd(2, '0')}`
-}
-
 export default function LateFeeModal({ onClose }: { onClose: () => void }) {
   const { token } = useAuth()
   const formId = useId()

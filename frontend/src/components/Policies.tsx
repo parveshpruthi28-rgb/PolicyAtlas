@@ -4,6 +4,7 @@ import { flexRender, getCoreRowModel, useReactTable, type ColumnDef, type Visibi
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Columns3, Download, FileSearch, FolderUp, ListPlus, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useAuth } from '../auth'
 import { request } from '../lib'
+import { rupees } from '../money'
 import { familyRoleLabel, displayFields, fields, type DueFamily, type Field, type Page, type Policy } from '../types'
 import { Empty, ErrorNotice, Loading, Pagination, UpdatingResults } from './ui'
 import PolicyStatus from './PolicyStatus'
@@ -24,6 +25,8 @@ const registerFields: (readonly [Field | 'term_ppt', string])[] = [
   ...fields.filter(([key]) => !registerColumns.has(key) && key !== 'term' && key !== 'ppt'),
   ['address', 'Address'], ['mobile', 'Mobile'],
 ]
+const lateFeeField = ['late_fee_today', 'Late fees (today)'] as const
+const displayDate = (value: string) => value.split('-').reverse().join('/')
 type Sort = 'policy_number' | 'policy_holder' | 'fup_date' | 'commencement_date'
 function PolicyList({ agency, canWrite, creating, onCreatingChange, onUpload, notify, dueRange, businessYear, lapsation, periodControls, unavailableFup, initialMode, initialArchived, onReviewFup }: {
   agency: string
@@ -58,7 +61,7 @@ function PolicyList({ agency, canWrite, creating, onCreatingChange, onUpload, no
   const [createRenewalList, setCreateRenewalList] = useState(false)
   const [visibility, setVisibility] = useState<VisibilityState>(() => ({ ...Object.fromEntries(fields.map(([key]) => [key,
     !dateView ? registerColumns.has(key) : business ? key === 'commencement_date' || initialColumns.has(key) && key !== 'fup_date' : dueRange ? policyDueColumns.includes(key) : initialColumns.has(key),
-  ])), term_ppt: !dateView, family_role: false }))
+  ])), term_ppt: !dateView, family_role: false, late_fee_today: false }))
   useEffect(() => { const timer = setTimeout(() => { setQuery(search); setOffset(0) }, 300); return () => clearTimeout(timer) }, [search])
   useEffect(() => { setOffset(0); setSelected(null) }, [agency, dueRange?.from, dueRange?.to, businessYear, lapsation?.monthsAgo, lapsation?.includeEarlier, dueView])
   const params = new URLSearchParams({ search: query, offset: String(offset), limit: String(limit), sort_by: sort, descending: String(descending), include_archived: String(archived) })
@@ -70,6 +73,7 @@ function PolicyList({ agency, canWrite, creating, onCreatingChange, onUpload, no
   if (dueRange) { params.set('date_from', dueRange.from); params.set('date_to', dueRange.to) }
   if (business) params.set('year', String(businessYear))
   if (lapsation) { params.set('months_ago', String(lapsation.monthsAgo)); params.set('include_earlier', String(lapsation.includeEarlier)) }
+  if (!dateView && visibility.late_fee_today) params.set('include_late_fees', 'true')
   const source = lapsation ? 'policy-lapsation' : business ? 'new-business' : dueRange ? 'due-list' : 'policies'
   const policies = useQuery({ queryKey: [source, agency, params.toString()], enabled: !familyView, queryFn: ({ signal }) => request<Page<Policy> & { unavailable_fup_count?: number; unavailable_commencement_count?: number; target_month_from?: string; target_month_to?: string; include_earlier?: boolean }>(`/api/v1/${source}?${params}`, token, { signal }), placeholderData: (previous, previousQuery) => previousQuery?.queryKey[0] === source && previousQuery?.queryKey[1] === agency ? previous : undefined })
   const modeParams = agencyParams(agency)
@@ -80,7 +84,7 @@ function PolicyList({ agency, canWrite, creating, onCreatingChange, onUpload, no
   const families = useQuery({ queryKey: ['due-families', agency, params.toString()], enabled: familyView, queryFn: ({ signal }) => request<Page<DueFamily> & { policy_total: number; unavailable_fup_count: number }>(`/api/v1/due-list/families?${params}`, token, { signal }), placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === agency ? previous : undefined })
   const active = familyView ? families : policies
   const activeVisibility = familyView ? familyVisibility : visibility
-  const activeFields = familyView ? familyDueFields : dueRange ? policyDueFields : dateView ? displayFields : [['fc_code', 'FC Code'] as const, ...registerFields]
+  const activeFields = familyView ? familyDueFields : dueRange ? policyDueFields : dateView ? displayFields : [['fc_code', 'FC Code'] as const, ...registerFields, lateFeeField]
   // Reset an out-of-range page when the last record on it is archived.
   useEffect(() => { if (active.data && !active.isPlaceholderData && offset > 0 && offset >= active.data.total) setOffset(Math.max(0, Math.ceil(active.data.total / limit - 1) * limit)) }, [active.data, active.isPlaceholderData, offset, limit])
   function changeSort(key: Sort) { setDescending(sort === key ? !descending : false); setSort(key); setOffset(0) }
@@ -94,6 +98,11 @@ function PolicyList({ agency, canWrite, creating, onCreatingChange, onUpload, no
         : <span className={key.includes('premium') || key === 'sum_assured' ? 'numeric-text' : ''}>{String(getValue() || '—')}</span>,
     })),
     ...(!dateView ? [{ id: 'family_role', header: 'Family role', cell: ({ row }: { row: { original: Policy } }) => <span className={row.original.family_role === 'head' ? 'family-head-label' : ''}>{familyRoleLabel(row.original)}</span> }] : []),
+    ...(!dateView ? [{ id: 'late_fee_today', header: 'Late fees', accessorFn: (row: Policy) => row.late_fee_today?.amount ?? '', cell: ({ row }: { row: { original: Policy } }) => {
+      const estimate = row.original.late_fee_today
+      const validUntil = estimate?.valid_until_date ? displayDate(estimate.valid_until_date) : 'no further fee increase at 0%'
+      return <span className="numeric-text" title={estimate ? `As of ${displayDate(estimate.as_of_date)} at 9.5% p.a. · valid through ${validUntil}` : 'Unavailable: check premium, recurring payment mode and FUP date.'}>{estimate ? rupees(estimate.amount) : '—'}</span>
+    } }] : []),
     ...(!dueRange ? [{ id: 'status', header: 'Status', cell: ({ row }: { row: { original: Policy } }) => <PolicyStatus policy={row.original} /> }] : []),
     { id: 'actions', header: '', cell: ({ row }) => <button className="icon-button" aria-label={`View policy ${row.original.values.policy_number}`} onClick={() => setSelected(row.original)}><ChevronRight size={18} /></button> },
   ], [sort, descending, dateField, dateView, dueRange])

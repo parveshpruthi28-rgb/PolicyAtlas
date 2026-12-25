@@ -40,7 +40,7 @@ from app.file_locks import lock_file_operations
 from app.file_maintenance import delete_all_files
 from app.import_jobs import ImportSaveWorker, get_save_job, start_save_job
 from app.lapsation import lapsation_policies, payment_modes
-from app.late_fees import calculate_late_fees
+from app.late_fees import attach_late_fee_estimates, calculate_late_fees
 from app.models import Import, Policy, PolicyChange, PolicyMetadata, UploadedFile, now
 from app.new_business import new_business_policies
 from app.overview import workspace_overview
@@ -640,6 +640,7 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         sort_by: Literal["policy_number", "policy_holder"] = "policy_number",
         descending: bool = False,
         count_active: bool = Query(False, description="Include unarchived Active-status and current-month due counts before pagination"),
+        include_late_fees: bool = False,
     ):
         query = select(Policy, PolicyMetadata).join(PolicyMetadata)
         query = query.where(agency_predicate(agent_code, without_agent_code))
@@ -688,12 +689,15 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
             .offset(offset)
             .limit(limit)
         ).all()
+        items = attach_family_heads(session, [policy_response(policy, metadata) for policy, metadata in rows])
+        if include_late_fees:
+            attach_late_fee_estimates(items, today=policy_status.current_date())
         return {
             **active_counts,
             "total": total,
             "offset": offset,
             "limit": limit,
-            "items": attach_family_heads(session, [policy_response(policy, metadata) for policy, metadata in rows]),
+            "items": items,
         }
 
     @application.get(
@@ -715,11 +719,16 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         limit: int = Query(10, ge=1, le=50),
         agent_code: str | None = Query(None, max_length=10000),
         without_agent_code: bool = False,
+        include_late_fees: bool = False,
     ):
-        return family_search(
+        result = family_search(
             session, search=search, include_archived=include_archived, offset=offset, limit=limit,
             agent_code=agent_code, without_agent_code=without_agent_code,
         )
+        if include_late_fees:
+            policies = [policy for family in result["items"] for policy in family["policies"]]
+            attach_late_fee_estimates(policies, today=policy_status.current_date())
+        return result
 
     @application.get("/api/v1/family-heads/candidates", tags=["families"])
     def family_head_candidates(

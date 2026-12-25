@@ -20,6 +20,7 @@ export const policyFieldValue = (policy: Policy, key: DisplayField) => key === '
 export const fieldLabel = (key: string) => key === 'fc_code' ? 'FC Code' : fields.find(([field]) => field === key)?.[1] ?? key
 export interface Policy {
   fc_code?: string
+  late_fee_today?: { amount: string; as_of_date: string; valid_until_date: string | null } | null
   status?: PolicyStatus
   status_label?: string
   status_reason?: string
