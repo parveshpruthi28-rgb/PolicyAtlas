@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, Search, UserRound, UsersRound, X } from 'lucide-react'
+import { ChevronRight, Search, UsersRound, X } from 'lucide-react'
 import { useAuth } from '../auth'
 import { request } from '../lib'
 import { rupees } from '../money'
-import { fieldLabel, type Family, type FamilyPolicy, type Page, type Policy } from '../types'
+import { type Family, type Page, type Policy } from '../types'
 import { Empty, ErrorNotice, Loading, Pagination, UpdatingResults } from './ui'
 import PolicyStatus from './PolicyStatus'
 import PolicyModal from './PolicyModal'
@@ -12,22 +12,9 @@ import { agencyParams } from '../agency'
 
 const displayDate = (value: string) => value.split('-').reverse().join('/')
 
-function policyholders(policies: FamilyPolicy[]) {
-  const members = new Map<string, FamilyPolicy[]>()
-  for (const policy of policies) {
-    const { policy_holder: name, date_of_birth: dob, policy_number: number } = policy.values
-    const key = name.trim() ? JSON.stringify([name, dob]) : JSON.stringify(['', number])
-    const records = members.get(key) ?? []
-    records.push(policy); members.set(key, records)
-  }
-  return [...members.entries()]
-}
-
-function FamilyPremium({ family }: { family: Family }) {
-  const [integer, fraction] = (family.total_premium ?? '').split('.')
-  const amount = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (fraction ? `.${fraction}` : '')
-  const unavailable = family.premium_unavailable_count ?? 0
-  return <div className="family-premium"><span>Total premium</span><strong className="numeric-text">{!amount || unavailable === family.policy_count ? '—' : amount}</strong>{unavailable > 0 && <small>{unavailable} {unavailable === 1 ? 'policy' : 'policies'} without numeric premium · {unavailable === family.policy_count ? 'Total unavailable' : 'Partial total'}</small>}</div>
+function familyAmount(value: string) {
+  const [integer, fraction] = (value ?? '').split('.')
+  return integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (fraction ? `.${fraction}` : '')
 }
 
 function FamilyHeadContact({ family }: { family: Family }) {
@@ -73,15 +60,42 @@ export default function Families({ agency, notify }: { agency: string; notify: (
     {families.error ? <ErrorNotice error={families.error} retry={() => void families.refetch()} /> : families.isPending ? <Loading label="Finding families and their policies…" /> : !families.data?.items.length ? <Empty icon={<UsersRound size={28} />} title={query ? 'No matching families' : 'No families to show yet'} description={query ? 'Try a name, policy number, mobile, email, address, or any other policy value.' : 'Add or import policies to see their families here.'} action={query ? <button className="button" onClick={() => setSearch('')}>Clear search</button> : undefined} /> : <div className={`family-results${families.isPlaceholderData ? ' is-refreshing' : ''}`} aria-busy={families.isFetching}>
       {families.data.items.map(family => <article className="family-card" key={family.id} aria-label={family.fc_code === null ? `No FC Code · ${family.policies[0]?.values.policy_number}` : `Family ${family.fc_code}`}>
         <header className="family-heading"><div className="family-title"><span className="family-icon"><UsersRound size={21} /></span><div><h3>{family.fc_code === null ? 'No FC Code' : <>FC Code <span className="numeric-text">{family.fc_code}</span></>}</h3><p>{family.policy_count} {family.policy_count === 1 ? 'policy' : 'policies'}{query && <> · {family.matching_policy_count} matching {family.matching_policy_count === 1 ? 'policy' : 'policies'}</>}</p></div></div><FamilyHeadContact family={family} />{family.fc_code === null && <span className="family-unlinked">Individual record</span>}</header>
-        <div className="table-scroll"><table className="data-table family-table"><thead><tr><th>Policy number</th><th>Plan / Term</th><th>FUP date</th><th>Total premium</th>{showLateFees && <th>Late fees (today)</th>}<th>Mobile</th><th>Search match</th><th>Status</th><th><span className="sr-only">Details</span></th></tr></thead>
-          {policyholders(family.policies).map(([key, policies]) => <tbody key={key} aria-label={`Policies for ${policies[0].values.policy_holder || 'unnamed policyholder'}`}>
-            <tr><td colSpan={showLateFees ? 9 : 8}><div className="family-member-heading"><UserRound size={17} /><strong>{policies[0].values.policy_holder || 'Unnamed policyholder'}</strong>{policies.some(policy => policy.family_role === 'head') && <span className="family-head-label">Family head</span>}{policies[0].values.date_of_birth && <span>DOB {policies[0].values.date_of_birth}</span>}<small>{policies.length} {policies.length === 1 ? 'policy' : 'policies'}</small></div></td></tr>
-            {policies.map(policy => <tr key={policy.values.policy_number} className={policy.matches_search ? 'family-match' : ''}>
-            <td><button className="policy-number" onClick={() => setSelected(policy)}>{policy.values.policy_number}</button></td><td>{policy.values.plan || '—'} / {policy.values.term || '—'}</td><td>{policy.values.fup_date || '—'}</td><td className="numeric-text">{policy.values.total_premium || '—'}</td>{showLateFees && <td className="numeric-text" title={policy.late_fee_today ? `As of ${displayDate(policy.late_fee_today.as_of_date)} at 9.5% p.a. · valid through ${policy.late_fee_today.valid_until_date ? displayDate(policy.late_fee_today.valid_until_date) : 'no further fee increase at 0%'}` : 'Unavailable: check premium, recurring payment mode and FUP date.'}>{policy.late_fee_today ? rupees(policy.late_fee_today.amount) : '—'}</td>}<td>{policy.values.mobile || '—'}</td><td>{policy.matches_search ? <span className="family-match-label">Matched: {policy.matched_fields.map(fieldLabel).join(', ')}</span> : query ? 'Family policy' : '—'}</td><td><PolicyStatus policy={policy} /></td><td><button className="icon-button" aria-label={`View policy ${policy.values.policy_number}`} onClick={() => setSelected(policy)}><ChevronRight size={18} /></button></td>
-          </tr>)}
-          </tbody>)}
+        <div className="table-scroll"><table className="data-table family-table">
+          <thead><tr><th>Policy no.</th><th>Name</th><th>DOB</th><th>Plan / Term / PPT</th><th>Commenced</th><th>Sum assured</th><th>Mode</th><th>Premium</th><th>FUP date</th>{showLateFees && <><th>Unpaid inst.</th><th>Late fees (today)</th><th>Est. amount</th><th>Valid up to</th><th>Next FUP</th></>}<th>Status</th><th><span className="sr-only">Details</span></th></tr></thead>
+          <tbody>{family.policies.map(policy => <tr key={policy.values.policy_number} className={policy.matches_search ? 'family-match' : ''}>
+            <td><button className="policy-number" onClick={() => setSelected(policy)}>{policy.values.policy_number}</button></td>
+            <td>{policy.values.policy_holder || '—'}</td>
+            <td>{policy.values.date_of_birth || '—'}</td>
+            <td>{policy.values.plan || '—'} / {policy.values.term || '—'} / {policy.values.ppt || '—'}</td>
+            <td>{policy.values.commencement_date || '—'}</td>
+            <td className="numeric-text">{policy.values.sum_assured || '—'}</td>
+            <td>{policy.values.mode || '—'}</td>
+            <td className="numeric-text">{policy.values.total_premium || '—'}</td>
+            <td>{policy.values.fup_date || '—'}</td>
+            {showLateFees && <>
+              <td className="numeric-text">{policy.late_fee_today?.installment_count ?? '—'}</td>
+              <td className="numeric-text" title={policy.late_fee_today ? `As of ${displayDate(policy.late_fee_today.as_of_date)} at 9.5% p.a.` : 'Unavailable: check premium, recurring payment mode and FUP date.'}>{policy.late_fee_today ? rupees(policy.late_fee_today.amount) : '—'}</td>
+              <td className="numeric-text">{policy.late_fee_today ? rupees(policy.late_fee_today.total_payable) : '—'}</td>
+              <td>{policy.late_fee_today?.valid_until_date ? displayDate(policy.late_fee_today.valid_until_date) : '—'}</td>
+              <td>{policy.next_fup_date ? displayDate(policy.next_fup_date) : '—'}</td>
+            </>}
+            <td><PolicyStatus policy={policy} /></td>
+            <td><button className="icon-button" aria-label={`View policy ${policy.values.policy_number}`} onClick={() => setSelected(policy)}><ChevronRight size={18} /></button></td>
+          </tr>)}</tbody>
+          <tfoot><tr className="family-total-row">
+            <td colSpan={7}>Total</td>
+            <td className="numeric-text" title={family.premium_unavailable_count ? `${family.premium_unavailable_count} policy premium value(s) unavailable` : undefined}>{family.premium_unavailable_count === family.policy_count ? '—' : familyAmount(family.total_premium)}</td>
+            <td />
+            {showLateFees && <>
+              <td className="numeric-text" title={family.late_fee_summary?.unavailable_count ? `${family.late_fee_summary.unavailable_count} policy estimate(s) unavailable; total is partial` : undefined}>{family.late_fee_summary && family.late_fee_summary.unavailable_count < family.policy_count ? family.late_fee_summary.installment_count : '—'}</td>
+              <td className="numeric-text" title={family.late_fee_summary?.unavailable_count ? `${family.late_fee_summary.unavailable_count} policy estimate(s) unavailable; total is partial` : undefined}>{family.late_fee_summary && family.late_fee_summary.unavailable_count < family.policy_count ? rupees(family.late_fee_summary.late_fee_total) : '—'}</td>
+              <td className="numeric-text" title={family.late_fee_summary?.unavailable_count ? `${family.late_fee_summary.unavailable_count} policy estimate(s) unavailable; total is partial` : undefined}>{family.late_fee_summary && family.late_fee_summary.unavailable_count < family.policy_count ? rupees(family.late_fee_summary.estimated_payable_total) : '—'}</td>
+              <td />
+              <td />
+            </>}
+            <td colSpan={2} />
+          </tr></tfoot>
         </table></div>
-        <footer className="family-footer" aria-label="Family premium total"><FamilyPremium family={family} /></footer>
       </article>)}
     </div>}
     <div className="table-bottom"><label className="page-size">Families per page<select aria-label="Families per page" value={limit} onChange={e => { setLimit(Number(e.target.value)); setOffset(0) }}>{[5, 10, 25, 50].map(value => <option key={value} value={value}>{value}</option>)}</select></label><Pagination offset={offset} limit={limit} total={families.data?.total ?? 0} onChange={setOffset} /></div>
