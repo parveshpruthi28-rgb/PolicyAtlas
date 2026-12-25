@@ -116,6 +116,6 @@ export interface LateFeeResult {
   premium: string; mode: 'M' | 'Q' | 'H' | 'Y'; annual_rate: string
   fup_date: string; calculation_date: string; grace_end: string; installment_count: number
   premium_total: string; late_fee: string; unrounded_total: string; total_payable: string
-  rounding_adjustment: string; model: string
+  rounding_adjustment: string; valid_until_date: string | null; model: string
   installments: { installment: number; due_date: string; included_from: string; interest_starts: string; interest_months: number; premium: string; late_fee: string; amount: string }[]
 }

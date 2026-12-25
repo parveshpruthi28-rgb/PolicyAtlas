@@ -1,7 +1,7 @@
 """Read-only late-fee estimates using installment-specific charge dates."""
 from calendar import monthrange
 from datetime import date, timedelta
-from decimal import Decimal, ROUND_HALF_UP, localcontext
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 from fractions import Fraction
 
 MODE_MONTHS = {'M': 1, 'Q': 3, 'H': 6, 'Y': 12}
@@ -49,6 +49,7 @@ def calculate_late_fees(*, premium: Decimal, mode: str, fup_date: date,
     grace_end = add_months(fup_date, 1)
     first_charge = grace_end + timedelta(days=1)
     rows = []
+    next_fee_dates = []
     for index in range(months // MODE_MONTHS[mode] + 1):
         due = add_months(fup_date, index * MODE_MONTHS[mode])
         included = due if index == 0 else due + timedelta(days=1)
@@ -70,6 +71,14 @@ def calculate_late_fees(*, premium: Decimal, mode: str, fup_date: date,
                     break
                 charged_months += 1
                 recurring_index += 1
+        if annual_rate > 0:
+            try:
+                next_fee = (starts if charged_months == 0 else
+                            add_months(due, charged_months) + timedelta(days=14))
+            except (OverflowError, ValueError):
+                next_fee = None
+            if next_fee is not None and next_fee > calculation_date:
+                next_fee_dates.append(next_fee)
         interest = installment_interest(premium, annual_rate, charged_months)
         with localcontext() as context:
             context.prec = 80
@@ -85,10 +94,13 @@ def calculate_late_fees(*, premium: Decimal, mode: str, fup_date: date,
         premiums = premium * len(rows)
         unrounded = premiums + fees
         payable = unrounded.quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+        valid_until = min(next_fee_dates) - timedelta(days=1) if next_fee_dates else None
         return {'premium': f'{premium:.2f}', 'mode': mode, 'annual_rate': str(annual_rate),
                 'fup_date': fup_date.isoformat(), 'calculation_date': calculation_date.isoformat(),
                 'grace_end': grace_end.isoformat(), 'installment_count': len(rows),
                 'premium_total': f'{premiums:.2f}', 'late_fee': f'{fees:.2f}',
                 'unrounded_total': f'{unrounded:.2f}', 'total_payable': f'{payable:.2f}',
-                'rounding_adjustment': f'{payable - unrounded:.2f}', 'installments': rows,
+                'rounding_adjustment': f'{payable - unrounded:.2f}',
+                'valid_until_date': valid_until.isoformat() if valid_until else None,
+                'installments': rows,
                 'model': 'installment-days-half-yearly-v2'}

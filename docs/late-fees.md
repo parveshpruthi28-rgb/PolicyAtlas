@@ -3,12 +3,16 @@
 Open Actions → Late fee calculator. Enter an installment premium, M/Q/H/Y mode,
 FUP date, calculation date and annual rate (default 9.5%). Alternatively, load an
 exact policy number to copy its saved total premium, mode and FUP into the form.
-Inputs can be adjusted for an estimate. The calculator does not save premiums,
-advance FUP, mark payments, or write policy/change history.
+Inputs can be adjusted for an estimate. The result includes the last date the
+current late-fee estimate applies; it is the day before the next scheduled fee
+step. The calculator does not save premiums, advance FUP, mark payments, or
+write policy/change history.
 
 The read-only POST /api/v1/late-fees/calculate endpoint requires an approved
 account. It accepts premium and annual_rate as decimal strings, canonical mode,
-and ISO fup_date/calculation_date. It returns totals and an installment breakdown.
+and ISO fup_date/calculation_date. It returns totals, an installment breakdown
+and `valid_until_date`. This is the date before the earliest next fee step. At a
+0% rate it is `null`, because no future fee step can increase the late-fee amount.
 No database migration, new dependency or new secret is required. Deploy the
 backend before the frontend using the new endpoint.
 

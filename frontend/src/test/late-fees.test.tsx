@@ -11,7 +11,7 @@ const estimate: LateFeeResult = {
   premium: '7312.00', mode: 'Q', annual_rate: '9.5', fup_date: '2026-06-15',
   calculation_date: '2027-06-30', grace_end: '2026-07-15', installment_count: 5,
   premium_total: '36560.00', late_fee: '2061.93', unrounded_total: '38621.93',
-  total_payable: '38622.00', rounding_adjustment: '0.07', model: 'month-end-half-yearly-v1',
+  total_payable: '38622.00', rounding_adjustment: '0.07', valid_until_date: '2027-07-28', model: 'month-end-half-yearly-v1',
   installments: [
     { installment: 1, due_date: '2026-06-15', included_from: '2026-06-15', interest_starts: '2026-07-16', interest_months: 13, premium: '7312.00', late_fee: '774.66', amount: '8086.66' },
     { installment: 2, due_date: '2026-09-15', included_from: '2026-09-16', interest_starts: '2026-09-30', interest_months: 10, premium: '7312.00', late_fee: '589.87', amount: '7901.87' },
