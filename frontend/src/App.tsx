@@ -145,7 +145,7 @@ function Workspace() {
     {review && <ReviewModal id={review} onClose={() => setReview(null)} notify={notify} />}
     {choosingHead && <ChooseFamilyHeadModal onClose={() => setChoosingHead(false)} notify={notify} />}
     {transferring && <TransferFCCodeModal onClose={() => setTransferring(false)} notify={notify} />}
-    {lateFeesOpen && <LateFeeModal onClose={() => setLateFeesOpen(false)} />}
+    {lateFeesOpen && <LateFeeModal agency={agency} onClose={() => setLateFeesOpen(false)} />}
     {depositing && <PolicyDepositModal onClose={() => setDepositing(false)} notify={notify} />}
     {backingUp && <RegisterBackupModal onClose={() => setBackingUp(false)} notify={notify} />}
     {approvalsOpen && <UserApprovalsModal onClose={() => setApprovalsOpen(false)} />}

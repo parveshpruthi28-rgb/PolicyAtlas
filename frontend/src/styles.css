@@ -258,6 +258,55 @@
 
 .late-fee-assumption{margin-top:16px}
 
+.late-fee-mode{display:inline-flex;gap:3px;padding:3px;margin-bottom:17px;border:1px solid var(--border);border-radius:8px;background:#f7f9f4}
+.late-fee-mode button{border:0;border-radius:6px;background:transparent;color:#708565;padding:8px 13px;font-size:11px;cursor:pointer}
+.late-fee-mode button.selected{background:#e7efe1;color:#355c43;font-weight:600;box-shadow:0 1px 2px #243a2514}
+.family-fee-controls{display:grid;grid-template-columns:minmax(220px,1fr) 180px 145px auto;align-items:end;gap:12px;padding:14px;background:#f4f7f1;border:1px solid var(--border);border-radius:9px}
+.family-fee-controls .field{min-width:0;margin:0}
+.family-fee-controls .search-input{max-width:none}
+.family-fee-controls input{min-width:0;width:100%;font-size:12px}
+.family-fee-search-field .search-input{margin-top:7px}
+.family-fee-search-button{min-height:39px}
+.family-fee-guidance{margin:10px 2px 15px;color:var(--muted);font-size:11px;line-height:1.5}
+.family-fee-candidates{display:grid;gap:6px;margin-top:12px}
+.family-fee-result-count{color:var(--muted);font-size:11px;margin:0 0 3px}
+.family-fee-candidate{display:grid;gap:4px;width:100%;padding:11px 13px;text-align:left;border:1px solid var(--border);border-radius:7px;background:#fff;cursor:pointer}
+.family-fee-candidate:hover,.family-fee-candidate:focus-visible{background:#f4f8ee;border-color:#bfd0b3;outline:none}
+.family-fee-candidate strong{color:var(--green);font-size:12px;font-weight:600}
+.family-fee-candidate span{color:var(--muted);font-size:10px;line-height:1.45;overflow-wrap:anywhere}
+.family-fee-empty,.family-fee-loading{padding:15px;border:1px solid var(--border);border-radius:8px;background:#fafbf8;color:var(--muted);font-size:12px}
+.family-fee-result{margin-top:18px;padding-top:16px;border-top:1px solid var(--border)}
+.family-fee-result-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:13px}
+.family-fee-result-heading h3{color:var(--green);font-size:16px;font-weight:600}
+.family-fee-result-heading p{margin-top:4px;color:var(--muted);font-size:10px}
+.family-fee-result-heading .button{flex-shrink:0}
+.family-fee-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:9px}
+.family-fee-summary>div{min-width:0;padding:10px 12px;border:1px solid var(--border);border-radius:7px;background:#fafbf8}
+.family-fee-summary span{display:block;margin-bottom:5px;color:var(--muted);font-size:10px}
+.family-fee-summary strong{color:#425c3c;font-size:16px;font-weight:600;overflow-wrap:anywhere}
+.family-fee-summary>.family-fee-payable{background:#eaf2e8;border-color:#cfdfc9}
+.family-fee-partial{margin:8px 0;color:#8c7042;font-size:10px;line-height:1.5}
+.family-fee-table-wrap{max-height:38dvh;margin-top:10px;border:1px solid var(--border);border-radius:7px}
+.family-fee-table{width:100%;min-width:940px;table-layout:auto}
+.family-fee-table th,.family-fee-table td{padding:8px 8px;font-size:10px;white-space:nowrap}
+.family-fee-table th:first-child,.family-fee-table td:first-child{padding-left:10px}
+.family-fee-table .family-fee-policy{min-width:138px;white-space:normal}
+.family-fee-policy strong,.family-fee-policy span{display:block;overflow-wrap:anywhere}
+.family-fee-policy strong{font-size:10px;color:#425c3c}
+.family-fee-policy span{margin-top:3px;color:var(--muted);font-size:9px;line-height:1.35}
+@media(max-width:700px){
+  .late-fee-mode{margin-bottom:14px}
+  .family-fee-controls{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:11px}
+  .family-fee-search-field{grid-column:1/-1}
+  .family-fee-search-button{align-self:end}
+  .family-fee-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .family-fee-summary>div{padding:9px}
+  .family-fee-summary strong{font-size:14px}
+  .family-fee-table-wrap{max-height:45dvh}
+  .family-fee-result-heading{align-items:flex-start}
+  .family-fee-result-heading .button{padding:7px 8px;font-size:10px}
+}
+
 .renewal-lists-panel{padding:22px}.renewal-list-create{display:grid;gap:15px}.renewal-list-create .field{margin:0}.renewal-list-create>.subtle{margin:0}.renewal-list-create .error-notice{margin:0}.renewal-list-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:12px;padding:0 24px 24px}.renewal-list-card{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:15px;border:1px solid var(--border);border-radius:9px;background:#fff;min-width:0}.renewal-list-card-icon{display:grid;place-items:center;width:38px;height:38px;border-radius:9px;color:#62804f;background:#eef4e8}.renewal-list-card-content{min-width:0}.renewal-list-card-content h3{font-size:14px;font-weight:550;color:var(--text);overflow-wrap:anywhere}.renewal-list-card-content p{font-size:11px;color:var(--green);margin-top:4px}.renewal-list-card-content small{display:block;font-size:10px;color:var(--muted);margin-top:5px;line-height:1.5}.renewal-list-heading{margin-top:20px}.renewal-list-heading>div{min-width:0}.renewal-list-heading h2{overflow-wrap:anywhere}.button-danger{color:#9a5549!important;border-color:#ead0c9!important;background:#fff9f7!important}.button-danger:hover{background:#faeeea!important;border-color:#dcb6ad!important}
 @media(max-width:700px){.renewal-lists-panel{padding:15px}.renewal-list-grid{padding:0 12px 15px;grid-template-columns:1fr}.renewal-list-card{grid-template-columns:auto minmax(0,1fr) auto;gap:9px;padding:12px}.renewal-list-card-content{grid-column:2}.renewal-list-card>.button{grid-column:1/3;grid-row:2;justify-self:start}.renewal-list-card>.icon-button{grid-column:3;grid-row:2;justify-self:end}.renewal-list-heading{align-items:flex-start;flex-wrap:wrap}}
 .renewal-entry-form{display:grid;gap:15px}.renewal-entry-form .field{margin:0}.renewal-entry-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.renewal-entry-form textarea{resize:vertical;min-height:78px}.renewal-status{display:inline-flex;align-items:center;padding:4px 8px;border-radius:16px;font-size:10px;line-height:1.35;white-space:nowrap;color:#5e6c60;background:#f0f2ef}.renewal-status-reached{color:#3e6484;background:#eaf2f8}.renewal-status-will_pay{color:#8b6528;background:#faf2df}.renewal-status-payment_reported{color:#69508a;background:#f1ebf8}.renewal-status-renewal_confirmed{color:#4e7345;background:#eaf3e5}.renewal-status-needs_revival_help{color:#a05b42;background:#fbede7}.renewal-status-closed{color:#707872;background:#eef0ee}.renewal-entries-table{min-width:1000px}.renewal-note-cell{min-width:170px;max-width:300px;white-space:normal;overflow-wrap:anywhere;line-height:1.5}
