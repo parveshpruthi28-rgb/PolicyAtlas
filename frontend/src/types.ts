@@ -20,8 +20,7 @@ export const policyFieldValue = (policy: Policy, key: DisplayField) => key === '
 export const fieldLabel = (key: string) => key === 'fc_code' ? 'FC Code' : fields.find(([field]) => field === key)?.[1] ?? key
 export interface Policy {
   fc_code?: string
-  next_fup_date?: string | null
-  late_fee_today?: { amount: string; as_of_date: string; installment_count: number; unpaid_premium_total: string; total_payable: string; valid_until_date: string | null } | null
+  late_fee_today?: { amount: string; as_of_date: string; valid_until_date: string | null } | null
   status?: PolicyStatus
   status_label?: string
   status_reason?: string
@@ -62,7 +61,6 @@ export interface Family {
   family_head?: FamilyHead | null
   id: string; fc_code: string | null; policy_count: number; matching_policy_count: number
   total_premium: string; premium_unavailable_count: number
-  late_fee_summary?: { installment_count: number; late_fee_total: string; estimated_payable_total: string; unavailable_count: number }
   policies: FamilyPolicy[]
 }
 export interface DueFamily {

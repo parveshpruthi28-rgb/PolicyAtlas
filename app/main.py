@@ -40,7 +40,7 @@ from app.file_locks import lock_file_operations
 from app.file_maintenance import delete_all_files
 from app.import_jobs import ImportSaveWorker, get_save_job, start_save_job
 from app.lapsation import lapsation_policies, payment_modes
-from app.late_fees import attach_late_fee_estimates, calculate_late_fees, late_fee_summary
+from app.late_fees import attach_late_fee_estimates, calculate_late_fees
 from app.models import Import, Policy, PolicyChange, PolicyMetadata, UploadedFile, now
 from app.new_business import new_business_policies
 from app.overview import workspace_overview
@@ -728,8 +728,6 @@ def create_app(settings: Settings | None = None, *, engine=None) -> FastAPI:
         if include_late_fees:
             policies = [policy for family in result["items"] for policy in family["policies"]]
             attach_late_fee_estimates(policies, today=policy_status.current_date())
-            for family in result["items"]:
-                family["late_fee_summary"] = late_fee_summary(family["policies"])
         return result
 
     @application.get("/api/v1/family-heads/candidates", tags=["families"])

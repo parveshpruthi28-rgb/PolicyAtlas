@@ -129,50 +129,22 @@ def attach_late_fee_estimates(policies: list[dict], *, today: date) -> None:
         raw_fup = values.get('fup_date', '')
         mode = _MODE_ALIASES.get(re.sub(r'[\s_-]+', '', raw_mode))
         fup_date = parse_policy_date(raw_fup)
-        try:
-            next_fup = add_months(fup_date, MODE_MONTHS[mode]) if fup_date and mode else None
-        except ValueError:
-            next_fup = None
-        policy['next_fup_date'] = next_fup.isoformat() if next_fup else None
         estimate = None
         if _PREMIUM_TEXT.fullmatch(raw_premium) and mode and fup_date:
             try:
                 premium = Decimal(raw_premium.replace(',', ''))
                 if (premium.is_finite() and Decimal(0) < premium <= Decimal('1000000000')
                         and premium.quantize(CENT) == premium):
-                    if fup_date > today:
-                        valid_until = add_months(fup_date, 1)
-                        estimate = {
-                            'amount': '0.00', 'as_of_date': today.isoformat(),
-                            'installment_count': 0, 'unpaid_premium_total': '0.00',
-                            'total_payable': '0.00', 'valid_until_date': valid_until.isoformat(),
-                        }
-                        policy['late_fee_today'] = estimate
-                        continue
                     result = calculate_late_fees(
                         premium=premium, mode=mode, fup_date=fup_date,
-                        calculation_date=today, annual_rate=DEFAULT_ANNUAL_RATE,
+                        calculation_date=max(today, fup_date),
+                        annual_rate=DEFAULT_ANNUAL_RATE,
                     )
                     estimate = {
                         'amount': result['late_fee'],
                         'as_of_date': today.isoformat(),
-                        'installment_count': result['installment_count'],
-                        'unpaid_premium_total': result['premium_total'],
-                        'total_payable': result['total_payable'],
                         'valid_until_date': result['valid_until_date'],
                     }
             except (InvalidOperation, OverflowError, ValueError):
                 estimate = None
         policy['late_fee_today'] = estimate
-
-
-def late_fee_summary(policies: list[dict]) -> dict:
-    estimates = [policy['late_fee_today'] for policy in policies if policy.get('late_fee_today')]
-    late_fee_total = sum((Decimal(item['amount']) for item in estimates), Decimal(0))
-    payable_total = sum((Decimal(item['total_payable']) for item in estimates), Decimal(0))
-    return {
-        'installment_count': sum(item['installment_count'] for item in estimates),
-        'late_fee_total': f'{late_fee_total:.2f}',
-        'estimated_payable_total': f'{payable_total:.2f}',
-        'unavailable_count': len(policies) - len(estimates),
-    }

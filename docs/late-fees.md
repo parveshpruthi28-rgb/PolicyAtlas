@@ -12,9 +12,6 @@ The policy register and Family view also offer a hidden-by-default **Late fees
 (today)** field. It uses the calculator's default 9.5% annual rate and displays
 an estimate only when the saved premium, recurring payment mode and FUP date are
 valid. The estimate assumes all installments from the FUP remain unpaid.
-Family View keeps one policy per table row, places family totals in the table
-footer and shows extra estimate columns only when **Show late fees (today)** is
-enabled.
 
 The read-only POST /api/v1/late-fees/calculate endpoint requires an approved
 account. It accepts premium and annual_rate as decimal strings, canonical mode,
