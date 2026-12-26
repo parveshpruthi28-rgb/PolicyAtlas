@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, Search, UsersRound, X } from 'lucide-react'
 import { useAuth } from '../auth'
 import { request } from '../lib'
-import { fieldLabel, type Family, type Page, type Policy } from '../types'
+import { type Family, type Page, type Policy } from '../types'
 import { Empty, ErrorNotice, Loading, Pagination, UpdatingResults } from './ui'
 import PolicyStatus from './PolicyStatus'
 import PolicyModal from './PolicyModal'
@@ -57,7 +57,7 @@ export default function Families({ agency, notify }: { agency: string; notify: (
     {families.error ? <ErrorNotice error={families.error} retry={() => void families.refetch()} /> : families.isPending ? <Loading label="Finding families and their policies…" /> : !families.data?.items.length ? <Empty icon={<UsersRound size={28} />} title={query ? 'No matching families' : 'No families to show yet'} description={query ? 'Try a name, policy number, mobile, email, address, or any other policy value.' : 'Add or import policies to see their families here.'} action={query ? <button className="button" onClick={() => setSearch('')}>Clear search</button> : undefined} /> : <div className={`family-results${families.isPlaceholderData ? ' is-refreshing' : ''}`} aria-busy={families.isFetching}>
       {families.data.items.map(family => <article className="family-card" key={family.id} aria-label={family.fc_code === null ? `No FC Code · ${family.policies[0]?.values.policy_number}` : `Family ${family.fc_code}`}>
         <header className="family-heading"><div className="family-title"><span className="family-icon"><UsersRound size={21} /></span><div><h3>{family.fc_code === null ? 'No FC Code' : <>FC Code <span className="numeric-text">{family.fc_code}</span></>}</h3><p>{family.policy_count} {family.policy_count === 1 ? 'policy' : 'policies'}{query && <> · {family.matching_policy_count} matching {family.matching_policy_count === 1 ? 'policy' : 'policies'}</>}</p></div></div><FamilyHeadContact family={family} />{family.fc_code === null && <span className="family-unlinked">Individual record</span>}</header>
-        <div className="table-scroll"><table className="data-table family-table"><thead><tr><th>Policy number</th><th>Name</th><th>DOB</th><th>Plan / Term / PPT</th><th>FUP date</th><th>Total premium</th><th>Mobile</th><th>Search match</th><th>Status</th><th><span className="sr-only">Details</span></th></tr></thead>
+        <div className="table-scroll"><table className="data-table family-table"><thead><tr><th>Policy number</th><th>Name</th><th>DOB</th><th>Plan / Term / PPT</th><th>FUP date</th><th>Total premium</th><th>Mobile</th><th>Status</th><th><span className="sr-only">Details</span></th></tr></thead>
           <tbody>{family.policies.map(policy => <tr key={policy.values.policy_number} className={policy.matches_search ? 'family-match' : ''}>
             <td><button className="policy-number" onClick={() => setSelected(policy)}>{policy.values.policy_number}</button></td>
             <td>{policy.values.policy_holder || '—'}</td>
@@ -66,7 +66,6 @@ export default function Families({ agency, notify }: { agency: string; notify: (
             <td>{policy.values.fup_date || '—'}</td>
             <td className="numeric-text">{policy.values.total_premium || '—'}</td>
             <td>{policy.values.mobile || '—'}</td>
-            <td>{policy.matches_search ? <span className="family-match-label">Matched: {policy.matched_fields.map(fieldLabel).join(', ')}</span> : query ? 'Family policy' : '—'}</td>
             <td><PolicyStatus policy={policy} /></td>
             <td><button className="icon-button" aria-label={`View policy ${policy.values.policy_number}`} onClick={() => setSelected(policy)}><ChevronRight size={18} /></button></td>
           </tr>)}</tbody>
