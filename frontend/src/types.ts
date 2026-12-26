@@ -34,7 +34,7 @@ export type ManualStatus = 'surrender' | 'death_claim' | null
 export const policyStatusLabels = { active: 'Active', fully_paid_up: 'Fully paid up', maturity: 'Maturity', lapsed: 'Lapsed', surrender: 'Surrender', death_claim: 'Death claim' } as const
 export type PolicyStatus = keyof typeof policyStatusLabels
 const lateFeeExcludedStatuses: ReadonlySet<PolicyStatus> = new Set(['maturity', 'surrender', 'death_claim'])
-export const lateFeeExclusionReason = (status?: PolicyStatus) => status && lateFeeExcludedStatuses.has(status)
+export const lateFeeExclusionReason = (status?: PolicyStatus | null) => status && lateFeeExcludedStatuses.has(status)
   ? `Late fees are not calculated for policies with ${policyStatusLabels[status]} status.`
   : null
 export interface FamilyHead { policy_number: string; name: string; revision: string | null; address?: string; mobile?: string; automatic?: boolean }
