@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Columns3, Download, File
 import { useAuth } from '../auth'
 import { request } from '../lib'
 import { rupees } from '../money'
-import { familyRoleLabel, displayFields, fields, type DueFamily, type Field, type Page, type Policy } from '../types'
+import { familyRoleLabel, displayFields, fields, lateFeeExclusionReason, type DueFamily, type Field, type Page, type Policy } from '../types'
 import { Empty, ErrorNotice, Loading, Pagination, UpdatingResults } from './ui'
 import PolicyStatus from './PolicyStatus'
 import PolicyModal from './PolicyModal'
@@ -101,7 +101,8 @@ function PolicyList({ agency, canWrite, creating, onCreatingChange, onUpload, no
     ...(!dateView ? [{ id: 'late_fee_today', header: 'Late fees', accessorFn: (row: Policy) => row.late_fee_today?.amount ?? '', cell: ({ row }: { row: { original: Policy } }) => {
       const estimate = row.original.late_fee_today
       const validUntil = estimate?.valid_until_date ? displayDate(estimate.valid_until_date) : 'no further fee increase at 0%'
-      return <span className="numeric-text" title={estimate ? `As of ${displayDate(estimate.as_of_date)} at 9.5% p.a. · valid through ${validUntil}` : 'Unavailable: check premium, recurring payment mode and FUP date.'}>{estimate ? rupees(estimate.amount) : '—'}</span>
+      const excluded = lateFeeExclusionReason(row.original.status)
+      return <span className="numeric-text" title={excluded ?? (estimate ? `As of ${displayDate(estimate.as_of_date)} at 9.5% p.a. · valid through ${validUntil}` : 'Unavailable: check premium, recurring payment mode and FUP date.')}>{estimate ? rupees(estimate.amount) : excluded ? 'Not applicable' : '—'}</span>
     } }] : []),
     ...(!dueRange ? [{ id: 'status', header: 'Status', cell: ({ row }: { row: { original: Policy } }) => <PolicyStatus policy={row.original} /> }] : []),
     { id: 'actions', header: '', cell: ({ row }) => <button className="icon-button" aria-label={`View policy ${row.original.values.policy_number}`} onClick={() => setSelected(row.original)}><ChevronRight size={18} /></button> },

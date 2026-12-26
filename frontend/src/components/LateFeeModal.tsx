@@ -6,7 +6,7 @@ import { agencyParams } from '../agency'
 import { json, request } from '../lib'
 import { rupees } from '../money'
 import { calendarDate } from '../policyForm'
-import type { Family, FamilyPolicy, LateFeeResult, Page, Policy } from '../types'
+import { lateFeeExclusionReason, type Family, type FamilyPolicy, type LateFeeResult, type Page, type Policy, type PolicyStatus } from '../types'
 import { ErrorNotice, Modal } from './ui'
 
 export { rupees } from '../money'
@@ -26,6 +26,7 @@ export default function LateFeeModal({ onClose, agency = 'all' }: { onClose: () 
   const [calculatorView, setCalculatorView] = useState<CalculatorView>('policy')
   const [policyNumber, setPolicyNumber] = useState('')
   const [loadedName, setLoadedName] = useState('')
+  const [loadedStatus, setLoadedStatus] = useState<PolicyStatus | null>(null)
   const [premium, setPremium] = useState('')
   const [mode, setMode] = useState<Mode>('')
   const [fup, setFup] = useState('')
@@ -36,6 +37,7 @@ export default function LateFeeModal({ onClose, agency = 'all' }: { onClose: () 
   const load = useMutation({ retry: false, mutationFn: () => request<Policy>(`/api/v1/policies/${encodeURIComponent(policyNumber.trim())}`, token), onSuccess: policy => {
     calculate.reset(); setValidation('')
     setLoadedName(`${policy.values.policy_number} · ${policy.values.policy_holder || 'Unnamed policyholder'}`)
+    setLoadedStatus(policy.status ?? null)
     setPremium(policy.values.total_premium)
     setFup(policy.values.fup_date)
     const source = policy.values.mode.trim().toUpperCase()
@@ -44,6 +46,7 @@ export default function LateFeeModal({ onClose, agency = 'all' }: { onClose: () 
   } })
   const busy = calculate.isPending || load.isPending
   const result = calculate.data
+  const savedPolicyExclusion = lateFeeExclusionReason(loadedStatus)
   function changed() { calculate.reset(); setValidation('') }
   return <Modal wide fixedActions title="Late fee calculator" description="Estimate unpaid premiums and late fees for a selected date." onClose={onClose}>
     <div className="modal-body late-fee-body">
@@ -53,14 +56,15 @@ export default function LateFeeModal({ onClose, agency = 'all' }: { onClose: () 
       </div>
       {calculatorView === 'family' ? <FamilyLateFeeCalculator agency={agency} /> : <>
       <form className="late-fee-policy" onSubmit={event => { event.preventDefault(); if (policyNumber.trim() && !busy) load.mutate() }}>
-        <label className="field">Use a saved policy<div className="search-input"><Search size={16} /><input aria-label="Policy number for late fee" value={policyNumber} maxLength={100} disabled={busy} placeholder="Enter an exact policy number, or fill the form below" onChange={event => { setPolicyNumber(event.target.value); setLoadedName(''); load.reset(); changed() }} /></div></label>
+        <label className="field">Use a saved policy<div className="search-input"><Search size={16} /><input aria-label="Policy number for late fee" value={policyNumber} maxLength={100} disabled={busy} placeholder="Enter an exact policy number, or fill the form below" onChange={event => { setPolicyNumber(event.target.value); setLoadedName(''); setLoadedStatus(null); load.reset(); changed() }} /></div></label>
         <button type="submit" className="button" disabled={busy || !policyNumber.trim()}>{load.isPending ? 'Loading…' : 'Load policy'}</button>
       </form>
       {load.error && <ErrorNotice error={load.error} />}
       {loadedName && <p className="late-fee-loaded">{loadedName}</p>}
+      {savedPolicyExclusion && <p className="late-fee-exclusion" role="status">{savedPolicyExclusion}</p>}
       <form id={formId} className="field-grid late-fee-fields" onSubmit={event => {
         event.preventDefault()
-        if (busy) return
+        if (busy || savedPolicyExclusion) return
         const amount = premium.replace(/,/g, '').trim()
         const date = calendarDate(fup)
         if (!/^\d+(?:\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) { setValidation('Enter a positive installment premium with at most two decimal places.'); return }
@@ -88,12 +92,12 @@ export default function LateFeeModal({ onClose, agency = 'all' }: { onClose: () 
       <details className="late-fee-rules"><summary>Calculation rules</summary><ul><li>The first installment gets one calendar month of grace; its first fee step starts the next day.</li><li>Later premiums join the payable amount the day after their due date. Their first fee step is 14 days after joining.</li><li>Each installment then gets another fee step 14 days after each monthly anniversary of its due date. This keeps charge dates tied to that installment, rather than one shared month-end cutoff.</li><li>Interest compounds after every six fee steps for each installment. Each installment’s interest is rounded to paise; the final payable is rounded to a rupee.</li></ul></details>
       </>}
     </div>
-    <div className="modal-footer"><p className="late-fee-footer-note">Calculation only · policy values are not changed</p><button type="button" className="button" onClick={onClose}>Close</button>{calculatorView === 'policy' && <button type="submit" form={formId} className="button button-primary" disabled={busy}><Calculator size={16} />{calculate.isPending ? 'Calculating…' : 'Calculate late fee'}</button>}</div>
+    <div className="modal-footer"><p className="late-fee-footer-note">Calculation only · policy values are not changed</p><button type="button" className="button" onClick={onClose}>Close</button>{calculatorView === 'policy' && <button type="submit" form={formId} className="button button-primary" disabled={busy || !!savedPolicyExclusion}><Calculator size={16} />{calculate.isPending ? 'Calculating…' : 'Calculate late fee'}</button>}</div>
   </Modal>
 }
 
 type FamilyLateFeeEstimate = Pick<LateFeeResult, 'installment_count' | 'premium_total' | 'late_fee' | 'total_payable' | 'valid_until_date' | 'calculation_date'>
-type FamilyFeeRow = { policy: FamilyPolicy; estimate: FamilyLateFeeEstimate | null; error?: string }
+type FamilyFeeRow = { policy: FamilyPolicy; estimate: FamilyLateFeeEstimate | null; error?: string; notApplicable?: boolean }
 type FamilyFeeResult = { family: Family; calculation_date: string; annual_rate: string; rows: FamilyFeeRow[] }
 type FamilyFeeRequest = { family: Family; calculation_date: string; annual_rate: string }
 
@@ -147,6 +151,10 @@ async function calculateFamilyFees(family: Family, calculation_date: string, ann
       const index = nextIndex++
       const policy = family.policies[index]
       if (!policy) return
+      if (lateFeeExclusionReason(policy.status)) {
+        rows[index] = { policy, estimate: null, notApplicable: true }
+        continue
+      }
       const rawPremium = policy.values.total_premium.trim().replace(/,/g, '')
       const premiumValue = Number(rawPremium)
       const premium = /^\d+(?:\.\d{1,2})?$/.test(rawPremium) && Number.isFinite(premiumValue) && premiumValue > 0 && premiumValue <= 1_000_000_000 ? rawPremium : ''
@@ -214,7 +222,9 @@ function FamilyLateFeeCalculator({ agency }: { agency: string }) {
   const validCalculationInputs = calendarDate(asOf) !== '' && /^\d{1,3}(?:\.\d{1,4})?$/.test(rate) && Number.isFinite(Number(rate)) && Number(rate) >= 0 && Number(rate) <= 100 && (rateParts[1]?.length ?? 0) <= 4
   const result = familyCalculate.data
   const usable = result?.rows.filter(row => row.estimate) ?? []
-  const unavailable = result ? result.rows.length - usable.length : 0
+  const notApplicable = result?.rows.filter(row => row.notApplicable).length ?? 0
+  const unavailable = result ? result.rows.length - usable.length - notApplicable : 0
+  const hasEstimate = usable.length > 0
   const totalInstallments = usable.reduce((sum, row) => sum + (row.estimate?.installment_count ?? 0), 0)
   const totalPremium = moneyTotal(usable.map(row => row.estimate!.premium_total))
   const totalFees = moneyTotal(usable.map(row => row.estimate!.late_fee))
@@ -247,11 +257,12 @@ function FamilyLateFeeCalculator({ agency }: { agency: string }) {
       </header>
       {familyCalculate.isPending ? <p className="family-fee-loading" role="status">Calculating family estimates…</p> : familyCalculate.error ? <ErrorNotice error={familyCalculate.error} /> : result && <>
         <div className="family-fee-summary">
-          <div><span>Unpaid installments</span><strong>{totalInstallments.toLocaleString('en-IN')}</strong></div>
-          <div><span>Unpaid premiums</span><strong>{rupees(totalPremium)}</strong></div>
-          <div><span>Late fees</span><strong>{rupees(totalFees)}</strong></div>
-          <div className="family-fee-payable"><span>Estimated payable</span><strong>{rupees(totalPayable)}</strong></div>
+          <div><span>Unpaid installments</span><strong>{hasEstimate ? totalInstallments.toLocaleString('en-IN') : '—'}</strong></div>
+          <div><span>Unpaid premiums</span><strong>{hasEstimate ? rupees(totalPremium) : '—'}</strong></div>
+          <div><span>Late fees</span><strong>{hasEstimate ? rupees(totalFees) : '—'}</strong></div>
+          <div className="family-fee-payable"><span>Estimated payable</span><strong>{hasEstimate ? rupees(totalPayable) : '—'}</strong></div>
         </div>
+        {notApplicable > 0 && <p className="family-fee-partial" role="status">Late fees were skipped for {notApplicable} {notApplicable === 1 ? 'policy' : 'policies'} with Maturity, Surrender or Death claim status.</p>}
         {unavailable > 0 && <p className="family-fee-partial" role="status">{unavailable} policy {unavailable === 1 ? 'estimate is' : 'estimates are'} unavailable; totals include available policies only.</p>}
         <div className="table-scroll family-fee-table-wrap"><table className="data-table family-fee-table">
           <caption className="sr-only">Policy values and family late fee estimates</caption>
@@ -265,7 +276,7 @@ function FamilyLateFeeCalculator({ agency }: { agency: string }) {
             <td>{row.policy.values.fup_date || '—'}</td>
             <td>{row.policy.status_label || '—'}</td>
             <td className="numeric-text">{row.estimate?.installment_count ?? '—'}</td>
-            <td className="numeric-text" title={row.error} aria-label={row.error ? `Unavailable: ${row.error}` : undefined}>{row.estimate ? rupees(row.estimate.late_fee) : 'Unavailable'}</td>
+            <td className="numeric-text" title={row.error} aria-label={row.error ? `Unavailable: ${row.error}` : row.notApplicable ? 'Not calculated for this policy status' : undefined}>{row.estimate ? rupees(row.estimate.late_fee) : row.notApplicable ? 'Not applicable' : 'Unavailable'}</td>
             <td className="numeric-text">{row.estimate ? rupees(row.estimate.total_payable) : '—'}</td>
             <td>{row.estimate?.valid_until_date ? displayDate(row.estimate.valid_until_date) : row.estimate && Number(result.annual_rate) === 0 ? 'No increase' : '—'}</td>
           </tr>)}</tbody>

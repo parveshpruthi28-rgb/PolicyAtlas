@@ -8,10 +8,14 @@ current late-fee estimate applies; it is the day before the next scheduled fee
 step. The calculator does not save premiums, advance FUP, mark payments, or
 write policy/change history.
 
-The policy register and Family view also offer a hidden-by-default **Late fees
-(today)** field. It uses the calculator's default 9.5% annual rate and displays
-an estimate only when the saved premium, recurring payment mode and FUP date are
-valid. The estimate assumes all installments from the FUP remain unpaid.
+The policy register offers a hidden-by-default **Late fees (today)** field. It
+uses the calculator's default 9.5% annual rate and displays an estimate only
+when the saved premium, recurring payment mode and FUP date are valid. The
+estimate assumes all installments from the FUP remain unpaid. The family
+calculator applies the same eligibility rule to every policy it loads. Policies
+in Maturity, Surrender or Death claim status are excluded from late-fee estimates.
+The saved-policy calculator also blocks these statuses. A standalone manual
+calculation has no linked policy status and remains available for entered inputs.
 
 The read-only POST /api/v1/late-fees/calculate endpoint requires an approved
 account. It accepts premium and annual_rate as decimal strings, canonical mode,

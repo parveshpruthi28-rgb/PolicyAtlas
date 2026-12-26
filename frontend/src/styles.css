@@ -255,6 +255,7 @@
 @media(max-width:700px){.late-fee-policy{padding:12px;flex-wrap:wrap}.late-fee-policy .field{flex-basis:100%}.late-fee-totals{grid-template-columns:1fr;gap:8px}.late-fee-totals>div{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px}.late-fee-totals span{margin:0}.late-fee-totals strong{font-size:18px}.late-fee-fields{gap:16px 12px}.late-fee-footer-note{flex-basis:100%}}
 
 .late-fee-assumption{margin-top:16px}
+.late-fee-exclusion{margin:-7px 0 18px;padding:10px 12px;border:1px solid #e6dfc7;border-radius:7px;background:#faf7ed;color:#816d3e;font-size:11px;line-height:1.5}
 
 .late-fee-mode{display:inline-flex;gap:3px;padding:3px;margin-bottom:17px;border:1px solid var(--border);border-radius:8px;background:#f7f9f4}
 .late-fee-mode button{border:0;border-radius:6px;background:transparent;color:#708565;padding:8px 13px;font-size:11px;cursor:pointer}

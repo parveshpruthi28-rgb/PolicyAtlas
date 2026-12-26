@@ -121,8 +121,11 @@ def calculate_late_fees(*, premium: Decimal, mode: str, fup_date: date,
 
 
 def attach_late_fee_estimates(policies: list[dict], *, today: date) -> None:
-    """Attach today's read-only default-rate estimate where saved inputs are usable."""
+    """Attach today's estimate for usable recurring policies that can still accrue fees."""
     for policy in policies:
+        if policy.get('status') in {'maturity', 'surrender', 'death_claim'}:
+            policy['late_fee_today'] = None
+            continue
         values = policy['values']
         raw_premium = values.get('total_premium', '').strip()
         raw_mode = values.get('mode', '').strip().upper()
