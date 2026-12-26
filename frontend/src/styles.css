@@ -255,7 +255,22 @@
 @media(max-width:700px){.late-fee-policy{padding:12px;flex-wrap:wrap}.late-fee-policy .field{flex-basis:100%}.late-fee-totals{grid-template-columns:1fr;gap:8px}.late-fee-totals>div{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px}.late-fee-totals span{margin:0}.late-fee-totals strong{font-size:18px}.late-fee-fields{gap:16px 12px}.late-fee-footer-note{flex-basis:100%}}
 
 .late-fee-assumption{margin-top:16px}
+.late-fee-policy{padding:12px;margin-bottom:12px}.late-fee-loaded{margin:-4px 0 10px}
 .late-fee-exclusion{margin:-7px 0 18px;padding:10px 12px;border:1px solid #e6dfc7;border-radius:7px;background:#faf7ed;color:#816d3e;font-size:11px;line-height:1.5}
+.late-fee-policy-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:0 0 14px}
+.late-fee-policy-summary>div{min-width:0;padding:11px 13px;border:1px solid var(--border);border-radius:8px;background:#fafbf8}
+.late-fee-policy-summary span,.late-fee-policy-summary strong{display:block}
+.late-fee-policy-summary span{margin-bottom:5px;color:var(--muted);font-size:10px}
+.late-fee-policy-summary strong{color:var(--green);font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.late-fee-date-form .field{width:min(100%,240px);margin:0}
+.late-fee-result{margin-top:14px;padding-top:14px}
+.late-fee-result-heading{margin-bottom:10px}
+.late-fee-result-heading h3{font-size:17px}
+.late-fee-totals{gap:8px;margin-bottom:0}
+.late-fee-totals>div{padding:11px 12px}
+.late-fee-totals span{margin-bottom:6px;font-size:10px}
+.late-fee-totals strong{font-size:16px}
+@media(max-width:700px){.late-fee-policy-summary{gap:6px}.late-fee-policy-summary>div{padding:9px 8px}.late-fee-policy-summary strong{font-size:12px}.late-fee-date-form .field{width:100%}.late-fee-totals{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 .late-fee-mode{display:inline-flex;gap:3px;padding:3px;margin-bottom:17px;border:1px solid var(--border);border-radius:8px;background:#f7f9f4}
 .late-fee-mode button{border:0;border-radius:6px;background:transparent;color:#708565;padding:8px 13px;font-size:11px;cursor:pointer}

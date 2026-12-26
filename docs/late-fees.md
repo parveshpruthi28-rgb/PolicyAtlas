@@ -1,12 +1,11 @@
 # Late fee calculator
 
-Open Actions → Late fee calculator. Enter an installment premium, M/Q/H/Y mode,
-FUP date, calculation date and annual rate (default 9.5%). Alternatively, load an
-exact policy number to copy its saved total premium, mode and FUP into the form.
-Inputs can be adjusted for an estimate. The result includes the last date the
-current late-fee estimate applies; it is the day before the next scheduled fee
-step. The calculator does not save premiums, advance FUP, mark payments, or
-write policy/change history.
+Open Actions → Late fee calculator. In Single policy, load a policy by its exact
+number, choose a calculation date and calculate from its saved premium, payment
+mode and FUP. This view uses the default 9.5% annual rate. Family view searches
+by mobile, FC code, name or policy number and calculates every eligible policy
+in the selected family using the chosen date and rate. Neither view saves
+premiums, advances FUP, marks payments, or writes policy/change history.
 
 The policy register offers a hidden-by-default **Late fees (today)** field. It
 uses the calculator's default 9.5% annual rate and displays an estimate only
